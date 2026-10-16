@@ -32,11 +32,17 @@ class TsCapturedInstanceCall(
     val receiver: UExpr<*>,
     val sourceReceiver: EtsLocal,
     val callee: EtsMethodSignature,
+    val isExtractedNative: Boolean = false,
 )
 
 internal fun TsExprResolver.tryCaptureInstanceCall(
     field: EtsInstanceFieldRef,
 ): TsExprApproximationResult = with(ctx) {
+    when (val native = tryCaptureNativeObjectAssign(field)) {
+        TsExprApproximationResult.NoApproximation -> {}
+        else -> return native
+    }
+
     val method = scope.calcOnState { lastEnteredMethod }
     val assignment = scope.calcOnState { lastStmt } as? EtsAssignStmt
         ?: return TsExprApproximationResult.NoApproximation
@@ -115,10 +121,16 @@ internal fun TsExprResolver.handleCapturedInstanceCall(
     call: EtsPtrCallExpr,
     captured: TsCapturedInstanceCall,
 ): UExpr<out USort>? = with(ctx) {
-    val receiver = requireNotNull(call.receiver)
+    val receiver = if (captured.isExtractedNative) captured.sourceReceiver else requireNotNull(call.receiver)
+    // An extracted native method keeps its identity across calls with different argument and result types.
+    val callee = if (captured.isExtractedNative) {
+        call.callee.copy(enclosingClass = captured.callee.enclosingClass, name = captured.callee.name)
+    } else {
+        captured.callee
+    }
     val instanceCall = EtsInstanceCallExpr(
         instance = receiver,
-        callee = captured.callee,
+        callee = callee,
         args = call.args,
         type = call.type,
     )
@@ -139,7 +151,7 @@ internal fun TsExprResolver.handleCapturedInstanceCall(
         call = instanceCall,
         instance = captured.receiver,
         args = args,
-        originalCall = call.copy(receiver = captured.sourceReceiver),
+        originalCall = call.copy(callee = callee, receiver = captured.sourceReceiver),
         targetCaptured = true,
     )
 }
@@ -149,7 +161,9 @@ internal fun TsExprResolver.resolveCallPointer(local: EtsLocal): UExpr<out USort
     if (!value.isFakeObject()) return value
 
     val reference = value.extractRef(scope)
-    val knownFunction = reference is UConcreteHeapRef && scope.calcOnState { associatedFunction[reference] != null }
+    val knownFunction = reference is UConcreteHeapRef && scope.calcOnState {
+        associatedFunction[reference] != null || capturedInstanceCalls[reference] != null
+    }
     if (!knownFunction) return value
 
     scope.assert(value.getFakeType(scope).refTypeExpr) ?: return null
