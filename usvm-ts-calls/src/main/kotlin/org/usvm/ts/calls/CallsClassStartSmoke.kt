@@ -98,6 +98,7 @@ internal data class CallsClassStartManifest(
     val profile: CallsExperimentProfile = CallsExperimentProfile.FROZEN_STOP,
     val classes: List<CallsClassStartCase>,
     val retainRawStateDiagnostics: Boolean = false,
+    val frozenModelIds: Set<String>? = null,
 ) {
     init {
         require(schemaVersion == 1 && classes.size == expectedClassCount && expectedClassCount > 0)
@@ -593,7 +594,8 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
             ),
             tsOptions = TsOptions(
                 unknownCallModelSelection = if (manifest.profile.usesFrozenModels) {
-                    TsUnknownCallModelSelection.All
+                    manifest.frozenModelIds?.let(TsUnknownCallModelSelection::Only)
+                        ?: TsUnknownCallModelSelection.All
                 } else {
                     TsUnknownCallModelSelection.Only(emptySet())
                 },

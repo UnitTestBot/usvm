@@ -6,6 +6,7 @@ import org.usvm.api.makeFreshUnknownCallResult
 import org.usvm.api.setMockMethodCallResult
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
+import org.usvm.machine.expr.invalidateCollectionAfterResidual
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
@@ -74,8 +75,9 @@ class TsModelUnknownCallDispatcher(
             }
 
             TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN -> {
-                val result = makeFreshUnknownCallResult(scope, call)
+                val result = makeFreshUnknownCallResult(scope, call) ?: return TsUnknownCallOutcome.PATH_STOPPED
                 scope.doWithState {
+                    invalidateCollectionAfterResidual(call)
                     setMockMethodCallResult(call.callee, result)
                     newStmt(call.callSite)
                 }
@@ -98,7 +100,7 @@ class TsModelUnknownCallDispatcher(
         val freshResidualResult = if (
             residualGuard != null && residualPolicy == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN
         ) {
-            makeFreshUnknownCallResult(scope, call)
+            makeFreshUnknownCallResult(scope, call) ?: return TsUnknownCallOutcome.PATH_STOPPED
         } else {
             null
         }
@@ -117,9 +119,10 @@ class TsModelUnknownCallDispatcher(
             val completion = successor.completion as? TsUnknownCallModelCompletion.Unresolved
                 ?: return@map null
 
-            scope.calcOnState {
+            val result = scope.calcOnState {
                 mkFakeValue(scope = scope, value = completion.value)
-            }
+            } ?: return TsUnknownCallOutcome.PATH_STOPPED
+            result
         }
         val guardedStateChanges = application.execution.successors.mapIndexed { index, successor ->
             successor.guard to modelStateChange(
@@ -133,6 +136,7 @@ class TsModelUnknownCallDispatcher(
 
         if (residualGuard != null && residualPolicy == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN) {
             guardedStateChanges += residualGuard to {
+                invalidateCollectionAfterResidual(call)
                 setMockMethodCallResult(call.callee, requireNotNull(freshResidualResult))
                 newStmt(call.callSite)
                 freshResidualApplied = true

@@ -432,12 +432,26 @@ class CallsClassStartSmokeTest {
         assertTrue(raw.sourceEnteredStatementKinds.getOrDefault("EtsDefineDataPropertyStmt", 0) > 0, raw.toString())
     }
 
+    @Test
+    fun `explicit frozen model IDs preserve an empty catalog`() {
+        val source = "export class Target { run(): number { const map = new Map(); return map.size; } }"
+        val result = runFixture(sourceText = source, frozenModelIds = emptySet(), exploratory = true)
+
+        assertTrue(result.started, result.toString())
+        assertTrue(result.unsupportedCall, result.toString())
+        val calls = result.unknownCalls.filter { it.callee.enclosingClass == "Map" }
+        assertTrue(calls.isNotEmpty())
+        assertTrue(calls.all { it.decision == CallsUnknownCallDecisionKind.RESIDUAL_FALLBACK })
+        assertTrue(calls.all { it.outcome == "PATH_STOPPED" && it.modelId == null })
+    }
+
     private fun runFixture(
         sourceText: String,
         profile: CallsExperimentProfile = CallsExperimentProfile.FROZEN_STOP,
         exploratory: Boolean = false,
         retainRawStateDiagnostics: Boolean = false,
         forkLimit: ULong? = null,
+        frozenModelIds: Set<String>? = null,
     ): CallsClassStartResult {
         val source = directory.resolve("Target.ts")
         Files.writeString(source, sourceText)
@@ -464,6 +478,7 @@ class CallsClassStartSmokeTest {
             budgetMillis = if (exploratory) 30_000 else 2_000,
             collectedStatesLimit = if (exploratory) null else 10,
             forkLimit = forkLimit,
+            frozenModelIds = frozenModelIds,
             classes = listOf(case),
             retainRawStateDiagnostics = retainRawStateDiagnostics,
         )
