@@ -449,6 +449,35 @@ class CallsClassStartSmokeTest {
         assertTrue(calls.all { it.outcome == "PATH_STOPPED" && it.modelId == null })
     }
 
+    @Test
+    fun `symbolic probe accepts the long class budget and retains its identity`() {
+        val result = runFixture(
+            sourceText = "export class Target { read(value: number): number { return value > 0 ? 1 : -1; } }",
+            exploratory = true,
+            budgetMillis = 120_000,
+        )
+
+        val analysis = checkNotNull(result.rawAnalysis)
+        assertEquals(120_000L, analysis.budgetMillis)
+        assertTrue(result.started, result.toString())
+        assertTrue(analysis.sourceMappedIrEntered.isNotEmpty())
+        assertFalse(analysis.rawStateDiagnosticsEnabled)
+    }
+
+    @Test
+    fun `symbolic probe rejects budgets outside the declared class treatments`() {
+        val failure = assertFailsWith<IllegalArgumentException> {
+            runFixture(
+                sourceText = "export class Target { read(): number { return 1; } }",
+                exploratory = true,
+                budgetMillis = 60_000,
+            )
+        }
+
+        assertEquals("Symbolic probes support exactly 30 and 120 second budgets", failure.message)
+        assertFalse(Files.exists(directory.resolve("output")))
+    }
+
     private fun runFixture(
         sourceText: String,
         profile: CallsExperimentProfile = CallsExperimentProfile.FROZEN_STOP,
@@ -456,6 +485,7 @@ class CallsClassStartSmokeTest {
         retainRawStateDiagnostics: Boolean = false,
         forkLimit: ULong? = null,
         frozenModelIds: Set<String>? = null,
+        budgetMillis: Long = if (exploratory) 30_000 else 2_000,
     ): CallsClassStartResult {
         val source = directory.resolve("Target.ts")
         Files.writeString(source, sourceText)
@@ -479,7 +509,7 @@ class CallsClassStartSmokeTest {
             ledgerSha256 = "b".repeat(64),
             expectedClassCount = 1,
             profile = profile,
-            budgetMillis = if (exploratory) 30_000 else 2_000,
+            budgetMillis = budgetMillis,
             collectedStatesLimit = if (exploratory) null else 10,
             forkLimit = forkLimit,
             frozenModelIds = frozenModelIds,

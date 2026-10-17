@@ -410,7 +410,10 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
     val bytes = Files.readAllBytes(manifestPath)
     val manifest = CallsExperimentJson.json.decodeFromString<CallsClassStartManifest>(bytes.toString(Charsets.UTF_8))
     if (exploratory) {
-        require(manifest.budgetMillis == EXPLORATORY_BUDGET_MILLIS && manifest.seed == EXPLORATORY_SEED)
+        require(manifest.budgetMillis in CLASS_SEARCH_BUDGETS_MILLIS) {
+            "Symbolic probes support exactly 30 and 120 second budgets"
+        }
+        require(manifest.seed == EXPLORATORY_SEED) { "Symbolic probes require the frozen seed" }
         require(manifest.collectedStatesLimit == null) { "The exploratory probe has no terminal-state cap" }
     }
     require(manifest.toolRevision == CallsBuildIdentity.toolRevision) { "Smoke runtime revision changed" }
@@ -699,5 +702,4 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
 }
 
 private const val CLASS_START_ARGUMENT_COUNT = 3
-private const val EXPLORATORY_BUDGET_MILLIS = 30_000L
 private const val EXPLORATORY_SEED = 17L
