@@ -99,6 +99,7 @@ internal data class CallsClassStartManifest(
     val classes: List<CallsClassStartCase>,
     val retainRawStateDiagnostics: Boolean = false,
     val frozenModelIds: Set<String>? = null,
+    val maxInputCollectionSize: Int? = null,
 ) {
     init {
         require(schemaVersion == 1 && classes.size == expectedClassCount && expectedClassCount > 0)
@@ -601,6 +602,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                 },
                 unknownCallFallback = manifest.profile.fallback,
                 eraseTypeAssertions = true,
+                maxInputCollectionSize = manifest.maxInputCollectionSize,
                 classCoverageTargets = setOf(target.signature),
             ),
             machineObserver = machineObserver,
