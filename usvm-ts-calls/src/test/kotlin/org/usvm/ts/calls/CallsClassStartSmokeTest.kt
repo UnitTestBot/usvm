@@ -10,6 +10,7 @@ import org.jacodb.ets.model.EtsSourceSpan
 import org.jacodb.ets.model.EtsStmtLocation
 import org.jacodb.ets.model.EtsUndefinedType
 import org.junit.jupiter.api.io.TempDir
+import org.usvm.PathSelectionStrategy
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.backend.PropertyRunStatus
 import org.usvm.ts.pbt.fastcheck.FastCheckBackend
@@ -455,10 +456,18 @@ class CallsClassStartSmokeTest {
             sourceText = "export class Target { read(value: number): number { return value > 0 ? 1 : -1; } }",
             exploratory = true,
             budgetMillis = 120_000,
+            solverLimitMillis = 1_000,
+            timeQuantumMillis = 250,
+            seed = 23,
+            pathSelectionStrategy = PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM,
         )
 
         val analysis = checkNotNull(result.rawAnalysis)
         assertEquals(120_000L, analysis.budgetMillis)
+        assertEquals(1_000L, analysis.solverLimitMillis)
+        assertEquals(250L, analysis.timeQuantumMillis)
+        assertEquals(23L, analysis.seed)
+        assertEquals(PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM, analysis.pathSelectionStrategy)
         assertTrue(result.started, result.toString())
         assertTrue(analysis.sourceMappedIrEntered.isNotEmpty())
         assertFalse(analysis.rawStateDiagnosticsEnabled)
@@ -486,6 +495,10 @@ class CallsClassStartSmokeTest {
         forkLimit: ULong? = null,
         frozenModelIds: Set<String>? = null,
         budgetMillis: Long = if (exploratory) 30_000 else 2_000,
+        solverLimitMillis: Long = 250,
+        timeQuantumMillis: Long = 25,
+        seed: Long = 17,
+        pathSelectionStrategy: PathSelectionStrategy = PathSelectionStrategy.BFS,
     ): CallsClassStartResult {
         val source = directory.resolve("Target.ts")
         Files.writeString(source, sourceText)
@@ -510,6 +523,10 @@ class CallsClassStartSmokeTest {
             expectedClassCount = 1,
             profile = profile,
             budgetMillis = budgetMillis,
+            solverLimitMillis = solverLimitMillis,
+            timeQuantumMillis = timeQuantumMillis,
+            seed = seed,
+            pathSelectionStrategy = pathSelectionStrategy,
             collectedStatesLimit = if (exploratory) null else 10,
             forkLimit = forkLimit,
             frozenModelIds = frozenModelIds,
