@@ -28,8 +28,8 @@ import org.jacodb.ets.utils.CONSTRUCTOR_NAME
 import org.jacodb.ets.utils.callExpr
 import org.usvm.machine.lifecycle.TsLifecycleInput
 import org.usvm.machine.lifecycle.TsLifecycleInputPlanner
-import org.usvm.machine.lifecycle.TsLifecycleMethodEvidence
 import org.usvm.machine.lifecycle.TsLifecycleMethodBuilder
+import org.usvm.machine.lifecycle.TsLifecycleMethodEvidence
 import org.usvm.machine.lifecycle.materialize
 import org.usvm.machine.types.initialInputType
 import org.usvm.util.canonicalizeExecutableOverloads
@@ -151,20 +151,26 @@ fun buildTsLifecycleScenarios(
     }
     plans += statePlans
 
-    if (materializeArrayInputs) {
-        val arraySequences = statePlans.asSequence()
-            .mapNotNull { it.withArrayInput(name = "array.${it.name}", planner) }
-            .take(MAX_ARRAY_SEQUENCES)
-            .toList()
-        val arrayCalls = calledMethods.asSequence()
-            .filter { it.types.size <= MAX_ARGUMENTS }
-            .mapNotNull { it.withArrayInput(name = "array.call.${it.name.stateNamePart()}", planner) }
-            .take(MAX_ARRAY_INPUTS - arraySequences.size)
-        plans += arraySequences
-        plans += arrayCalls
-    }
+    if (materializeArrayInputs) plans += arrayInputPlans(statePlans, calledMethods, planner)
 
     return materializeLifecyclePlans(scene = scene, owner = owner, plans = plans)
+}
+
+private fun arrayInputPlans(
+    statePlans: List<LifecyclePlan>,
+    calledMethods: List<LifecyclePlan>,
+    planner: TsLifecycleInputPlanner,
+): List<LifecyclePlan> {
+    val arraySequences = statePlans.asSequence()
+        .mapNotNull { it.withArrayInput(name = "array.${it.name}", planner) }
+        .take(MAX_ARRAY_SEQUENCES)
+        .toList()
+    val arrayCalls = calledMethods.asSequence()
+        .filter { it.types.size <= MAX_ARGUMENTS }
+        .mapNotNull { it.withArrayInput(name = "array.call.${it.name.stateNamePart()}", planner) }
+        .take(MAX_ARRAY_INPUTS - arraySequences.size)
+
+    return arraySequences + arrayCalls
 }
 
 private fun materializeLifecyclePlans(

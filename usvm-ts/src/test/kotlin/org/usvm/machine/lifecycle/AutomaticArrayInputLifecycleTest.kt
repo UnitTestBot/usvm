@@ -71,8 +71,13 @@ class AutomaticArrayInputLifecycleTest : TsMethodTestRunner() {
         }
         val tsOptions = TsOptions(eraseTypeAssertions = true)
 
-        val analysis = TsMachine(scene = scene, options = machineOptions, tsOptions = tsOptions, observer = observer).use {
-            it.analyzeWithMetadata(methods = listOf(method))
+        val analysis = TsMachine(
+            scene = scene,
+            options = machineOptions,
+            tsOptions = tsOptions,
+            observer = observer,
+        ).use { machine ->
+            machine.analyzeWithMetadata(methods = listOf(method))
         }
 
         assertFalse(analysis.engineFailed)

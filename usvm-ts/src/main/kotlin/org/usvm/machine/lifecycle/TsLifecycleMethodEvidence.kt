@@ -7,6 +7,7 @@ import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsAssignStmt
 import org.jacodb.ets.model.EtsBinaryExpr
 import org.jacodb.ets.model.EtsBooleanType
+import org.jacodb.ets.model.EtsCallExpr
 import org.jacodb.ets.model.EtsCastExpr
 import org.jacodb.ets.model.EtsClassSignature
 import org.jacodb.ets.model.EtsClassType
@@ -41,7 +42,8 @@ internal class TsLifecycleMethodEvidence(method: EtsMethod) {
         .mapNotNull { assignment ->
             val local = assignment.lhv as? EtsLocal ?: return@mapNotNull null
             local.name to assignment.rhv
-        }.groupBy(keySelector = { it.first }, valueTransform = { it.second })
+        }
+        .groupBy(keySelector = { it.first }, valueTransform = { it.second })
     private val operands
         get() = statements.asSequence().flatMap { it.getOperands() }
             .flatMap { it.andOperands(depth = 0) }
@@ -52,7 +54,8 @@ internal class TsLifecycleMethodEvidence(method: EtsMethod) {
         val reads = statements.asSequence().flatMap { statement ->
             val target = (statement as? EtsAssignStmt)?.lhv
             statement.getOperands().asSequence().filter { it !== target }
-        }.flatMap { it.andOperands(depth = 0) }
+        }
+            .flatMap { it.andOperands(depth = 0) }
             .mapNotNull { it.receiverField(depth = 0) }
             .toSet()
         val writes = mutableSetOf<String>()
@@ -61,26 +64,36 @@ internal class TsLifecycleMethodEvidence(method: EtsMethod) {
             val assignedField = assigned?.receiverField(depth = 0)
             if (assignedField != null) writes += assignedField
 
-            val call = statement.callExpr
-            val (receiver, name) = when (call) {
-                is EtsInstanceCallExpr -> {
-                    if (call.wellKnownSymbol != null) continue
-                    call.instance to call.callee.name
-                }
-                is EtsPtrCallExpr -> {
-                    val receiver = call.receiver ?: continue
-                    val member = source(call.ptr).namedMember() ?: continue
-                    if (source(member.instance) != source(receiver)) continue
-                    receiver to member.name
-                }
-                else -> continue
-            }
-
-            val collection = source(receiver)
-            val field = collection.receiverField(depth = 0) ?: continue
-            if (collection.type.isCollectionMutation(name, sdkClasses, projectClassNames)) writes += field
+            val mutatedField = collectionMutationField(statement.callExpr, sdkClasses, projectClassNames)
+            if (mutatedField != null) writes += mutatedField
         }
         return ReceiverEffects(reads, writes)
+    }
+
+    private fun collectionMutationField(
+        call: EtsCallExpr?,
+        sdkClasses: Set<EtsClassSignature>,
+        projectClassNames: Set<String>,
+    ): String? {
+        val (receiver, name) = when (call) {
+            is EtsInstanceCallExpr -> {
+                if (call.wellKnownSymbol != null) return null
+                call.instance to call.callee.name
+            }
+            is EtsPtrCallExpr -> {
+                val receiver = call.receiver ?: return null
+                val member = source(call.ptr).namedMember() ?: return null
+                if (source(member.instance) != source(receiver)) return null
+                receiver to member.name
+            }
+            else -> return null
+        }
+
+        val collection = source(receiver)
+        val mutatesCollection = collection.type.isCollectionMutation(name, sdkClasses, projectClassNames)
+        if (!mutatesCollection) return null
+
+        return collection.receiverField(depth = 0)
     }
 
     fun structuralWitness(type: EtsType, parameterIndex: Int, fieldLimit: Int): TsLifecycleInput.Structural? {
@@ -96,24 +109,10 @@ internal class TsLifecycleMethodEvidence(method: EtsMethod) {
                 typedReads.getOrPut(member.name, ::mutableSetOf).add(primitive)
             }
 
-            val comparison = when (operand) {
-                is EtsStrictEqExpr, is EtsStrictNotEqExpr -> operand as EtsBinaryExpr
-                else -> continue
-            }
-            val left = source(comparison.left)
-            val right = source(comparison.right)
-            val typeOf = (left as? EtsTypeOfExpr) ?: (right as? EtsTypeOfExpr) ?: continue
-            val tested = (if (typeOf === left) right else left) as? EtsStringConstant ?: continue
-            val testedType = when (tested.value) {
-                "number" -> EtsNumberType
-                "string" -> EtsStringType
-                "boolean" -> EtsBooleanType
-                else -> continue
-            }
-
-            val testedMember = source(typeOf.arg).namedMember() ?: continue
-            if (testedMember.isOnParameter(parameterIndex)) {
-                typeTests.getOrPut(testedMember.name, ::mutableSetOf).add(testedType)
+            val typeTest = operand.testedParameterField(parameterIndex)
+            if (typeTest != null) {
+                val (testedName, testedType) = typeTest
+                typeTests.getOrPut(testedName, ::mutableSetOf).add(testedType)
             }
         }
 
@@ -123,6 +122,29 @@ internal class TsLifecycleMethodEvidence(method: EtsMethod) {
             .take(fieldLimit)
             .toMap()
         return if (fields.isEmpty()) null else TsLifecycleInput.Structural(fields)
+    }
+
+    private fun EtsEntity.testedParameterField(parameterIndex: Int): Pair<String, EtsType>? {
+        val comparison = when (this) {
+            is EtsStrictEqExpr, is EtsStrictNotEqExpr -> this as EtsBinaryExpr
+            else -> return null
+        }
+        val left = source(comparison.left)
+        val right = source(comparison.right)
+        val typeOf = (left as? EtsTypeOfExpr) ?: (right as? EtsTypeOfExpr) ?: return null
+        val compared = if (typeOf === left) right else left
+        val tested = compared as? EtsStringConstant ?: return null
+        val type = when (tested.value) {
+            "number" -> EtsNumberType
+            "string" -> EtsStringType
+            "boolean" -> EtsBooleanType
+            else -> return null
+        }
+
+        val member = source(typeOf.arg).namedMember() ?: return null
+        if (!member.isOnParameter(parameterIndex)) return null
+
+        return member.name to type
     }
 
     private data class NamedMember(val instance: EtsLocal, val name: String)
@@ -194,7 +216,8 @@ private fun EtsType.isCollectionMutation(
         is EtsArrayType, is EtsTupleType -> "Array"
         is EtsClassType -> {
             val signature = type.signature
-            val implicitBuiltin = signature.file == EtsClassSignature.UNKNOWN.file && signature.name !in projectClassNames
+            val ownerUnknown = signature.file == EtsClassSignature.UNKNOWN.file
+            val implicitBuiltin = ownerUnknown && signature.name !in projectClassNames
             val builtin = signature in sdkClasses || implicitBuiltin
             if (!builtin) return false
             signature.name

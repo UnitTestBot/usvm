@@ -66,7 +66,7 @@ class CallsClassLifecyclePlanTest {
 
     private fun manifest(): CallsClassStartManifest {
         val inputs = Files.createDirectory(directory.resolve("source"))
-        Files.writeString(inputs.resolve("Target.ts"), """
+        val source = """
             declare class External { static opaque(): number; }
             export class Target {
                 private value = 0;
@@ -80,7 +80,8 @@ class CallsClassLifecyclePlanTest {
                 }
                 peek(items: number[]): number { return items[0] ?? 0; }
             }
-        """.trimIndent())
+        """.trimIndent()
+        Files.writeString(inputs.resolve("Target.ts"), source)
         val case = CallsClassStartCase(
             classId = "target",
             identity = "fixture@Target",
