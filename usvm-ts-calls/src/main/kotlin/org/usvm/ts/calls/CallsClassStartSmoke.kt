@@ -102,6 +102,7 @@ internal data class CallsClassStartManifest(
     val classes: List<CallsClassStartCase>,
     val retainRawStateDiagnostics: Boolean = false,
     val automaticLifecycles: Boolean = false,
+    val recordDirectEntryCalls: Boolean = false,
     val frozenModelIds: Set<String>? = null,
     val maxInputCollectionSize: Int? = null,
 ) {
@@ -503,6 +504,11 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         }
         val automaticMethods = lifecycle?.methods.orEmpty()
         automaticEntryPoints = automaticMethods.map { it.signature.toString() }
+        val directEntriesToRecord = if (exploratory && manifest.recordDirectEntryCalls) {
+            independentMethods.toSet()
+        } else {
+            emptySet()
+        }
         val analysisMethods = independentMethods + automaticMethods
         require(analysisMethods.isNotEmpty()) { "Target class has no independently bindable entry points" }
         val raw = if (exploratory) {
@@ -513,6 +519,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                 output = output,
                 retainRawStateDiagnostics = manifest.retainRawStateDiagnostics,
                 returnedCallableScenarios = lifecycle?.returnedCallableScenarios.orEmpty(),
+                directEntriesToRecord = directEntriesToRecord,
                 profile = manifest.profile,
             )
         } else {
@@ -634,7 +641,8 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                 outcome = machine.analyzeWithMetadata(
                     methods = analysisMethods,
                     configureInitialState = { method, state ->
-                        if (lifecycle?.returnedCallableScenarios?.containsKey(method) == true) {
+                        val returnedCallable = lifecycle?.returnedCallableScenarios?.containsKey(method) == true
+                        if (returnedCallable || method in directEntriesToRecord) {
                             state.recordFreshInputMethodsForReplay()
                         }
                         machineObserver.registerInitialState(method = method, state = state)
