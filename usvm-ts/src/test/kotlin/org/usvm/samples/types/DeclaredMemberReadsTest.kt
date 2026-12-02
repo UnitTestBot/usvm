@@ -29,12 +29,15 @@ class DeclaredMemberReadsTest : TsMethodTestRunner() {
     override val scene: EtsScene = loadScene(sourcePath)
 
     @Test
-    fun `getter and method value reads stop with an explicit limitation`() {
-        val unsupported = listOf(
-            "getter", "inheritedGetter", "methodValue", "inheritedMethodValue",
-            "methodWrite", "getterWrite", "setterWrite",
+    fun `accessor writes and method value reads stop with an explicit limitation`() {
+        val unsupported = mapOf(
+            "methodValue" to "accessor or method-value semantics",
+            "inheritedMethodValue" to "accessor or method-value semantics",
+            "methodWrite" to "accessor or method-value semantics",
+            "getterWrite" to "Writing class accessor 'value' is unsupported",
+            "setterWrite" to "Writing class accessor 'value' is unsupported",
         )
-        for (name in unsupported) {
+        for ((name, reason) in unsupported) {
             val method = getMethod(name, className = "DeclaredMemberReads")
             val result = TsMachine(
                 scene = scene,
@@ -50,14 +53,16 @@ class DeclaredMemberReadsTest : TsMethodTestRunner() {
             assertEquals(TsAnalysisStopReason.EXHAUSTED, result.stopReason, name)
             assertTrue(result.states.isEmpty(), name)
             assertFalse(result.engineFailed, name)
-            val hasMemberLimitation = result.unsupportedPaths.any { "accessor or method-value semantics" in it }
+            val hasMemberLimitation = result.unsupportedPaths.any { reason in it }
             assertTrue(hasMemberLimitation, "$name: ${result.unsupportedPaths}")
         }
     }
 
     @Test
-    fun `direct calls own data and own writes retain their values`() {
+    fun `direct calls getters and own data retain their values`() {
         val expected = mapOf(
+            "getter" to 3.0,
+            "inheritedGetter" to 3.0,
             "directCall" to 5.0,
             "inheritedCall" to 5.0,
             "ownData" to 7.0,

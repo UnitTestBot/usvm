@@ -1,6 +1,13 @@
 package org.usvm.samples.types
 
+import org.jacodb.ets.model.EtsClassType
+import org.jacodb.ets.model.EtsGenericType
+import org.jacodb.ets.model.EtsNumberType
 import org.jacodb.ets.model.EtsScene
+import org.jacodb.ets.model.EtsStringType
+import org.jacodb.ets.model.EtsTupleType
+import org.jacodb.ets.model.EtsUnclearRefType
+import org.jacodb.ets.model.EtsUnionType
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.usvm.SolverType
@@ -12,9 +19,11 @@ import org.usvm.machine.TsAnalysisStopReason
 import org.usvm.machine.TsMachine
 import org.usvm.machine.TsOptions
 import org.usvm.machine.state.TsMethodResult
+import org.usvm.util.EtsHierarchy
 import org.usvm.util.TsMethodTestRunner
 import org.usvm.util.TsTestResolver
 import org.usvm.util.assertNodeReplay
+import org.usvm.util.declaredInstanceProperty
 import org.usvm.util.getResourcePath
 import java.nio.file.Path
 import kotlin.io.path.readText
@@ -622,26 +631,68 @@ class RuntimeInstanceofTest : TsMethodTestRunner() {
     }
 
     @Test
-    fun `reading inherited generic fields has explicit unsupported outcomes`() {
-        val methods = listOf("inheritedGenericConstructorParameter", "inheritedGenericNumberParameter")
+    fun `an inherited generic field still rejects constructor input`() {
+        val outcome = analyze("inheritedGenericConstructorParameter")
 
-        methods.forEach { methodName ->
-            val outcome = analyze(methodName)
-
-            assertEquals(TsAnalysisStopReason.EXHAUSTED, outcome.stopReason, methodName)
-            assertTrue(outcome.states.isEmpty(), "$methodName: ${outcome.states}")
-            assertTrue(outcome.unsupportedPaths.any { "Unresolved generic input field" in it },
-                "$methodName: ${outcome.unsupportedPaths}")
-        }
+        assertEquals(TsAnalysisStopReason.EXHAUSTED, outcome.stopReason)
+        assertTrue(outcome.states.isEmpty(), "${outcome.states}")
+        assertTrue(outcome.unsupportedPaths.any { "Constructor-typed input field" in it }, "${outcome.unsupportedPaths}")
 
         replay(listOf(
             "const holder = new InstanceInheritedGenericConstructor(); holder.ctor = InstanceA; " +
                 "if (new RuntimeInstanceof().inheritedGenericConstructorParameter(holder) !== true) " +
                 "throw Error('inherited generic');",
-            "const numberHolder = new InstanceInheritedGenericNumber(); numberHolder.ctor = 1; " +
-                "if (new RuntimeInstanceof().inheritedGenericNumberParameter(numberHolder) !== true) " +
+        ))
+    }
+
+    @Test
+    fun `an inherited field uses the type fixed by extends`() {
+        val methodName = "inheritedGenericNumberParameter"
+        val method = getMethod(methodName = methodName, className = "RuntimeInstanceof")
+
+        val outcome = analyze(methodName)
+
+        assertEquals(TsAnalysisStopReason.EXHAUSTED, outcome.stopReason)
+        assertTrue(outcome.unsupportedPaths.isEmpty(), "${outcome.unsupportedPaths}")
+        assertTrue(outcome.states.isNotEmpty())
+        for (state in outcome.states) {
+            assertIs<TsMethodResult.Success>(state.methodResult)
+            val test = TsTestResolver().resolve(method, state)
+            assertTrue(assertIs<TsTestValue.TsBoolean>(test.returnValue).value)
+        }
+
+        replay(listOf(
+            "const holder = new InstanceInheritedGenericNumber(); holder.ctor = 1; " +
+                "if (new RuntimeInstanceof().inheritedGenericNumberParameter(holder) !== true) " +
                 "throw Error('inherited generic number');",
         ))
+    }
+
+    @Test
+    fun `extends forwards tuple arguments through the declaring classes`() {
+        val hierarchy = EtsHierarchy(scene)
+        val fixed = scene.projectClasses.single { it.name == "InstanceInheritedTuple" }
+        val forwarder = scene.projectClasses.single { it.name == "InstanceTupleForwarder" }
+        val useSite = EtsClassType(forwarder.signature, typeParameters = listOf(EtsNumberType))
+
+        val fixedType = declaredInstanceProperty(EtsClassType(fixed.signature), "values", hierarchy)?.type
+        val useSiteType = declaredInstanceProperty(useSite, "values", hierarchy)?.type
+
+        assertEquals(EtsTupleType(listOf(EtsNumberType)), fixedType)
+        assertIs<EtsGenericType>(useSiteType)
+    }
+
+    @Test
+    fun `an inherited tuple may contain a named reference from the default library`() {
+        val hierarchy = EtsHierarchy(scene)
+        val fixed = scene.projectClasses.single { it.name == "InstanceInheritedMapTuple" }
+        val mapType = EtsUnclearRefType(name = "Map", typeParameters = listOf(EtsStringType, EtsNumberType))
+
+        val resolved = declaredInstanceProperty(EtsClassType(fixed.signature), "values", hierarchy)?.type
+
+        val tuple = assertIs<EtsTupleType>(resolved)
+        val element = assertIs<EtsUnionType>(tuple.types.single())
+        assertEquals(setOf(EtsStringType, mapType), element.types.toSet())
     }
 
     @Test
