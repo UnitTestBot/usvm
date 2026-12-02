@@ -68,13 +68,11 @@ private fun TsExprResolver.createArrayIterator(stmt: TsVirtualMethodCallStmt): U
     }
 
     val runtimeArray = scope.calcOnState { memory.types.evalIsSubtype(array, arrayType) }
-    if (scope.checkSat(mkNot(runtimeArray)) != null) {
-        reportRuntimeFeatureLimitation(
-            reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
-            detail = "The receiver can have a custom or non-array iterator",
-        )
-    }
-    scope.assert(runtimeArray) ?: return null
+    scope.forkSupportedRuntimeFeature(
+        condition = runtimeArray,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
+        detail = "The receiver can have a custom or non-array iterator",
+    ) ?: return null
 
     scope.calcOnState {
         val iterator = memory.allocConcrete(iteratorType)
@@ -102,14 +100,12 @@ private fun TsExprResolver.advanceArrayIterator(
     val nonNegativeLength = mkBvSignedGreaterOrEqualExpr(length, mkBv(0))
     val withinMaximumLength = mkBvSignedLessOrEqualExpr(length, mkBv(options.maxArraySize))
     val withinCapacity = mkAnd(nonNegativeLength, withinMaximumLength)
-    val activeBeyondCapacity = mkAnd(mkNot(iterator.exhausted), mkNot(withinCapacity))
-    if (scope.checkSat(activeBeyondCapacity) != null) {
-        reportRuntimeFeatureLimitation(
-            reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
-            detail = "The array iterator exceeds the configured length bound ${options.maxArraySize}",
-        )
-    }
-    scope.assert(mkOr(iterator.exhausted, withinCapacity)) ?: return null
+    val withinModeledDomain = mkOr(iterator.exhausted, withinCapacity)
+    scope.forkSupportedRuntimeFeature(
+        condition = withinModeledDomain,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
+        detail = "The array iterator exceeds the configured length bound ${options.maxArraySize}",
+    ) ?: return null
 
     val done = mkOr(iterator.exhausted, mkBvSignedGreaterOrEqualExpr(iterator.index, length))
     val initialized = scope.calcOnState {
@@ -124,13 +120,11 @@ private fun TsExprResolver.advanceArrayIterator(
         }
     }
     val supportedRead = mkOr(done, initialized)
-    if (scope.checkSat(mkNot(supportedRead)) != null) {
-        reportRuntimeFeatureLimitation(
-            reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
-            detail = "Array iteration requires known own-slot provenance",
-        )
-    }
-    scope.assert(supportedRead) ?: return null
+    scope.forkSupportedRuntimeFeature(
+        condition = supportedRead,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
+        detail = "Array iteration requires known own-slot provenance",
+    ) ?: return null
 
     val value = if (done.isTrue) {
         mkUndefinedValue()
@@ -175,6 +169,5 @@ internal fun TsExprResolver.readBuiltinIteratorField(reference: UHeapRef, name: 
 }
 
 private fun TsExprResolver.unsupportedArrayIterator(detail: String) {
-    reportRuntimeFeatureLimitation(TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED, detail)
-    scope.assert(ctx.falseExpr)
+    stopRuntimeFeatureLimitation(TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED, detail)
 }

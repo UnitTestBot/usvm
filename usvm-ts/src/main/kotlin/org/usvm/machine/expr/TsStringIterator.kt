@@ -44,11 +44,10 @@ internal fun TsExprResolver.tryCreateStringIterator(
         val requiresStringBacking = storageType == EtsStringType || storageType is EtsStringLiteralType
         if (!requiresStringBacking) return TsExprApproximationResult.NoApproximation
 
-        reportRuntimeFeatureLimitation(
+        stopRuntimeFeatureLimitation(
             reason = TsRuntimeFeatureLimitationReason.STRING_ITERATOR_UNSUPPORTED,
             detail = "String iteration requires modeled UTF-16 backing",
         )
-        scope.assert(falseExpr)
         return TsExprApproximationResult.ResolveFailure
     }
 

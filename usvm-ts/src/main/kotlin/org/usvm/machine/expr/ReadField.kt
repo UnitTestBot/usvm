@@ -110,7 +110,6 @@ internal fun TsExprResolver.handleInstanceFieldRef(
                 instanceLocal = instanceLocal,
                 instance = instance,
                 maxArraySize = options.maxArraySize,
-                onFeatureLimitation = ::reportRuntimeFeatureLimitation,
             )
         }
     }

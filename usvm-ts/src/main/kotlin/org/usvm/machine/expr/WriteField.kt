@@ -126,7 +126,6 @@ internal fun TsExprResolver.handleAssignToInstanceField(
             arrayType = arrayType,
             value = expr,
             maxArraySize = options.maxArraySize,
-            onFeatureLimitation = ::reportRuntimeFeatureLimitation,
         )
     }
 
@@ -140,21 +139,18 @@ private fun TsContext.assignToArrayLength(
     arrayType: EtsArrayType,
     value: UExpr<*>,
     maxArraySize: Int,
-    onFeatureLimitation: (TsRuntimeFeatureLimitationReason, String) -> Unit,
 ): Unit? = with(this) {
     val (fpLength, numericTypeGuard) = scope.calcOnState {
         with(ctx) {
             extractValue(value, fp64Sort, ::getIntermediateFpLValue)
         }
     }
-    // Assertions update both path constraints and cached models through the state forker.
-    val numericTypeIsPossible = scope.assert(numericTypeGuard)
-    if (fpLength == null || numericTypeIsPossible == null) {
-        logger.warn {
-            "Unsupported array length assignment: runtime value is not numeric (storage sort: ${value.sort})"
-        }
-        return null
-    }
+    scope.forkSupportedRuntimeFeature(
+        condition = numericTypeGuard,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_VALUE_CONVERSION,
+        detail = "array length assignment requires ToNumber for a nonnumeric value",
+    ) ?: return null
+    checkNotNull(fpLength)
 
     val validJsLength = mkValidArrayLength(fpLength)
     scope.fork(
@@ -164,16 +160,11 @@ private fun TsContext.assignToArrayLength(
 
     val maximumSupportedLength = mkFp64(maxArraySize.toDouble())
     val withinModelCapacity = mkFpLessOrEqualExpr(fpLength, maximumSupportedLength)
-    if (scope.checkSat(mkNot(withinModelCapacity)) != null) {
-        onFeatureLimitation(
-            TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
-            "assigned array length exceeds model capacity: $fpLength",
-        )
-    }
-    scope.assert(withinModelCapacity) ?: run {
-        logger.warn { "Unsupported array length assignment beyond model capacity: $fpLength" }
-        return null
-    }
+    scope.forkSupportedRuntimeFeature(
+        condition = withinModelCapacity,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
+        detail = "assigned array length exceeds the configured bound $maxArraySize",
+    ) ?: return null
 
     val length = mkFpToUint32AfterValidation(fpLength, validJsLength).asExpr(sizeSort)
     val lengthLValue = mkArrayLengthLValue(array, arrayType)
@@ -181,19 +172,11 @@ private fun TsContext.assignToArrayLength(
         memory.read(lengthLValue)
     }
     val lengthIsNotGrowing = mkBvSignedLessOrEqualExpr(length, currentLength)
-    if (scope.checkSat(mkNot(lengthIsNotGrowing)) != null) {
-        onFeatureLimitation(
-            TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_GROWTH,
-            "assigned array length would grow beyond the current length",
-        )
-    }
-    scope.assert(lengthIsNotGrowing) ?: run {
-        logger.warn {
-            "Unsupported array length growth: expected length at most the current length, " +
-                "but the constraint is UNSAT: $lengthIsNotGrowing"
-        }
-        return null
-    }
+    scope.forkSupportedRuntimeFeature(
+        condition = lengthIsNotGrowing,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_GROWTH,
+        detail = "assigned array length would grow beyond the current length",
+    ) ?: return null
 
     return scope.doWithState {
         memory.write(lengthLValue, length, guard = trueExpr)

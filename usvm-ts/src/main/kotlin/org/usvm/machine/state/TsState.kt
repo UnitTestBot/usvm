@@ -29,6 +29,8 @@ import org.usvm.collections.immutable.persistentHashMapOf
 import org.usvm.constraints.UPathConstraints
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsInputPropertyPresence
+import org.usvm.machine.TsRuntimeFeatureLimitationEvent
+import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.expr.TrackedObjectProperty
 import org.usvm.machine.expr.TsArrayIterator
@@ -148,7 +150,23 @@ class TsState(
     forkPoints = forkPoints,
     targets = targets,
 ) {
-    /** Terminates a satisfiable path that the TypeScript model cannot execute soundly. */
+    internal var runtimeFeatureLimitation: TsRuntimeFeatureLimitationEvent? = null
+        private set
+
+    internal fun terminateAsUnsupported(
+        reason: TsRuntimeFeatureLimitationReason,
+        detail: String,
+        pathReason: String = "$reason: $detail",
+    ) {
+        runtimeFeatureLimitation = TsRuntimeFeatureLimitationEvent(
+            statement = lastStmt,
+            reason = reason,
+            detail = detail,
+        )
+        terminateAsUnsupported(reason = pathReason)
+    }
+
+    /** Marks a path the TypeScript model cannot execute soundly, for reporting after reachability is checked. */
     fun terminateAsUnsupported(reason: String) {
         require(reason.isNotBlank())
 
@@ -402,7 +420,7 @@ class TsState(
             writtenObjectLiteralFieldSorts = writtenObjectLiteralFieldSorts,
             denseInputArrays = denseInputArrays.toMutableMap(),
             activeUnknownCallModels = activeUnknownCallModels.toMutableList(),
-        )
+        ).also { it.runtimeFeatureLimitation = runtimeFeatureLimitation }
     }
 
     override val isExceptional: Boolean

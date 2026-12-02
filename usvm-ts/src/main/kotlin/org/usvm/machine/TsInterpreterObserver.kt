@@ -51,7 +51,7 @@ interface TsInterpreterObserver : UInterpreterObserver {
     }
 
     /**
-     * Reports a satisfiable path stopped at an explicit runtime modeling boundary.
+     * Reports a feasible terminal state stopped at an explicit runtime modeling boundary.
      * Callback failures are logged without changing the path outcome.
      */
     fun onRuntimeFeatureLimitation(event: TsRuntimeFeatureLimitationEvent) {
@@ -150,6 +150,9 @@ data class TsRuntimeFeatureLimitationEvent(
 enum class TsRuntimeFeatureLimitationReason {
     REGULAR_EXPRESSION_LITERAL,
     FRONTEND_UNSUPPORTED_VALUE,
+    FUNCTION_REFERENCE_RESOLUTION,
+    VARIABLE_BINDING_RESOLUTION,
+    PROMISE_EXECUTOR_RESOLUTION,
     STRING_CONCAT_OPERAND_CONVERSION,
     STRING_PRIMITIVE_CONVERSION,
     ARRAY_STORAGE_TYPE,
@@ -161,5 +164,6 @@ enum class TsRuntimeFeatureLimitationReason {
     ARRAY_ELEMENT_DELETE,
     ARRAY_LENGTH_CAPACITY,
     ARRAY_LENGTH_GROWTH,
+    ARRAY_LENGTH_VALUE_CONVERSION,
     STRING_ITERATOR_UNSUPPORTED,
 }

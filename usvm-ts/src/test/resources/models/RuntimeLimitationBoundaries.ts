@@ -1,4 +1,38 @@
 export class RuntimeLimitationBoundaries {
+    static forwardExecutor(): boolean {
+        return RuntimeLimitationBoundaries.constructPromise((resolve) => resolve(7)) !== undefined;
+    }
+
+    private static constructPromise(executor: (resolve: (value: number) => void) => void): Promise<number> {
+        return new Promise<number>(executor);
+    }
+
+    static assignStringLength(): number {
+        const array = [7, 11];
+        const length: any = "1";
+        array.length = length;
+        return array.length;
+    }
+
+    static deleteLength(): boolean {
+        const array = [7, 11];
+        // @ts-expect-error A required property cannot be deleted.
+        return delete array.length;
+    }
+
+    static oversizedArray(): number {
+        return new Array<number>(1000000).length;
+    }
+
+    static arrayFromLength(length: number): number {
+        return new Array<number>(length).length;
+    }
+
+    static infeasibleArrayCapacityBranch(length: number): number {
+        if (length !== 2) return 7;
+        return new Array<number>(length + 1).length;
+    }
+
     static regularExpressionLiteral(): boolean {
         return /value|other/.test("value");
     }
