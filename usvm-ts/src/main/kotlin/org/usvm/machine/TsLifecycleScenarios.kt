@@ -5,6 +5,7 @@ import org.jacodb.ets.model.EtsClass
 import org.jacodb.ets.model.EtsClassCategory
 import org.jacodb.ets.model.EtsClassImpl
 import org.jacodb.ets.model.EtsClassSignature
+import org.jacodb.ets.model.EtsClassValueRef
 import org.jacodb.ets.model.EtsField
 import org.jacodb.ets.model.EtsFieldSignature
 import org.jacodb.ets.model.EtsFile
@@ -25,7 +26,10 @@ import org.jacodb.ets.model.EtsUnknownType
 import org.jacodb.ets.model.EtsVoidType
 import org.jacodb.ets.utils.CONSTRUCTOR_NAME
 import org.jacodb.ets.utils.callExpr
+import org.usvm.machine.lifecycle.TsLifecycleInput
+import org.usvm.machine.lifecycle.TsLifecycleInputPlanner
 import org.usvm.machine.lifecycle.TsLifecycleMethodBuilder
+import org.usvm.machine.lifecycle.materialize
 import org.usvm.machine.types.initialInputType
 import org.usvm.util.canonicalizeExecutableOverloads
 
@@ -79,13 +83,13 @@ fun buildTsLifecycleScenarios(
             val receiver = if (method.isStatic) {
                 null
             } else {
-                construct(requireNotNull(constructor), args.take(receiverInputs.size))
+                construct(requireNotNull(constructor), args.slice(to = receiverInputs.size))
             }
             val pointer = callMethod(method, receiver, resultType = EtsUnknownType) {
-                args.subList(receiverInputs.size, factoryEnd)
+                args.slice(from = receiverInputs.size, to = factoryEnd)
             }
             ensureKnownCallable(pointer)
-            callPointer(pointer, type, args.drop(factoryEnd))
+            callPointer(pointer, type, args.slice(from = factoryEnd))
         }
     }
     plans += factories.take(MAX_RETURNED_FUNCTIONS)
@@ -94,22 +98,17 @@ fun buildTsLifecycleScenarios(
         val fields = target.fields.mapNotNull { field -> field.callableFieldType()?.let { field to it } }
         for ((field, type) in fields.take(MAX_CALLABLE_FIELDS)) {
             plans += LifecyclePlan(name = "field.${field.name}", types = constructorTypes + type.inputTypes()) { args ->
-                val receiver = construct(constructor, args.take(constructorTypes.size))
+                val receiver = construct(constructor, args.slice(to = constructorTypes.size))
                 val pointer = newLocal(field.type)
                 assign(target = pointer, value = EtsInstanceFieldRef(receiver, field.signature, field.type))
                 ensureKnownCallable(pointer)
-                callPointer(pointer, type, args.drop(constructorTypes.size), receiver, field)
+                callPointer(pointer, type, args.slice(from = constructorTypes.size), receiver, field)
             }
         }
 
         val initializedMethods = methods.filter { !it.isStatic && it.returnedFunctionType() == null }
         for (method in initializedMethods.take(MAX_INITIALIZED_METHODS)) {
-            plans += directMethodPlan(
-                name = "instance.${method.name}",
-                method = method,
-                constructor = constructor,
-                constructorTypes = constructorTypes,
-            )
+            plans += directMethodPlan(name = "instance.${method.name}", method, constructor, constructorTypes)
         }
 
         val first = initializedMethods.firstOrNull { it.returnType == EtsVoidType }
@@ -119,25 +118,47 @@ fun buildTsLifecycleScenarios(
         }
     }
 
+    val planner = TsLifecycleInputPlanner(scene)
+    val calledMethods = methods.filter { it.returnedFunctionType() == null }.mapNotNull { method ->
+        if (!method.isStatic && constructor == null) return@mapNotNull null
+        directMethodPlan(name = method.name, method, constructor, constructorTypes)
+    }
+    val witnessCandidates = plans.filter { it.name.startsWith("return.") || it.name.startsWith("field.") } + calledMethods
+    val witnessPlans = witnessCandidates.filter { it.types.size <= MAX_ARGUMENTS }.mapNotNull { plan ->
+        val witness = preferredWitness(plan.types, planner) ?: return@mapNotNull null
+        plan.copy(name = "witness.${plan.name}", witness = witness)
+    }.sortedByDescending { it.witness?.second is TsLifecycleInput.Callback }
+    val selectedWitnesses = witnessPlans.take(MAX_WITNESS_METHODS)
+    plans += selectedWitnesses
+    val comparisonWitness = selectedWitnesses.firstNotNullOfOrNull { it.comparisonAlternative(planner) }
+    if (comparisonWitness != null) plans += comparisonWitness
+    val predicateWitness = selectedWitnesses.firstNotNullOfOrNull { it.booleanAlternative(planner) }
+    if (predicateWitness != null) plans += predicateWitness
+
     val returnedCallableScenarios = linkedMapOf<EtsMethod, TsReturnedCallableScenario>()
     val entries = plans.filter { it.types.size <= MAX_ARGUMENTS }.map { plan ->
         val builder = TsLifecycleMethodBuilder(owner, plan.name)
-        val arguments = plan.types.map(builder::argument)
-        val result = plan.execute(builder, arguments)
-        val entry = builder.finish(result)
-        plan.returnedFactoryCall?.let { returnedCallableScenarios[entry] = it.describe(entry) }
-        entry
+        val witnesses = listOfNotNull(plan.witness).toMap()
+        val args = LifecycleArguments(builder, plan.types, witnesses)
+        val result = plan.execute(builder, args)
+        val generated = builder.finish(result)
+        val factoryCall = plan.returnedFactoryCall
+        if (factoryCall != null && plan.witness == null) {
+            val entry = generated.first()
+            returnedCallableScenarios[entry] = factoryCall.describe(entry)
+        }
+        generated
     }
     if (entries.isEmpty()) return TsLifecycleScenarios(scene = scene, methods = emptyList())
 
     val driverExists = scene.projectFiles.any { it.signature == driverFile }
     check(!driverExists) { "Lifecycle driver file already exists: $driverFile" }
-    val driver = EtsClassImpl(signature = owner, fields = emptyList(), methods = entries)
+    val driver = EtsClassImpl(signature = owner, fields = emptyList(), methods = entries.flatten())
     val generated = EtsFile(signature = driverFile, classes = listOf(driver), namespaces = emptyList())
     val extended = EtsScene(scene.projectFiles + generated, scene.sdkFiles, scene.projectName)
     return TsLifecycleScenarios(
         scene = extended,
-        methods = entries,
+        methods = entries.map { it.first() },
         returnedCallableScenarios = returnedCallableScenarios,
     )
 }
@@ -145,9 +166,30 @@ fun buildTsLifecycleScenarios(
 private data class LifecyclePlan(
     val name: String,
     val types: List<EtsType>,
+    val witness: Pair<Int, TsLifecycleInput>? = null,
+    val directMethod: EtsMethod? = null,
     val returnedFactoryCall: ReturnedFactoryCall? = null,
-    val execute: TsLifecycleMethodBuilder.(List<EtsLocal>) -> EtsLocal,
-)
+    val execute: TsLifecycleMethodBuilder.(LifecycleArguments) -> EtsLocal,
+) {
+    fun booleanAlternative(planner: TsLifecycleInputPlanner): LifecyclePlan? {
+        val (argumentIndex, input) = witness ?: return null
+        val callback = input as? TsLifecycleInput.Callback ?: return null
+        val alternative = planner.booleanAlternative(callback) ?: return null
+
+        return copy(name = "$name.true", witness = argumentIndex to alternative)
+    }
+
+    fun comparisonAlternative(planner: TsLifecycleInputPlanner): LifecyclePlan? {
+        val method = directMethod ?: return null
+        val (argumentIndex, input) = witness ?: return null
+        val constructed = input as? TsLifecycleInput.Constructed ?: return null
+        val receiverArgumentCount = types.size - method.inputTypes().size
+        val parameter = method.parameters.getOrNull(argumentIndex - receiverArgumentCount) ?: return null
+
+        val alternative = planner.comparisonAlternative(constructed, method, parameter.index) ?: return null
+        return copy(name = "$name.comparison", witness = argumentIndex to alternative)
+    }
+}
 
 private data class ReturnedFactoryCall(
     val factory: EtsMethod,
@@ -167,6 +209,26 @@ private data class ReturnedFactoryCall(
             callableArgumentCount = callableArgumentCount,
             invocationSite = invocationSite,
         )
+    }
+}
+
+private class LifecycleArguments(
+    private val builder: TsLifecycleMethodBuilder,
+    types: List<EtsType>,
+    private val witnesses: Map<Int, TsLifecycleInput>,
+) {
+    private val locals = types.mapIndexed { index, type ->
+        if (index in witnesses) null else builder.argument(type)
+    }.toMutableList()
+
+    // Witness constructors can have effects. Emit them at the relevant call site after receiver selection.
+    fun slice(from: Int = 0, to: Int = locals.size): List<EtsLocal> = (from until to).map { index ->
+        val local = locals[index]
+        if (local != null) {
+            local
+        } else {
+            builder.materialize(witnesses.getValue(index)).also { locals[index] = it }
+        }
     }
 }
 
@@ -205,6 +267,18 @@ private fun inputTypes(parameters: List<EtsMethodParameter>, typeParameters: Lis
     return parameters.lifecycleParameters().map { it.type.initialInputType(generics) }
 }
 
+private fun preferredWitness(types: List<EtsType>, planner: TsLifecycleInputPlanner): Pair<Int, TsLifecycleInput>? {
+    val candidates = types.mapIndexedNotNull { index, type ->
+        when (val input = planner.plan(type)) {
+            is TsLifecycleInput.Callback, is TsLifecycleInput.Constructed -> index to input
+            is TsLifecycleInput.Literal -> if (input.value is EtsClassValueRef) index to input else null
+            null -> null
+        }
+    }
+    return candidates.firstOrNull { it.second is TsLifecycleInput.Callback }
+        ?: candidates.firstOrNull()
+}
+
 private fun directMethodPlan(
     name: String,
     method: EtsMethod,
@@ -212,13 +286,13 @@ private fun directMethodPlan(
     constructorTypes: List<EtsType>,
 ): LifecyclePlan {
     val receiverTypes = if (method.isStatic) emptyList() else constructorTypes
-    return LifecyclePlan(name = name, types = receiverTypes + method.inputTypes()) { args ->
+    return LifecyclePlan(name = name, types = receiverTypes + method.inputTypes(), directMethod = method) { args ->
         val receiver = if (method.isStatic) {
             null
         } else {
-            construct(requireNotNull(constructor), args.take(receiverTypes.size))
+            construct(requireNotNull(constructor), args.slice(to = receiverTypes.size))
         }
-        callMethod(method, receiver) { args.drop(receiverTypes.size) }
+        callMethod(method, receiver) { args.slice(from = receiverTypes.size) }
     }
 }
 
@@ -233,9 +307,9 @@ private fun sequencePlan(
     val firstEnd = constructorTypes.size + firstTypes.size
 
     return LifecyclePlan(name = name, types = constructorTypes + firstTypes + second.inputTypes()) { args ->
-        val receiver = construct(constructor, args.take(constructorTypes.size))
-        callMethod(first, receiver) { args.subList(constructorTypes.size, firstEnd) }
-        callMethod(second, receiver) { args.drop(firstEnd) }
+        val receiver = construct(constructor, args.slice(to = constructorTypes.size))
+        callMethod(first, receiver) { args.slice(from = constructorTypes.size, to = firstEnd) }
+        callMethod(second, receiver) { args.slice(from = firstEnd) }
     }
 }
 
@@ -292,4 +366,5 @@ private fun TsLifecycleMethodBuilder.callPointer(
 private const val MAX_RETURNED_FUNCTIONS = 8
 private const val MAX_CALLABLE_FIELDS = 8
 private const val MAX_INITIALIZED_METHODS = 4
+private const val MAX_WITNESS_METHODS = 4
 private const val MAX_ARGUMENTS = 12

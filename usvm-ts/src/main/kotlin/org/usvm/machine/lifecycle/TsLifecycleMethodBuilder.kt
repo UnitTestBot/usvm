@@ -26,12 +26,13 @@ import org.jacodb.ets.model.EtsType
 import org.jacodb.ets.model.EtsUnknownType
 
 internal class TsLifecycleMethodBuilder(
-    private val owner: EtsClassSignature,
+    val owner: EtsClassSignature,
     private val name: String,
 ) {
     private val parameters = mutableListOf<EtsMethodParameter>()
     private val locals = mutableListOf<EtsLocal>()
     private val statements = mutableListOf<(EtsStmtLocation) -> EtsStmt>()
+    private val callbacks = mutableListOf<EtsMethodImpl>()
     private var callableGuard: Int? = null
 
     fun newLocal(type: EtsType): EtsLocal = EtsLocal(name = "%${locals.size}", type = type).also(locals::add)
@@ -74,7 +75,13 @@ internal class TsLifecycleMethodBuilder(
         callableGuard = statements.size
     }
 
-    fun finish(value: EtsLocal): EtsMethod {
+    fun registerCallback(method: EtsMethodImpl) {
+        callbacks += method
+    }
+
+    fun callbackName(): String = "$name.callback${callbacks.size}"
+
+    fun finish(value: EtsLocal): List<EtsMethod> {
         val signature = EtsMethodSignature(
             enclosingClass = owner,
             name = name,
@@ -103,6 +110,6 @@ internal class TsLifecycleMethodBuilder(
             EtsBlockCfg(blocks, successors = mapOf(0 to listOf(1, 2), 1 to emptyList(), 2 to emptyList()))
         }
         method.body.locals = locals.toList()
-        return method
+        return listOf(method) + callbacks
     }
 }
