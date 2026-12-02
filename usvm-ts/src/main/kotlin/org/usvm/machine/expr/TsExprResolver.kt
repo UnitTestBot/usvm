@@ -130,6 +130,8 @@ import org.usvm.machine.interpreter.isDefinitelyNonThenable
 import org.usvm.machine.interpreter.isResolved
 import org.usvm.machine.interpreter.markResolved
 import org.usvm.machine.interpreter.setResolvedValue
+import org.usvm.machine.lifecycle.TsLifecycleCallableCheck
+import org.usvm.machine.lifecycle.resolveLifecycleCallableCheck
 import org.usvm.machine.onRuntimeFeatureLimitationSafely
 import org.usvm.machine.operator.TsBinaryOperator
 import org.usvm.machine.operator.TsUnaryOperator
@@ -191,6 +193,7 @@ class TsExprResolver(
         TsSimpleValueResolver(ctx, scope, observer = observer)
 
     fun resolve(expr: EtsEntity): UExpr<out USort>? {
+        if (expr is TsLifecycleCallableCheck) return resolveLifecycleCallableCheck(expr)
         return expr.accept(this)
     }
 
