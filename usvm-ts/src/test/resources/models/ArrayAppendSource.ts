@@ -30,8 +30,9 @@ export class ArrayAppendSource {
     static readAndWriteBracketLength(): number {
         const values = [7, 11];
         const key = "length";
-        if (values["length"] !== 2 || values[key] !== 2) return 0;
-        values[key] = 1;
+        const alias: any = values;
+        if (values["length"] !== 2 || values[key] !== 2 || alias[key] !== 2) return 0;
+        alias[key] = 1;
         values["length"] = 3;
         return values.length === 3 && values[0] === 7 && values[1] === undefined && values[2] === undefined ? 1 : 0;
     }

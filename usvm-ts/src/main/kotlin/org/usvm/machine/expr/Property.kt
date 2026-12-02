@@ -95,7 +95,7 @@ internal fun TsExprResolver.normalizePropertyRef(value: EtsPropertyRef, isRead: 
         return EtsArrayAccess(array = value.instance, index = EtsNumberConstant(index), type = value.type)
     }
 
-    if (storageType is EtsArrayType) {
+    if (storageType is EtsArrayType && name != "length") {
         val index = name.toIntOrNull()?.takeIf { it >= 0 && it.toString() == name }
             ?: throw UnsupportedOperationException("Unsupported indexed property: $name")
         return EtsArrayAccess(array = value.instance, index = EtsNumberConstant(index.toDouble()), type = value.type)
@@ -104,7 +104,7 @@ internal fun TsExprResolver.normalizePropertyRef(value: EtsPropertyRef, isRead: 
     val owner = when (storageType) {
         is EtsClassType -> storageType.signature
         is EtsUnclearRefType, EtsUnknownType, EtsAnyType -> EtsClassSignature.UNKNOWN
-        EtsStringType -> EtsClassSignature.UNKNOWN
+        is EtsArrayType, EtsStringType -> EtsClassSignature.UNKNOWN
         else -> throw UnsupportedOperationException("Property access needs a modeled object: ${value.instance}")
     }
     val field = EtsFieldSignature(enclosingClass = owner, name = name, type = value.type)
