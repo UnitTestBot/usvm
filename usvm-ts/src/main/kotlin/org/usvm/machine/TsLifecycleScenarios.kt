@@ -1,0 +1,295 @@
+package org.usvm.machine
+
+import org.jacodb.ets.model.EtsAliasType
+import org.jacodb.ets.model.EtsClass
+import org.jacodb.ets.model.EtsClassCategory
+import org.jacodb.ets.model.EtsClassImpl
+import org.jacodb.ets.model.EtsClassSignature
+import org.jacodb.ets.model.EtsField
+import org.jacodb.ets.model.EtsFieldSignature
+import org.jacodb.ets.model.EtsFile
+import org.jacodb.ets.model.EtsFunctionType
+import org.jacodb.ets.model.EtsGenericType
+import org.jacodb.ets.model.EtsInstanceFieldRef
+import org.jacodb.ets.model.EtsLexicalEnvType
+import org.jacodb.ets.model.EtsLocal
+import org.jacodb.ets.model.EtsMethod
+import org.jacodb.ets.model.EtsMethodParameter
+import org.jacodb.ets.model.EtsPtrCallExpr
+import org.jacodb.ets.model.EtsReturnStmt
+import org.jacodb.ets.model.EtsScene
+import org.jacodb.ets.model.EtsStaticCallExpr
+import org.jacodb.ets.model.EtsType
+import org.jacodb.ets.model.EtsUnionType
+import org.jacodb.ets.model.EtsUnknownType
+import org.jacodb.ets.model.EtsVoidType
+import org.jacodb.ets.utils.CONSTRUCTOR_NAME
+import org.jacodb.ets.utils.callExpr
+import org.usvm.machine.lifecycle.TsLifecycleMethodBuilder
+import org.usvm.machine.types.initialInputType
+import org.usvm.util.canonicalizeExecutableOverloads
+
+/** Extra entry methods to pass to the same analysis as the original class entry points. */
+data class TsLifecycleScenarios(
+    val scene: EtsScene,
+    val methods: List<EtsMethod>,
+    val returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
+)
+
+/** Plans finite source-independent call sequences. Synthetic bodies have no source spans. */
+fun buildTsLifecycleScenarios(
+    scene: EtsScene,
+    target: EtsClass,
+): TsLifecycleScenarios {
+    if (target.category != EtsClassCategory.CLASS || target.isDeclare) {
+        return TsLifecycleScenarios(scene = scene, methods = emptyList())
+    }
+
+    val file = target.signature.file
+    val driverFile = file.copy(fileName = "${file.fileName}.usvm-lifecycle")
+    val owner = EtsClassSignature(name = "%Lifecycle\$${target.name}", file = driverFile)
+    val constructors = target.methods.filter { it.name == CONSTRUCTOR_NAME }.canonicalizeExecutableOverloads()
+    val constructor = constructors.singleOrNull()?.takeIf { !target.isAbstract && it.isExternalEntry() }
+    val methods = target.methods.filter { it.name != CONSTRUCTOR_NAME && it.isExternalEntry() }
+        .canonicalizeExecutableOverloads()
+        .groupBy { it.name }
+        .values
+        .mapNotNull { it.singleOrNull() }
+    val constructorTypes = constructor?.inputTypes().orEmpty()
+    val plans = mutableListOf<LifecyclePlan>()
+
+    val factories = methods.mapNotNull { method ->
+        if (!method.isStatic && constructor == null) return@mapNotNull null
+        val type = method.returnedFunctionType() ?: return@mapNotNull null
+        val factoryInputs = method.inputTypes()
+        val receiverInputs = if (method.isStatic) emptyList() else constructorTypes
+        val callableInputs = type.inputTypes()
+        val factoryEnd = receiverInputs.size + factoryInputs.size
+        val factoryCall = ReturnedFactoryCall(
+            factory = method,
+            constructorArgumentCount = receiverInputs.size,
+            factoryArgumentCount = factoryInputs.size,
+            callableArgumentCount = callableInputs.size,
+        )
+        LifecyclePlan(
+            name = "return.${method.name}",
+            types = receiverInputs + factoryInputs + callableInputs,
+            returnedFactoryCall = factoryCall,
+        ) { args ->
+            val receiver = if (method.isStatic) {
+                null
+            } else {
+                construct(requireNotNull(constructor), args.take(receiverInputs.size))
+            }
+            val pointer = callMethod(method, receiver, resultType = EtsUnknownType) {
+                args.subList(receiverInputs.size, factoryEnd)
+            }
+            ensureKnownCallable(pointer)
+            callPointer(pointer, type, args.drop(factoryEnd))
+        }
+    }
+    plans += factories.take(MAX_RETURNED_FUNCTIONS)
+
+    if (constructor != null) {
+        val fields = target.fields.mapNotNull { field -> field.callableFieldType()?.let { field to it } }
+        for ((field, type) in fields.take(MAX_CALLABLE_FIELDS)) {
+            plans += LifecyclePlan(name = "field.${field.name}", types = constructorTypes + type.inputTypes()) { args ->
+                val receiver = construct(constructor, args.take(constructorTypes.size))
+                val pointer = newLocal(field.type)
+                assign(target = pointer, value = EtsInstanceFieldRef(receiver, field.signature, field.type))
+                ensureKnownCallable(pointer)
+                callPointer(pointer, type, args.drop(constructorTypes.size), receiver, field)
+            }
+        }
+
+        val initializedMethods = methods.filter { !it.isStatic && it.returnedFunctionType() == null }
+        for (method in initializedMethods.take(MAX_INITIALIZED_METHODS)) {
+            plans += directMethodPlan(
+                name = "instance.${method.name}",
+                method = method,
+                constructor = constructor,
+                constructorTypes = constructorTypes,
+            )
+        }
+
+        val first = initializedMethods.firstOrNull { it.returnType == EtsVoidType }
+        val second = initializedMethods.firstOrNull { it != first }
+        if (first != null && second != null) {
+            plans += sequencePlan(name = "sequence.${first.name}.${second.name}", constructor, first, second)
+        }
+    }
+
+    val returnedCallableScenarios = linkedMapOf<EtsMethod, TsReturnedCallableScenario>()
+    val entries = plans.filter { it.types.size <= MAX_ARGUMENTS }.map { plan ->
+        val builder = TsLifecycleMethodBuilder(owner, plan.name)
+        val arguments = plan.types.map(builder::argument)
+        val result = plan.execute(builder, arguments)
+        val entry = builder.finish(result)
+        plan.returnedFactoryCall?.let { returnedCallableScenarios[entry] = it.describe(entry) }
+        entry
+    }
+    if (entries.isEmpty()) return TsLifecycleScenarios(scene = scene, methods = emptyList())
+
+    val driverExists = scene.projectFiles.any { it.signature == driverFile }
+    check(!driverExists) { "Lifecycle driver file already exists: $driverFile" }
+    val driver = EtsClassImpl(signature = owner, fields = emptyList(), methods = entries)
+    val generated = EtsFile(signature = driverFile, classes = listOf(driver), namespaces = emptyList())
+    val extended = EtsScene(scene.projectFiles + generated, scene.sdkFiles, scene.projectName)
+    return TsLifecycleScenarios(
+        scene = extended,
+        methods = entries,
+        returnedCallableScenarios = returnedCallableScenarios,
+    )
+}
+
+private data class LifecyclePlan(
+    val name: String,
+    val types: List<EtsType>,
+    val returnedFactoryCall: ReturnedFactoryCall? = null,
+    val execute: TsLifecycleMethodBuilder.(List<EtsLocal>) -> EtsLocal,
+)
+
+private data class ReturnedFactoryCall(
+    val factory: EtsMethod,
+    val constructorArgumentCount: Int,
+    val factoryArgumentCount: Int,
+    val callableArgumentCount: Int,
+) {
+    fun describe(entry: EtsMethod): TsReturnedCallableScenario {
+        val invocationSite = entry.cfg.stmts.single { statement ->
+            val call = statement.callExpr as? EtsPtrCallExpr
+            call != null && call.receiver == null
+        }
+        return TsReturnedCallableScenario(
+            factory = factory,
+            constructorArgumentCount = constructorArgumentCount,
+            factoryArgumentCount = factoryArgumentCount,
+            callableArgumentCount = callableArgumentCount,
+            invocationSite = invocationSite,
+        )
+    }
+}
+
+private fun EtsMethod.isExternalEntry(): Boolean =
+    !isPrivate && !isProtected && !isAbstract && !isAccessor && !isDeclare &&
+        !name.startsWith('%') && !name.startsWith('#') && cfg.stmts.isNotEmpty()
+
+private fun EtsMethod.returnedFunctionType(): EtsFunctionType? =
+    cfg.stmts.asSequence().filterIsInstance<EtsReturnStmt>()
+        .firstNotNullOfOrNull { it.returnValue?.type?.functionType() }
+        ?: returnType.functionType()
+
+private fun EtsField.callableFieldType(): EtsFunctionType? {
+    val inaccessible = isPrivate || isProtected || isStatic || isAccessor || name.startsWith('#')
+    if (inaccessible) return null
+
+    return type.functionType()
+}
+
+private fun EtsType.functionType(): EtsFunctionType? = when (this) {
+    is EtsFunctionType -> this
+    is EtsAliasType -> originalType.functionType()
+    is EtsUnionType -> types.firstNotNullOfOrNull { it.functionType() }
+    else -> null
+}
+
+private fun EtsMethod.inputTypes(): List<EtsType> = inputTypes(parameters, typeParameters)
+
+private fun EtsFunctionType.inputTypes(): List<EtsType> = inputTypes(signature.parameters, typeParameters)
+
+private fun List<EtsMethodParameter>.lifecycleParameters(): List<EtsMethodParameter> =
+    filterNot { it.type is EtsLexicalEnvType }.dropLastWhile { it.isOptional || it.isRest }
+
+private fun inputTypes(parameters: List<EtsMethodParameter>, typeParameters: List<EtsType>): List<EtsType> {
+    val generics = typeParameters.filterIsInstance<EtsGenericType>().associateBy { it.typeName }
+    return parameters.lifecycleParameters().map { it.type.initialInputType(generics) }
+}
+
+private fun directMethodPlan(
+    name: String,
+    method: EtsMethod,
+    constructor: EtsMethod?,
+    constructorTypes: List<EtsType>,
+): LifecyclePlan {
+    val receiverTypes = if (method.isStatic) emptyList() else constructorTypes
+    return LifecyclePlan(name = name, types = receiverTypes + method.inputTypes()) { args ->
+        val receiver = if (method.isStatic) {
+            null
+        } else {
+            construct(requireNotNull(constructor), args.take(receiverTypes.size))
+        }
+        callMethod(method, receiver) { args.drop(receiverTypes.size) }
+    }
+}
+
+private fun sequencePlan(
+    name: String,
+    constructor: EtsMethod,
+    first: EtsMethod,
+    second: EtsMethod,
+): LifecyclePlan {
+    val constructorTypes = constructor.inputTypes()
+    val firstTypes = first.inputTypes()
+    val firstEnd = constructorTypes.size + firstTypes.size
+
+    return LifecyclePlan(name = name, types = constructorTypes + firstTypes + second.inputTypes()) { args ->
+        val receiver = construct(constructor, args.take(constructorTypes.size))
+        callMethod(first, receiver) { args.subList(constructorTypes.size, firstEnd) }
+        callMethod(second, receiver) { args.drop(firstEnd) }
+    }
+}
+
+private fun TsLifecycleMethodBuilder.callMethod(
+    method: EtsMethod,
+    receiver: EtsLocal?,
+    resultType: EtsType = method.returnType,
+    arguments: () -> List<EtsLocal>,
+): EtsLocal {
+    val call = if (receiver == null) {
+        EtsStaticCallExpr(callee = method.signature, args = arguments(), type = resultType)
+    } else {
+        val type = EtsFunctionType(method.signature)
+        val field = EtsFieldSignature(method.signature.enclosingClass, method.name, type)
+        val pointer = newLocal(type)
+        assign(target = pointer, value = EtsInstanceFieldRef(receiver, field, type))
+        EtsPtrCallExpr(
+            ptr = pointer,
+            callee = method.signature,
+            args = arguments(),
+            type = resultType,
+            receiver = receiver,
+        )
+    }
+    val result = newLocal(resultType)
+    assign(target = result, value = call)
+    return result
+}
+
+private fun TsLifecycleMethodBuilder.callPointer(
+    pointer: EtsLocal,
+    type: EtsFunctionType,
+    args: List<EtsLocal>,
+    receiver: EtsLocal? = null,
+    field: EtsField? = null,
+): EtsLocal {
+    val signature = type.signature.copy(
+        enclosingClass = field?.signature?.enclosingClass ?: EtsClassSignature.UNKNOWN,
+        name = field?.name ?: pointer.name,
+        parameters = type.signature.parameters.filterNot { it.type is EtsLexicalEnvType },
+    )
+    val call = EtsPtrCallExpr(
+        ptr = pointer,
+        callee = signature,
+        args = args,
+        type = signature.returnType,
+        receiver = receiver,
+    )
+    val result = newLocal(signature.returnType)
+    assign(target = result, value = call)
+    return result
+}
+
+private const val MAX_RETURNED_FUNCTIONS = 8
+private const val MAX_CALLABLE_FIELDS = 8
+private const val MAX_INITIALIZED_METHODS = 4
+private const val MAX_ARGUMENTS = 12
