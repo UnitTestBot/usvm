@@ -804,8 +804,7 @@ open class TsTestStateResolver(
             if (model.eval(resolutionMemory.read(deletedFieldLValue(heapRef, name))).isTrue) {
                 properties.remove(name)
             } else if (name !in properties) {
-                val sort = writtenFieldSorts?.get(ref to name) ?: addressSort
-                properties[name] = resolveObjectFieldValue(ref, heapRef, name, sort)
+                properties[name] = resolveObjectFieldValue(ref, heapRef, name, addressSort)
             }
         }
     }
@@ -827,6 +826,15 @@ open class TsTestStateResolver(
     ): TsTestValue = with(ctx) {
         val valueMemory = if (initial) model else memory
         val valueRef = if (initial || resolveMode == ResolveMode.MODEL) ref else heapRef
+
+        val canUseWrittenSort = resolveMode == ResolveMode.CURRENT && !initial
+        val writtenSort = if (canUseWrittenSort) writtenFieldSorts?.get(ref to name) else null
+        if (writtenSort != null) {
+            // Object literal writes store the runtime sort. Boxed values occupy the address slot.
+            val storageSort = if (writtenSort is TsUnresolvedSort) addressSort else writtenSort
+            return resolveExpr(valueMemory.read(mkFieldLValue(storageSort, valueRef, name)))
+        }
+
         if (sort !is TsUnresolvedSort) {
             return resolveExpr(valueMemory.read(mkFieldLValue(sort, valueRef, name)))
         }
