@@ -83,6 +83,7 @@ import org.usvm.types.single
 import org.usvm.types.singleOrNull
 import org.usvm.util.executableOverloadImplementation
 import org.usvm.util.hasConstructorAllocation
+import org.usvm.util.markDenseArrayOwnSlots
 import org.usvm.util.mkFieldLValue
 import org.usvm.util.resolveDeclaredInitialization
 import org.usvm.util.resolveEtsMethods
@@ -506,6 +507,11 @@ class TsInterpreter(
                         sort = ctx.addressSort,
                         sizeSort = ctx.sizeSort,
                         contents = content.asSequence(),
+                    )
+                    markDenseArrayOwnSlots(
+                        array = address,
+                        length = ctx.mkBv(content.size),
+                        capacity = content.size,
                     )
                     address
                 }

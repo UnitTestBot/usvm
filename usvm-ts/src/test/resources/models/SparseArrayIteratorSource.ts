@@ -1,4 +1,21 @@
+function copyRest(expected: number, ...values: any[]): any[] {
+    const copy: any[] = [];
+    for (const value of values) {
+        copy[copy.length] = value;
+    }
+
+    return values.length === expected ? copy : [];
+}
+
 export class SparseArrayIteratorSource {
+    static packedRestIteration(): number {
+        const empty = copyRest(0);
+        const values = copyRest(3, 7, undefined, null);
+
+        return empty.length === 0 && values.length === 3 && values[0] === 7 &&
+            values[1] === undefined && values[2] === null ? 1 : 0;
+    }
+
     static unshiftSeveralHoles(): number {
         const values = [, 11];
         const length = values.unshift(7, 8, 9);

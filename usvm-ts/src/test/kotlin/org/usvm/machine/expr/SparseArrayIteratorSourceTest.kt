@@ -224,6 +224,6 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
         "literalHoles", "newArrayHoles", "deletedSlot", "rewriteDeletedSlot", "movesPreserveHoles",
         "shiftMissingFirstSlot", "truncateAndMoveHoles", "destructureHoles", "forOfHoles", "liveDelete",
         "sourceObjectLookalike", "reverseAsymmetricHoles", "unshiftHoles", "fillAllHoles",
-        "unshiftSeveralHoles", "unshiftNoItems", "reverseBoxedValues",
+        "unshiftSeveralHoles", "unshiftNoItems", "reverseBoxedValues", "packedRestIteration",
     )
 }
