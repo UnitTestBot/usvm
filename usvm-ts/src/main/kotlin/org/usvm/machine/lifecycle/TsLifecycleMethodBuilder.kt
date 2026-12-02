@@ -75,13 +75,14 @@ internal class TsLifecycleMethodBuilder(
     }
 
     fun finish(value: EtsLocal): EtsMethod {
+        val signature = EtsMethodSignature(
+            enclosingClass = owner,
+            name = name,
+            parameters = parameters.toList(),
+            returnType = EtsUnknownType,
+        )
         val method = EtsMethodImpl(
-            signature = EtsMethodSignature(
-                enclosingClass = owner,
-                name = name,
-                parameters = parameters.toList(),
-                returnType = EtsUnknownType,
-            ),
+            signature = signature,
             modifiers = EtsModifiers.of(EtsModifier.STATIC),
             isStrictMode = true,
         )
@@ -95,11 +96,10 @@ internal class TsLifecycleMethodBuilder(
             EtsBlockCfg(listOf(BasicBlock(id = 0, statements = body)), successors = mapOf(0 to emptyList()))
         } else {
             val skip = EtsReturnStmt(location = EtsStmtLocation(method = method, index = body.size), returnValue = null)
-            val blocks = listOf(
-                BasicBlock(id = 0, statements = body.take(guardedAt)),
-                BasicBlock(id = 1, statements = body.drop(guardedAt)),
-                BasicBlock(id = 2, statements = listOf(skip)),
-            )
+            val prefix = BasicBlock(id = 0, statements = body.take(guardedAt))
+            val continuation = BasicBlock(id = 1, statements = body.drop(guardedAt))
+            val skippedCall = BasicBlock(id = 2, statements = listOf(skip))
+            val blocks = listOf(prefix, continuation, skippedCall)
             EtsBlockCfg(blocks, successors = mapOf(0 to listOf(1, 2), 1 to emptyList(), 2 to emptyList()))
         }
         method.body.locals = locals.toList()

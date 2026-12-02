@@ -41,7 +41,9 @@ fun buildTsLifecycleScenarios(
     scene: EtsScene,
     target: EtsClass,
 ): TsLifecycleScenarios {
-    if (target.category != EtsClassCategory.CLASS || target.isDeclare) return TsLifecycleScenarios(scene = scene, methods = emptyList())
+    if (target.category != EtsClassCategory.CLASS || target.isDeclare) {
+        return TsLifecycleScenarios(scene = scene, methods = emptyList())
+    }
 
     val file = target.signature.file
     val driverFile = file.copy(fileName = "${file.fileName}.usvm-lifecycle")
@@ -50,7 +52,9 @@ fun buildTsLifecycleScenarios(
     val constructor = constructors.singleOrNull()?.takeIf { !target.isAbstract && it.isExternalEntry() }
     val methods = target.methods.filter { it.name != CONSTRUCTOR_NAME && it.isExternalEntry() }
         .canonicalizeExecutableOverloads()
-        .groupBy { it.name }.values.mapNotNull { it.singleOrNull() }
+        .groupBy { it.name }
+        .values
+        .mapNotNull { it.singleOrNull() }
     val constructorTypes = constructor?.inputTypes().orEmpty()
     val plans = mutableListOf<LifecyclePlan>()
 
@@ -126,11 +130,16 @@ fun buildTsLifecycleScenarios(
     }
     if (entries.isEmpty()) return TsLifecycleScenarios(scene = scene, methods = emptyList())
 
-    check(scene.projectFiles.none { it.signature == driverFile }) { "Lifecycle driver file already exists: $driverFile" }
+    val driverExists = scene.projectFiles.any { it.signature == driverFile }
+    check(!driverExists) { "Lifecycle driver file already exists: $driverFile" }
     val driver = EtsClassImpl(signature = owner, fields = emptyList(), methods = entries)
     val generated = EtsFile(signature = driverFile, classes = listOf(driver), namespaces = emptyList())
     val extended = EtsScene(scene.projectFiles + generated, scene.sdkFiles, scene.projectName)
-    return TsLifecycleScenarios(scene = extended, methods = entries, returnedCallableScenarios = returnedCallableScenarios)
+    return TsLifecycleScenarios(
+        scene = extended,
+        methods = entries,
+        returnedCallableScenarios = returnedCallableScenarios,
+    )
 }
 
 private data class LifecyclePlan(
@@ -243,7 +252,13 @@ private fun TsLifecycleMethodBuilder.callMethod(
         val field = EtsFieldSignature(method.signature.enclosingClass, method.name, type)
         val pointer = newLocal(type)
         assign(target = pointer, value = EtsInstanceFieldRef(receiver, field, type))
-        EtsPtrCallExpr(ptr = pointer, callee = method.signature, args = arguments(), type = resultType, receiver = receiver)
+        EtsPtrCallExpr(
+            ptr = pointer,
+            callee = method.signature,
+            args = arguments(),
+            type = resultType,
+            receiver = receiver,
+        )
     }
     val result = newLocal(resultType)
     assign(target = result, value = call)
@@ -262,7 +277,13 @@ private fun TsLifecycleMethodBuilder.callPointer(
         name = field?.name ?: pointer.name,
         parameters = type.signature.parameters.filterNot { it.type is EtsLexicalEnvType },
     )
-    val call = EtsPtrCallExpr(ptr = pointer, callee = signature, args = args, type = signature.returnType, receiver = receiver)
+    val call = EtsPtrCallExpr(
+        ptr = pointer,
+        callee = signature,
+        args = args,
+        type = signature.returnType,
+        receiver = receiver,
+    )
     val result = newLocal(signature.returnType)
     assign(target = result, value = call)
     return result
