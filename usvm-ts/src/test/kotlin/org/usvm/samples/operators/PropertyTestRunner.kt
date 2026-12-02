@@ -76,11 +76,18 @@ abstract class PropertyTestRunner(protected val sourcePath: String) : TsMethodTe
             }
         }
         val equals = """
-            function same(a, b) {
-                if (Object.is(a, b)) return true;
-                if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+            function same(a, b, paired = new Map(), reverse = new Map()) {
+                if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return Object.is(a, b);
+                if (Array.isArray(a) !== Array.isArray(b)) return false;
+                if (Array.isArray(a)) {
+                    if (a.length !== b.length) return false;
+                    if (Object.getOwnPropertyNames(a).length !== Object.getOwnPropertyNames(b).length) return false;
+                }
+                if (paired.has(a) || reverse.has(b)) return paired.get(a) === b && reverse.get(b) === a;
+                paired.set(a, b);
+                reverse.set(b, a);
                 const ka = Object.keys(a), kb = Object.keys(b);
-                return ka.length === kb.length && ka.every(k => Object.hasOwn(b, k) && same(a[k], b[k]));
+                return ka.length === kb.length && ka.every(k => Object.hasOwn(b, k) && same(a[k], b[k], paired, reverse));
             }
         """.trimIndent()
 
@@ -106,13 +113,28 @@ abstract class PropertyTestRunner(protected val sourcePath: String) : TsMethodTe
                 objects[value] = ref
                 script.appendLine("const $ref = {};")
                 value.properties.forEach { (key, field) ->
-                    val payload = value(field)
-                    script.appendLine("Object.defineProperty($ref, ${jsString(key)}, {value: $payload, writable: true, enumerable: true, configurable: true});")
+                    defineProperty(ref, key = jsString(key), field = field)
                 }
                 ref
             }
-            is TsTestValue.TsArray<*> -> "[${value.values.joinToString { value(it) }}]"
+            is TsTestValue.TsArray<*> -> objects[value] ?: run {
+                val ref = "obj${objects.size}"
+                objects[value] = ref
+                script.appendLine("const $ref = new Array(${value.values.size});")
+                value.values.forEachIndexed { index, element ->
+                    if (index !in value.holeIndices) {
+                        defineProperty(ref, key = index.toString(), field = element)
+                    }
+                }
+                ref
+            }
             else -> error("Unsupported replay value: $value")
+        }
+
+        private fun defineProperty(ref: String, key: String, field: TsTestValue) {
+            val payload = value(field)
+            val descriptor = "{value: $payload, writable: true, enumerable: true, configurable: true}"
+            script.appendLine("Object.defineProperty($ref, $key, $descriptor);")
         }
     }
 }
