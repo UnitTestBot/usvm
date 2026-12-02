@@ -4,9 +4,15 @@ import org.jacodb.ets.model.BasicBlock
 import org.jacodb.ets.model.EtsAssignStmt
 import org.jacodb.ets.model.EtsBlockCfg
 import org.jacodb.ets.model.EtsBooleanType
+import org.jacodb.ets.model.EtsClass
+import org.jacodb.ets.model.EtsClassCategory
+import org.jacodb.ets.model.EtsClassImpl
 import org.jacodb.ets.model.EtsClassSignature
 import org.jacodb.ets.model.EtsClassType
+import org.jacodb.ets.model.EtsDefineDataPropertyStmt
 import org.jacodb.ets.model.EtsEntity
+import org.jacodb.ets.model.EtsFieldImpl
+import org.jacodb.ets.model.EtsFieldSignature
 import org.jacodb.ets.model.EtsIfStmt
 import org.jacodb.ets.model.EtsInstanceCallExpr
 import org.jacodb.ets.model.EtsLValue
@@ -22,6 +28,7 @@ import org.jacodb.ets.model.EtsParameterRef
 import org.jacodb.ets.model.EtsReturnStmt
 import org.jacodb.ets.model.EtsStmt
 import org.jacodb.ets.model.EtsStmtLocation
+import org.jacodb.ets.model.EtsStringConstant
 import org.jacodb.ets.model.EtsType
 import org.jacodb.ets.model.EtsUnknownType
 
@@ -33,7 +40,11 @@ internal class TsLifecycleMethodBuilder(
     private val locals = mutableListOf<EtsLocal>()
     private val statements = mutableListOf<(EtsStmtLocation) -> EtsStmt>()
     private val callbacks = mutableListOf<EtsMethodImpl>()
+    private val objectClasses = mutableListOf<EtsClass>()
     private var callableGuard: Int? = null
+
+    val structuralClasses: List<EtsClass>
+        get() = objectClasses
 
     fun newLocal(type: EtsType): EtsLocal = EtsLocal(name = "%${locals.size}", type = type).also(locals::add)
 
@@ -47,6 +58,30 @@ internal class TsLifecycleMethodBuilder(
         val local = newLocal(type)
         assign(target = local, value = EtsParameterRef(index = index, type = type))
         return local
+    }
+
+    fun structuralObject(fields: Map<String, EtsType>): EtsLocal {
+        val signature = owner.copy(name = "${owner.name}.$name.object${objectClasses.size}")
+        val declaration = EtsClassImpl(
+            signature = signature,
+            fields = fields.map { (name, type) ->
+                EtsFieldImpl(signature = EtsFieldSignature(signature, name, type))
+            },
+            methods = emptyList(),
+            category = EtsClassCategory.OBJECT,
+        )
+        objectClasses += declaration
+
+        val type = EtsClassType(signature)
+        val objectLocal = newLocal(type)
+        assign(target = objectLocal, value = EtsNewExpr(type))
+
+        for ((name, fieldType) in fields) {
+            val value = argument(fieldType)
+            val key = EtsStringConstant(name)
+            statements += { location -> EtsDefineDataPropertyStmt(location, objectLocal, key, value) }
+        }
+        return objectLocal
     }
 
     fun construct(

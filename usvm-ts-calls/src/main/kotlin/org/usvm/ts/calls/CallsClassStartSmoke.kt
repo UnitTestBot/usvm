@@ -102,6 +102,8 @@ internal data class CallsClassStartManifest(
     val classes: List<CallsClassStartCase>,
     val retainRawStateDiagnostics: Boolean = false,
     val automaticLifecycles: Boolean = false,
+    val statefulMethodSequences: Boolean = true,
+    val materializeArrayInputs: Boolean = true,
     val frozenModelIds: Set<String>? = null,
     val maxInputCollectionSize: Int? = null,
 ) {
@@ -402,18 +404,34 @@ internal class ClassStartObserver(
 
 /** Full raw source/IR/machine smoke, independent of observation domains and native coverage admission. */
 @Suppress("LongMethod")
-internal fun runClassStartSmoke(args: List<String>) = runRawClassAnalysis(args = args, exploratory = false)
+private enum class ClassProbeMode { STARTUP, SYMBOLIC, PLAN }
 
-internal fun runClassSymbolicProbe(args: List<String>) = runRawClassAnalysis(args = args, exploratory = true)
+@Serializable
+private data class CallsClassLifecyclePlan(
+    val classId: String,
+    val manifestSha256: String,
+    val targetSignature: String,
+    val automaticEntryPoints: List<String>,
+)
+
+internal fun runClassStartSmoke(args: List<String>) = runRawClassAnalysis(args, mode = ClassProbeMode.STARTUP)
+
+internal fun runClassSymbolicProbe(args: List<String>) = runRawClassAnalysis(args, mode = ClassProbeMode.SYMBOLIC)
+
+internal fun runClassLifecyclePlan(args: List<String>) = runRawClassAnalysis(args, mode = ClassProbeMode.PLAN)
 
 @Suppress("LongMethod")
-private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
+private fun runRawClassAnalysis(args: List<String>, mode: ClassProbeMode) {
+    val exploratory = mode != ClassProbeMode.STARTUP
     require(args.size == CLASS_START_ARGUMENT_COUNT) {
         "class-start-smoke requires <manifest.json> <class-id> <output-directory>"
     }
     val manifestPath = Path.of(args[0]).toRealPath()
     val bytes = Files.readAllBytes(manifestPath)
     val manifest = CallsExperimentJson.json.decodeFromString<CallsClassStartManifest>(bytes.toString(Charsets.UTF_8))
+    if (mode == ClassProbeMode.PLAN) {
+        require(manifest.automaticLifecycles) { "Lifecycle plan requires automaticLifecycles" }
+    }
     if (exploratory) {
         require(manifest.budgetMillis in CLASS_SEARCH_BUDGETS_MILLIS) {
             "Symbolic probes support exactly 30 and 120 second budgets"
@@ -497,12 +515,29 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         entryPoints = classStartupEntryPoints(methods)
         val independentMethods = methods.filter { !it.name.startsWith(ANONYMOUS_METHOD_PREFIX) }
         val lifecycle = if (exploratory && manifest.automaticLifecycles) {
-            buildTsLifecycleScenarios(scene = scene, target = target)
+            buildTsLifecycleScenarios(
+                scene = scene,
+                target = target,
+                statefulMethodSequences = manifest.statefulMethodSequences,
+                materializeArrayInputs = manifest.materializeArrayInputs,
+            )
         } else {
             null
         }
         val automaticMethods = lifecycle?.methods.orEmpty()
         automaticEntryPoints = automaticMethods.map { it.signature.toString() }
+        if (mode == ClassProbeMode.PLAN) {
+            case.verifyInputs()
+            val plan = CallsClassLifecyclePlan(
+                classId = case.classId,
+                manifestSha256 = fingerprint,
+                targetSignature = target.signature.toString(),
+                automaticEntryPoints = automaticEntryPoints,
+            )
+            writeCallsArtifactAtomically(output.resolve("plan.json"), encodeCallsArtifact(plan))
+            return
+        }
+
         val analysisMethods = independentMethods + automaticMethods
         require(analysisMethods.isNotEmpty()) { "Target class has no independently bindable entry points" }
         val raw = if (exploratory) {
@@ -513,6 +548,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                 output = output,
                 retainRawStateDiagnostics = manifest.retainRawStateDiagnostics,
                 returnedCallableScenarios = lifecycle?.returnedCallableScenarios.orEmpty(),
+                stateSequenceEntries = lifecycle?.stateSequenceEntries.orEmpty(),
                 profile = manifest.profile,
             )
         } else {
@@ -634,9 +670,10 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                 outcome = machine.analyzeWithMetadata(
                     methods = analysisMethods,
                     configureInitialState = { method, state ->
-                        if (lifecycle?.returnedCallableScenarios?.containsKey(method) == true) {
-                            state.recordFreshInputMethodsForReplay()
-                        }
+                        val returnedCallable = lifecycle?.returnedCallableScenarios?.containsKey(method) == true
+                        val stateSequence = lifecycle?.stateSequenceEntries?.contains(method) == true
+                        if (returnedCallable || stateSequence) state.recordFreshInputMethodsForReplay()
+
                         machineObserver.registerInitialState(method = method, state = state)
                         raw?.registerInitialState(method = method, state = state)
                     },
@@ -653,6 +690,8 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         case.verifyInputs()
         checkpoint(next = "STOPPED")
     }.exceptionOrNull()
+    if (mode == ClassProbeMode.PLAN && failure != null) throw failure
+
     val metrics = observer
     val drift = runCatching {
         case.verifyStartupAcquisition(manifestDirectory = manifestPath.parent)

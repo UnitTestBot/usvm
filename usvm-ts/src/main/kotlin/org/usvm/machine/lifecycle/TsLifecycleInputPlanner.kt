@@ -16,6 +16,7 @@ import org.jacodb.ets.model.EtsFunctionType
 import org.jacodb.ets.model.EtsImmediate
 import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsMethodParameter
+import org.jacodb.ets.model.EtsNeverType
 import org.jacodb.ets.model.EtsNullConstant
 import org.jacodb.ets.model.EtsNullType
 import org.jacodb.ets.model.EtsNumberConstant
@@ -35,10 +36,10 @@ import org.jacodb.ets.model.EtsUnionType
 import org.jacodb.ets.model.EtsValue
 import org.jacodb.ets.model.EtsVoidType
 import org.jacodb.ets.utils.CONSTRUCTOR_NAME
+import org.usvm.machine.types.requiresConstructorWitness
 
 internal sealed interface TsLifecycleInput {
     data class Literal(val value: EtsImmediate, val declaredType: EtsType = value.type) : TsLifecycleInput
-
     data class Constructed(
         val type: EtsClassType,
         val constructor: EtsMethod,
@@ -46,6 +47,10 @@ internal sealed interface TsLifecycleInput {
     ) : TsLifecycleInput
 
     data class Callback(val functionType: EtsFunctionType, val returnOperand: EtsValue?) : TsLifecycleInput
+
+    data class Structural(val fields: Map<String, EtsType>) : TsLifecycleInput
+
+    data class SingletonArray(val type: EtsArrayType, val element: TsLifecycleInput?) : TsLifecycleInput
 }
 
 /** Plans one source-level construction candidate. A constructor still runs its own validation at execution time. */
@@ -53,6 +58,17 @@ internal class TsLifecycleInputPlanner(scene: EtsScene) {
     private val classes = scene.projectClasses.groupBy { it.signature }
 
     fun plan(type: EtsType): TsLifecycleInput? = Search().plan(type, depth = 0, constructing = emptySet())
+
+    fun singletonArray(type: EtsType): TsLifecycleInput.SingletonArray? {
+        val array = type.unaliased() as? EtsArrayType ?: return null
+        val elementType = array.elementType.unaliased()
+        val supportedElement = elementType != EtsNeverType && elementType !is EtsArrayType
+        if (array.dimensions != 1 || !supportedElement) return null
+
+        val needsWitness = elementType is EtsFunctionType || elementType.requiresConstructorWitness()
+        val element = if (needsWitness) plan(elementType) ?: return null else null
+        return TsLifecycleInput.SingletonArray(array, element)
+    }
 
     fun comparisonAlternative(
         input: TsLifecycleInput.Constructed,

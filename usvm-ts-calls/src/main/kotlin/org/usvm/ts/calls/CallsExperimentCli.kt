@@ -11,6 +11,7 @@ fun main(args: Array<String>) {
     when (args.first()) {
         "class-catalog" -> runClassCatalog(args.drop(1))
         "class-start-smoke" -> runClassStartSmoke(args.drop(1))
+        "class-lifecycle-plan" -> runClassLifecyclePlan(args.drop(1))
         "class-symbolic-probe" -> runClassSymbolicProbe(args.drop(1))
         "class-replay-lifecycle" -> replayClassLifecycle(args.drop(1))
         "class-prepare" -> runClassPrepare(args.drop(1))
@@ -108,6 +109,7 @@ private fun usage(): String = """
     Usage:
       calls class-catalog
       calls class-start-smoke <startup-manifest.json> <class-id> <output-directory>
+      calls class-lifecycle-plan <startup-manifest.json> <class-id> <output-directory>
       calls class-symbolic-probe <startup-manifest.json> <class-id> <output-directory>
       calls class-replay-lifecycle <startup-manifest.json> <class-id> <probe-directory> <state-id> [--generated-input-double]
       calls class-prepare <class-manifest.json> <prepared-directory>
