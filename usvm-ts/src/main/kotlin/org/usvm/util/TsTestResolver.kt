@@ -488,8 +488,9 @@ open class TsTestStateResolver(
         val state = propertyState
         val (knownArrays, initializedIndices) = when {
             heap != null -> heap.knownArrayPresence to heap.initializedArrayIndices
-            resolveMode == ResolveMode.CURRENT && state != null ->
+            resolveMode == ResolveMode.CURRENT && state != null -> {
                 state.knownArrayPropertyPresence to state.initializedArrayIndices
+            }
             // A symbolic input model has no snapshot of the current state's writes or deletions.
             else -> return null
         }
