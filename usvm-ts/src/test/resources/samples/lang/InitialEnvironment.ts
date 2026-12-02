@@ -67,10 +67,13 @@ class InterleavedEnvironment {
 }
 
 class SparseEnvironment {
-    static items: number[] = new Array<number>(2);
+    static items: any[] = [, undefined, 23, ,];
+    static aliasItems: any[] = SparseEnvironment.items;
 
-    run(): number {
-        return SparseEnvironment.items[0] === undefined ? 1 : 2;
+    run(): any[] {
+        SparseEnvironment.items[0] = undefined;
+        delete SparseEnvironment.items[2];
+        return SparseEnvironment.aliasItems;
     }
 }
 

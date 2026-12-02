@@ -65,6 +65,9 @@ sealed interface TsTestValue {
     ) : TsTestValue
 
     data class TsArray<T : TsTestValue>(
+        /** Indexed reads, with an undefined placeholder for each missing own slot. */
         val values: List<T>,
+        /** Missing slots whose absence is known from the selected heap snapshot. */
+        val holeIndices: Set<Int> = emptySet(),
     ) : TsTestValue
 }
