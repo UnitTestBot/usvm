@@ -45,6 +45,7 @@ internal data class CallsClassInputCandidate(
     val environmentLimitations: List<String>,
     val nativeReplayValidated: Boolean = false,
     val returnedCallableScenario: CallsReturnedCallableScenario? = null,
+    val directEntryFreshResidualCalls: Int? = null,
     val predictedReturn: CallsConcreteReturnedValue? = null,
     val returnExtractionLimitation: String? = null,
     val inputMethodCalls: List<CallsConcreteInputMethodCall> = emptyList(),
@@ -96,6 +97,7 @@ internal class CallsClassInputCandidates(
     output: Path,
     private val profile: CallsExperimentProfile,
     private val returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
+    private val directEntriesToRecord: Set<EtsMethod> = emptySet(),
 ) {
     private val candidates = InputJournal(path = output.resolve("input-candidates.jsonl"))
     private val failures = InputJournal(path = output.resolve("input-extraction-failures.jsonl"))
@@ -183,7 +185,9 @@ internal class CallsClassInputCandidates(
         val method = state.entrypoint
         val returnedCallablePlan = returnedCallableScenarios[method]
         val enteredCallable = returnedCallablePlan?.enteredCallable(state)
-        val resolveMethodCalls = enteredCallable != null && state.freshResidualCallCount > 0
+        val directEntry = method in directEntriesToRecord
+        val observeBehavior = directEntry || enteredCallable != null
+        val resolveMethodCalls = observeBehavior && state.freshResidualCallCount > 0
         val environment = resolveOriginalEnvironment(state = state, resolveMethodCalls = resolveMethodCalls)
         val inputs = environment.inputs
         val suspended = outcome != "RETURNED" && outcome != "THREW"
@@ -191,7 +195,7 @@ internal class CallsClassInputCandidates(
         val returnedCallable = returnedCallablePlan?.let { scenario ->
             describeReturnedCallable(scenario, enteredCallable, state, inputHeap = inputs.heap)
         }
-        val predictedReturn = if (outcome == "RETURNED" && enteredCallable != null) {
+        val predictedReturn = if (outcome == "RETURNED" && observeBehavior) {
             runCatching { resolveReturnedValue(state) }
         } else {
             null
@@ -229,6 +233,7 @@ internal class CallsClassInputCandidates(
             environmentComplete = environment.limitation == null,
             environmentLimitations = listOfNotNull(environment.limitation),
             returnedCallableScenario = returnedCallable,
+            directEntryFreshResidualCalls = if (directEntry) state.freshResidualCallCount else null,
             predictedReturn = predictedReturn?.getOrNull(),
             returnExtractionLimitation = resultFailure?.let { "${it::class.java.name}: ${it.message}" },
             inputMethodCalls = inputs.methodCalls?.getOrNull().orEmpty(),

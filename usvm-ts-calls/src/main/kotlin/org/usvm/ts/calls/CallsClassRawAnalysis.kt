@@ -133,6 +133,7 @@ internal class ClassRawAnalysisObserver(
     private val retainRawStateDiagnostics: Boolean,
     private val profile: CallsExperimentProfile,
     returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
+    directEntriesToRecord: Set<EtsMethod> = emptySet(),
 ) : UMachineObserver<TsState> {
     private val universe = universe.toList()
     private val universePoints = this.universe.toSet()
@@ -148,6 +149,7 @@ internal class ClassRawAnalysisObserver(
         output = output,
         profile = profile,
         returnedCallableScenarios = returnedCallableScenarios,
+        directEntriesToRecord = directEntriesToRecord,
     )
     private val snapshotFailures = mutableListOf<String>()
     private val methodSteps = linkedMapOf<String, Long>()
@@ -424,6 +426,7 @@ internal class ClassRawAnalysisObserver(
             retainRawStateDiagnostics: Boolean,
             profile: CallsExperimentProfile,
             returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
+            directEntriesToRecord: Set<EtsMethod> = emptySet(),
         ): ClassRawAnalysisObserver {
             val target = methods.first().signature.enclosingClass
             val universe = methods.flatMap { it.cfg.stmts }.filter {
@@ -436,6 +439,7 @@ internal class ClassRawAnalysisObserver(
                 retainRawStateDiagnostics = retainRawStateDiagnostics,
                 profile = profile,
                 returnedCallableScenarios = returnedCallableScenarios,
+                directEntriesToRecord = directEntriesToRecord,
             )
         }
     }
