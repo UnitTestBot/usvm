@@ -13,7 +13,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.DigestInputStream
 import java.security.MessageDigest
-import java.util.HexFormat
 
 @Serializable
 internal enum class CallsReturnedCallableReplayPhase { CONSTRUCTOR, FACTORY, CALLABLE }
@@ -137,7 +136,8 @@ private fun readLifecycleCandidate(
             selected = json.decodeFromString<CallsClassInputCandidate>(line)
         }
     }
-    require(records == journal.records && HexFormat.of().formatHex(digest.digest()) == journal.sha256) {
+    val sha256 = formatCallsDigest(digest.digest())
+    require(records == journal.records && sha256 == journal.sha256) {
         "Input journal content differs from its receipt"
     }
     return requireNotNull(selected) { "No input candidate for state $stateId" }

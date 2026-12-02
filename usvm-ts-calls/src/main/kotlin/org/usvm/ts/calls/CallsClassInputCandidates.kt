@@ -360,9 +360,7 @@ private class InputJournal(private val path: Path) {
                 digest.update(buffer, 0, count)
             }
         }
-        val sha256 = digest.digest().joinToString(separator = "") { byte ->
-            "%02x".format(byte.toInt() and UNSIGNED_BYTE_MASK)
-        }
+        val sha256 = formatCallsDigest(digest.digest())
         return CallsClassInputJournalMetadata(
             path = path.fileName.toString(),
             records = records,
@@ -372,5 +370,3 @@ private class InputJournal(private val path: Path) {
         )
     }
 }
-
-private const val UNSIGNED_BYTE_MASK = 0xff

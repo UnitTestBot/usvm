@@ -422,7 +422,10 @@ private val COVERAGE_CHECKPOINT_MILLIS = listOf(
     THIRD_CHECKPOINT_MILLIS,
 )
 
-internal fun callsArtifactSha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
+internal fun callsArtifactSha256(bytes: ByteArray): String =
+    formatCallsDigest(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+internal fun formatCallsDigest(digest: ByteArray): String = digest
     .joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and UNSIGNED_BYTE_MASK) }
 
 private const val COVERAGE_UNIVERSE_ARGUMENT_COUNT = 4
