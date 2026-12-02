@@ -3,6 +3,7 @@ package org.usvm.machine.expr
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
+import org.usvm.StateCollectionStrategy
 import org.usvm.api.TsTestValue
 import org.usvm.machine.TsAnalysisStopReason
 import org.usvm.machine.TsInterpreterObserver
@@ -26,6 +27,41 @@ class ArrayIteratorSourceTest : TsMethodTestRunner() {
         ),
     )
     override val tsOptions = TsOptions(maxArraySize = 6)
+
+    init {
+        options = options.copy(stateCollectionStrategy = StateCollectionStrategy.ALL, stopOnCoverage = 0)
+    }
+
+    @Test
+    fun `class iteration uses symbol identity and the nearest prototype implementation`() {
+        discoverProperties<TsTestValue.TsNumber>(
+            method = getMethod(methodName = "classIterators", className = "ArrayIteratorSource"),
+            { result -> result.number == 719.0 },
+            invariants = arrayOf({ result -> result.number == 719.0 }),
+        )
+    }
+
+    @Test
+    fun `symbolic class inputs retain inherited and overridden iterator bodies`() {
+        discoverProperties<TsTestValue.TsClass, TsTestValue.TsNumber>(
+            method = getMethod(methodName = "iterateInput", className = "ArrayIteratorSource"),
+            { _, result -> result.number == 7.0 },
+            { _, result -> result.number == 19.0 },
+            invariants = arrayOf({ _, result -> result.number == 7.0 || result.number == 19.0 }),
+        )
+    }
+
+    @Test
+    fun `explicit iterator calls use the runtime symbol only for the library binding`() {
+        val cases = mapOf("explicitIteratorKey" to 1.0, "explicitShadowedKey" to 17.0)
+        for ((name, expected) in cases) {
+            discoverProperties<TsTestValue.TsNumber>(
+                method = getMethod(methodName = name, className = "ArrayIteratorSource"),
+                { result -> result.number == expected },
+                invariants = arrayOf({ result -> result.number == expected }),
+            )
+        }
+    }
 
     @Test
     fun `native array iteration preserves values evaluation order and live length`() {
