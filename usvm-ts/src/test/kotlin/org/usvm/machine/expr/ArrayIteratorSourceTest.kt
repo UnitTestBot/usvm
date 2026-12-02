@@ -52,6 +52,26 @@ class ArrayIteratorSourceTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `a symbolic own iterator shadow reports its unmatched branch`() {
+        val method = getMethod(methodName = "iterateInput", className = "ArrayIteratorSource")
+        val reasons = mutableListOf<TsRuntimeFeatureLimitationReason>()
+        val observer = object : TsInterpreterObserver {
+            override fun onRuntimeFeatureLimitation(event: TsRuntimeFeatureLimitationEvent) {
+                reasons += event.reason
+            }
+        }
+        val limitation = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED
+
+        val outcome = TsMachine(scene = scene, options = options, tsOptions = tsOptions, observer = observer).use {
+            it.analyzeWithMetadata(methods = listOf(method))
+        }
+
+        assertTrue(outcome.states.isNotEmpty())
+        assertTrue(outcome.unsupportedPaths.any { limitation.name in it })
+        assertEquals(listOf(limitation), reasons)
+    }
+
+    @Test
     fun `explicit iterator calls use the runtime symbol only for the library binding`() {
         val cases = mapOf("explicitIteratorKey" to 1.0, "explicitShadowedKey" to 17.0)
         for ((name, expected) in cases) {
