@@ -179,8 +179,10 @@ class EtsHierarchy(private val scene: EtsScene) {
         val typeName = etsClassType.typeName.removeTrashFromTheName()
         val suitableClasses = resolveMap[typeName] ?: return emptySet()
 
-        if (etsClassType.isResolved()) {
-            val signature = (etsClassType as EtsClassType).signature.copy(name = typeName)
+        val classType = etsClassType as? EtsClassType
+        val requiresExactOwner = classType?.signature?.name == "Set"
+        if (etsClassType.isResolved() || requiresExactOwner) {
+            val signature = requireNotNull(classType).signature.copy(name = typeName)
             return suitableClasses[signature]?.let { setOf(it) } ?: emptySet()
         }
 

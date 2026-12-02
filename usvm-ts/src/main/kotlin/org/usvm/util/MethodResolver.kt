@@ -1,5 +1,7 @@
 package org.usvm.util
 
+import org.jacodb.ets.model.EtsClass
+import org.jacodb.ets.model.EtsClassSignature
 import org.jacodb.ets.model.EtsClassType
 import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsMethodSignature
@@ -19,7 +21,7 @@ fun TsContext.resolveEtsMethods(
 
     if (method.enclosingClass.name != UNKNOWN_CLASS_NAME) {
         val classes = resolutionClasses.filter {
-            it.name == method.enclosingClass.name
+            it.matchesMethodOwner(method.enclosingClass)
         }
         val methods = classes.flatMap {
             it.methods
@@ -31,7 +33,7 @@ fun TsContext.resolveEtsMethods(
 
     val classes = if (instanceType is EtsClassType) {
         resolutionClasses.filter {
-            it.name == instanceType.signature.name
+            it.matchesMethodOwner(instanceType.signature)
         }
     } else {
         resolutionClasses
@@ -43,3 +45,7 @@ fun TsContext.resolveEtsMethods(
     }
     return methods
 }
+
+/** Set dispatch must preserve the constructor owner, including unresolved legacy owners. */
+private fun EtsClass.matchesMethodOwner(owner: EtsClassSignature): Boolean =
+    if (owner.name == "Set") signature == owner else name == owner.name
