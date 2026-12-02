@@ -129,15 +129,26 @@ class TsInitialEnvironmentResolverTest : TsMethodTestRunner() {
     }
 
     @Test
-    fun `sparse initialized environment is explicitly unsupported instead of fabricated dense values`() {
+    fun `sparse initialized arrays preserve own slots and aliases before and after mutation`() {
         val (method, state) = analyze(className = "SparseEnvironment", methodName = "run")
 
-        assertIs<TsMethodResult.Success>(state.methodResult)
-        val failure = assertFailsWith<TsUnsupportedEnvironmentWitnessException> {
-            TsTestResolver().resolveInputs(method = method, state = state)
-        }
+        val test = TsTestResolver().resolve(method, state, resolveEnvironment = true)
+        val before = test.before.fields("SparseEnvironment")
+        val after = test.after.fields("SparseEnvironment")
+        val original = assertIs<TsTestValue.TsArray<*>>(before.getValue("items"))
+        val mutated = assertIs<TsTestValue.TsArray<*>>(after.getValue("items"))
 
-        assertTrue(failure.message.orEmpty().contains("Sparse initial environment arrays"))
+        assertEquals(4, original.values.size)
+        assertEquals(setOf(0, 3), original.holeIndices)
+        assertEquals(TsTestValue.TsUndefined, original.values[1])
+        assertEquals(23.0, original.values[2].number())
+        assertSame(original, before.getValue("aliasItems"))
+        assertEquals(4, mutated.values.size)
+        assertEquals(setOf(2, 3), mutated.holeIndices)
+        assertEquals(TsTestValue.TsUndefined, mutated.values[0])
+        assertEquals(TsTestValue.TsUndefined, mutated.values[1])
+        assertSame(mutated, after.getValue("aliasItems"))
+        assertSame(mutated, test.returnValue)
     }
 
     @Test

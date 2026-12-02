@@ -43,7 +43,6 @@ import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isTrue
 import org.usvm.machine.TS_TYPE_ERROR_TYPE
 import org.usvm.machine.TsContext
-import org.usvm.machine.TsSizeSort
 import org.usvm.machine.expr.TrackedObjectProperty
 import org.usvm.machine.expr.TsUnresolvedSort
 import org.usvm.machine.expr.deletedFieldLValue
@@ -416,18 +415,29 @@ open class TsTestStateResolver(
         resolvedHeapViews[reference] = initialEnvironmentHeap
     }
 
-    private fun requireDenseEnvironmentIndex(heapRef: UHeapRef, index: UExpr<TsSizeSort>) {
-        val heap = initialEnvironmentHeap ?: return
-        if (heapRef !in heap.knownArrayPresence) return
-
-        val initialized = heap.initializedArrayIndices[heapRef].orEmpty()
-        val present = with(ctx) {
-            mkOr(initialized.map { (writtenIndex, present) -> mkAnd(mkEq(index, writtenIndex), present) })
+    private fun resolveKnownArrayOwnIndices(heapRef: UHeapRef, reference: UConcreteHeapRef): Set<Int>? {
+        val heap = initialEnvironmentHeap
+        val state = propertyState
+        val (knownArrays, initializedIndices) = when {
+            heap != null -> heap.knownArrayPresence to heap.initializedArrayIndices
+            resolveMode == ResolveMode.CURRENT && state != null -> {
+                state.knownArrayPropertyPresence to state.initializedArrayIndices
+            }
+            // A symbolic input model has no snapshot of the current state's writes or deletions.
+            else -> return null
         }
-        if (!model.eval(present).isTrue) {
-            throw TsUnsupportedEnvironmentWitnessException(
-                "Sparse initial environment arrays require own-index preservation",
-            )
+        val trackedRef = when {
+            heapRef in knownArrays -> heapRef
+            reference in knownArrays -> reference
+            else -> return null
+        }
+
+        return buildSet {
+            for ((index, present) in initializedIndices[trackedRef].orEmpty()) {
+                if (model.eval(present).isTrue) {
+                    add(model.eval(index).extractInt())
+                }
+            }
         }
     }
 
@@ -440,16 +450,22 @@ open class TsTestStateResolver(
         val previous = resolvedArrays[reference]
         if (previous != null) return previous
 
-        val elements = mutableListOf<TsTestValue>()
-        val result = TsTestValue.TsArray(elements)
-        resolvedArrays[reference] = result
         val arrayLength = mkArrayLengthLValue(heapRef, type)
         val length = resolveLValue(arrayLength) as TsTestValue.TsNumber
+        val indices = 0 until length.number.toInt()
+        val ownIndices = resolveKnownArrayOwnIndices(heapRef, reference)
+        val holes = ownIndices?.let { own -> indices.filterNotTo(linkedSetOf()) { it in own } }.orEmpty()
 
-        val values = (0 until length.number.toInt()).map { i ->
+        val elements = mutableListOf<TsTestValue>()
+        val result = TsTestValue.TsArray(values = elements, holeIndices = holes)
+        resolvedArrays[reference] = result
+        val sort = typeToSort(type.componentType)
+        val hasTypedOverrides = resolveMode == ResolveMode.CURRENT && sort !is TsUnresolvedSort &&
+            typedArrayOverrides.any { candidate -> model.eval(mkHeapRefEq(candidate, heapRef)).isTrue }
+
+        val values = indices.map { i ->
+            if (i in holes) return@map TsTestValue.TsUndefined
             val index = mkSizeExpr(i)
-            requireDenseEnvironmentIndex(reference, index)
-            val sort = typeToSort(type.componentType)
 
             if (sort is TsUnresolvedSort) {
                 val value = readUnresolvedArrayElement(memory, heapRef, index)
@@ -470,10 +486,7 @@ open class TsTestStateResolver(
                 "Other sorts must be resolved above, but got: $sort"
             }
 
-            val hasTypedOverrides = typedArrayOverrides.any { candidate ->
-                model.eval(mkHeapRefEq(candidate, heapRef)).isTrue
-            }
-            if (resolveMode == ResolveMode.CURRENT && hasTypedOverrides) {
+            if (hasTypedOverrides) {
                 val hasBoxedValue = memory.read(typedArrayOverrideLValue(heapRef, index))
                 if (model.eval(hasBoxedValue).isTrue) {
                     return@map resolveExpr(memory.read(typedArrayBoxedLValue(heapRef, index)))
