@@ -12,6 +12,7 @@ import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.api.initializeArray
 import org.usvm.api.initializeArrayLength
+import org.usvm.api.typeStreamOf
 import org.usvm.machine.call.TsEtsIrUnknownCallModel
 import org.usvm.machine.call.TsEtsIrUnknownCallModelArtifact
 import org.usvm.machine.call.TsEtsIrUnknownCallModelDomainGuard
@@ -31,12 +32,39 @@ import org.usvm.machine.expr.mkValidArrayLength
 import org.usvm.machine.state.TsState
 import org.usvm.machine.types.TsUnresolvedArrayKind
 import org.usvm.sizeSort
+import org.usvm.types.singleOrNull
 import org.usvm.util.arrayStorageType
 import org.usvm.util.componentType
 import org.usvm.util.hasDenseArrayShape
 import org.usvm.util.initializeArrayKind
 import org.usvm.util.isUnmodifiedDenseInputArray
 import org.usvm.util.mkArrayLengthLValue
+
+private const val MATH_FLOOR_MODEL_ID = "ts.math.floor"
+private const val PRIMITIVE_GROW_ID = "ts.array.primitive.grow"
+private const val PRIMITIVE_ALLOCATE_ID = "ts.array.primitive.allocate"
+private const val PRIMITIVE_ALLOCATE_LIKE_ID = "ts.array.primitive.allocateLike"
+
+private val predicateDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
+    val receiver = inputs.firstOrNull() as? UConcreteHeapRef
+        ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+    val callback = inputs.getOrNull(1) as? UConcreteHeapRef
+    val callbackMethod = callback?.let { state.associatedFunction[it]?.method }
+    // Sloppy functions receive the global object for an omitted thisArg.
+    if (callbackMethod?.isStrictMode != true) {
+        return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+    }
+
+    val ordinaryArray = state.memory.typeStreamOf(receiver).singleOrNull() is EtsArrayType
+    val mayShadowMethod = (receiver to call.callee.name) in state.writtenConcreteFields
+    val mayOverrideSpecies = call.callee.name == "filter" &&
+        (receiver to "constructor") in state.writtenConcreteFields
+    if (!ordinaryArray || mayShadowMethod || mayOverrideSpecies) {
+        return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+    }
+
+    TsArraySlotPrimitives.reverseDomain.evaluate(state, call, inputs)
+}
 
 /** Built-in Array algorithms implemented by ordinary TypeScript bodies. */
 internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
@@ -428,7 +456,14 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 arity = 2,
                 implementation = ::allocateArrayLike,
             ),
-        )
+        ) + listOf("some", "every", "filter").map { methodName ->
+            sourceModel(
+                id = "ts.array.$methodName",
+                methodName = methodName,
+                inputAdapter = TsDenseArrayModelSupport.callbackAdapter,
+                domainGuard = predicateDomain,
+            )
+        }
     }
 
     private fun sourceModel(
@@ -449,33 +484,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             artifact = artifact(methodName),
             domainGuard = domainGuard,
             inputAdapter = inputAdapter,
-            requiredModelIds = buildSet {
-                if (methodName in setOf("reverse", "unshift", "map", "forEach")) {
-                    add("ts.array.primitive.prepareOwnSlots")
-                    add("ts.array.primitive.hasOwnSlot")
-                }
-                if (methodName == "join") {
-                    add("ts.array.primitive.elementString")
-                    add(TsNumericIntrinsicModelFamily.NUMBER_IS_SAFE_INTEGER_ID)
-                    add(MATH_FLOOR_MODEL_ID)
-                }
-                if (methodName == "reduce") {
-                    add("ts.array.primitive.requireDense")
-                    add("ts.typeError.constructor")
-                }
-                if (methodName in setOf("indexOf", "includes", "lastIndexOf", "fill", "reverse", "slice")) {
-                    add(MATH_FLOOR_MODEL_ID)
-                }
-                if (methodName in setOf("push", "unshift")) {
-                    add(PRIMITIVE_GROW_ID)
-                }
-                if (methodName == "map") {
-                    add(PRIMITIVE_ALLOCATE_ID)
-                }
-                if (methodName in setOf("slice", "concat")) {
-                    add(PRIMITIVE_ALLOCATE_LIKE_ID)
-                }
-            },
+            requiredModelIds = sourceModelDependencies(methodName),
         )
     }
 
@@ -677,10 +686,34 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             callReturnType.dimensions == 1
     }
 
-    private const val MATH_FLOOR_MODEL_ID = "ts.math.floor"
     private const val ARRAY_FROM_LENGTH_ID = "ts.array.fromLength"
-    private const val PRIMITIVE_GROW_ID = "ts.array.primitive.grow"
-    private const val PRIMITIVE_ALLOCATE_ID = "ts.array.primitive.allocate"
-    private const val PRIMITIVE_ALLOCATE_LIKE_ID = "ts.array.primitive.allocateLike"
     private const val UNKNOWN_SIGNATURE_COMPONENT = "%unk"
+}
+
+private fun sourceModelDependencies(methodName: String): Set<String> = buildSet {
+    if (methodName in setOf("reverse", "unshift", "map", "forEach", "some", "every", "filter")) {
+        add("ts.array.primitive.prepareOwnSlots")
+        add("ts.array.primitive.hasOwnSlot")
+    }
+    if (methodName == "join") {
+        add("ts.array.primitive.elementString")
+        add(TsNumericIntrinsicModelFamily.NUMBER_IS_SAFE_INTEGER_ID)
+        add(MATH_FLOOR_MODEL_ID)
+    }
+    if (methodName == "reduce") {
+        add("ts.array.primitive.requireDense")
+        add("ts.typeError.constructor")
+    }
+    if (methodName in setOf("indexOf", "includes", "lastIndexOf", "fill", "reverse", "slice")) {
+        add(MATH_FLOOR_MODEL_ID)
+    }
+    if (methodName in setOf("push", "unshift")) {
+        add(PRIMITIVE_GROW_ID)
+    }
+    if (methodName == "map" || methodName == "filter") {
+        add(PRIMITIVE_ALLOCATE_ID)
+    }
+    if (methodName in setOf("slice", "concat")) {
+        add(PRIMITIVE_ALLOCATE_LIKE_ID)
+    }
 }
