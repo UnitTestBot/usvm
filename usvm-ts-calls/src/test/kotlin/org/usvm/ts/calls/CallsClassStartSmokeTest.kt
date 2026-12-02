@@ -310,7 +310,8 @@ class CallsClassStartSmokeTest {
         """.trimIndent()
 
         val result = runFixture(sourceText = source, exploratory = true, profile = CallsExperimentProfile.EMPTY_STOP)
-        val candidates = Files.readAllLines(directory.resolve("output/input-candidates.jsonl")).map {
+        val journal = checkNotNull(result.rawAnalysis?.inputCandidates)
+        val candidates = Files.readAllLines(directory.resolve("output").resolve(journal.path)).map {
             CallsExperimentJson.json.decodeFromString<CallsClassInputCandidate>(it)
         }
         val candidate = candidates.single { it.methodName == "run" && it.outcome.startsWith("STOPPED_PREFIX") }
@@ -327,13 +328,49 @@ class CallsClassStartSmokeTest {
             ),
             array.elements,
         )
-        assertSavedInputReturned(result = result, candidate = candidate, expected = 34.0)
+        assertSparseInputReturned(candidate = candidate, expected = 34.0)
 
         val undefinedSlot = CallsConcreteHeapValue(primitive = JsConcreteValue.Undefined)
         val denseArray = array.copy(elements = requireNotNull(array.elements).map { it ?: undefinedSlot })
         val denseObjects = candidate.inputs.objects.map { if (it.id == array.id) denseArray else it }
         val modified = candidate.copy(inputs = candidate.inputs.copy(objects = denseObjects))
-        assertSavedInputReturned(result = result, candidate = modified, expected = -1.0)
+        assertSparseInputReturned(candidate = modified, expected = -1.0)
+    }
+
+    private fun assertSparseInputReturned(candidate: CallsClassInputCandidate, expected: Double) {
+        Files.writeString(directory.resolve("sparse-candidate.json"), encodeCallsArtifact(candidate))
+        val decoder = FastCheckRuntime.concreteValueModule().toUri().toString()
+        val replay = """
+            import { readFileSync } from 'node:fs';
+            import { Target } from './Target.ts';
+            import { decodeJsValue } from '$decoder';
+            ${callsConcreteHeapRestoreSource()}
+            export function checkCandidate(_sentinel: boolean): boolean {
+              const candidate = JSON.parse(readFileSync(new URL('./sparse-candidate.json', import.meta.url), 'utf8'));
+              const prototypes = new Map<string, object>();
+              for (const node of candidate.inputs.objects) {
+                if (node.className === 'Target') prototypes.set(node.classSignature, Target.prototype);
+              }
+              const restored = restoreCallsConcreteHeap(candidate.inputs, prototypes, decodeJsValue, (field, value) => {
+                if (field.ownerName !== 'Target' || field.name !== 'items') throw Error('Unknown environment binding');
+                Target.items = value;
+              });
+              return restored.receiver.run(...restored.arguments) === $expected;
+            }
+        """.trimIndent()
+        Files.writeString(directory.resolve("sparse-replay.mts"), replay)
+        val property = PropertyDefinition(
+            id = PropertyId("calls.sparse-input"),
+            inputs = listOf(PropertyInput(name = "sentinel", domain = BooleanDomain)),
+            predicate = TypeScriptEntryPoint(module = "sparse-replay.mts", exportName = "checkCandidate"),
+        )
+
+        val result = FastCheckBackend(sourceRoots = listOf(directory)).run(
+            property = property,
+            configuration = PropertyRunConfiguration(seed = 17, numRuns = 1, timeoutMillis = 20_000),
+        )
+
+        assertEquals(PropertyRunStatus.SUCCESS, result.status, result.toString())
     }
 
     @Test
