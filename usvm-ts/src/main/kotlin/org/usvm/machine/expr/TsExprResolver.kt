@@ -114,9 +114,7 @@ import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isTrue
 import org.usvm.machine.TsConcreteMethodCallStmt
 import org.usvm.machine.TsContext
-import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsOptions
-import org.usvm.machine.TsRuntimeFeatureLimitationEvent
 import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.call.TsUnknownCallDispatcher
 import org.usvm.machine.call.TsUnknownCallFailureReason
@@ -130,7 +128,6 @@ import org.usvm.machine.interpreter.isDefinitelyNonThenable
 import org.usvm.machine.interpreter.isResolved
 import org.usvm.machine.interpreter.markResolved
 import org.usvm.machine.interpreter.setResolvedValue
-import org.usvm.machine.onRuntimeFeatureLimitationSafely
 import org.usvm.machine.operator.TsBinaryOperator
 import org.usvm.machine.operator.TsUnaryOperator
 import org.usvm.machine.runtimeFunctionType
@@ -185,7 +182,6 @@ class TsExprResolver(
     internal val options: TsOptions,
     internal val hierarchy: EtsHierarchy,
     internal val unknownCallDispatcher: TsUnknownCallDispatcher,
-    internal val observer: TsInterpreterObserver? = null,
 ) : EtsEntity.Visitor<UExpr<out USort>?> {
 
     val simpleValueResolver: TsSimpleValueResolver =
@@ -214,16 +210,8 @@ class TsExprResolver(
         error("Cannot handle ${value::class.java.simpleName}: $value")
     }
 
-    internal fun reportRuntimeFeatureLimitation(reason: TsRuntimeFeatureLimitationReason, detail: String) {
-        val statement = scope.calcOnState { lastStmt }
-        observer?.onRuntimeFeatureLimitationSafely(
-            TsRuntimeFeatureLimitationEvent(statement = statement, reason = reason, detail = detail),
-        )
-    }
-
     internal fun stopRuntimeFeatureLimitation(reason: TsRuntimeFeatureLimitationReason, detail: String) {
-        reportRuntimeFeatureLimitation(reason = reason, detail = detail)
-        scope.doWithState { terminateAsUnsupported(reason = "$reason: $detail") }
+        scope.doWithState { terminateAsUnsupported(reason = reason, detail = detail) }
     }
 
     private fun resolveUnaryOperator(
@@ -521,6 +509,15 @@ class TsExprResolver(
 
                 checkUndefinedOrNullPropertyRead(scope, rawInstance, operand.field.name) ?: return null
                 val instance = resolveHeapRef(scope, rawInstance) ?: return null
+                val deletesArrayLength = operand.field.name == "length" &&
+                    scope.calcOnState { arrayStorageType(instance, operand.instance.type) } is EtsArrayType
+                if (deletesArrayLength) {
+                    stopRuntimeFeatureLimitation(
+                        reason = TsRuntimeFeatureLimitationReason.ARRAY_ELEMENT_DELETE,
+                        detail = "Array length is a nonconfigurable property",
+                    )
+                    return null
+                }
 
                 val prototypeFallback = prototypeFallbackReason(instance, operand)
                 if (prototypeFallback != null) {
@@ -867,11 +864,11 @@ class TsExprResolver(
             val referenceKind = value.getFakeType(scope).refTypeExpr
             scope.fork(referenceKind, blockOnFalseState = {
                 val detail = "Unsupported string concatenation operand: $type, $value"
-                reportRuntimeFeatureLimitation(
+                terminateAsUnsupported(
                     reason = TsRuntimeFeatureLimitationReason.STRING_CONCAT_OPERAND_CONVERSION,
                     detail = detail,
+                    pathReason = detail,
                 )
-                terminateAsUnsupported(reason = detail)
             }) ?: return null
             value.extractRef(scope)
         } else {
@@ -1609,13 +1606,11 @@ class TsExprResolver(
 
             val maximumSupportedLength = mkFp64(options.maxArraySize.toDouble())
             val withinModelCapacity = mkFpLessOrEqualExpr(fpSize, maximumSupportedLength)
-            if (scope.checkSat(mkNot(withinModelCapacity)) != null) {
-                reportRuntimeFeatureLimitation(
-                    reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
-                    detail = "new Array length exceeds model capacity: $fpSize",
-                )
-            }
-            scope.assert(withinModelCapacity) ?: return@calcOnState null
+            scope.forkSupportedRuntimeFeature(
+                condition = withinModelCapacity,
+                reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
+                detail = "new Array length exceeds configured model capacity ${options.maxArraySize}",
+            ) ?: return@calcOnState null
 
             val bvSize = mkFpToUint32AfterValidation(fpSize, validLength)
 
@@ -1639,6 +1634,9 @@ class TsSimpleValueResolver(
     private val ctx: TsContext,
     private val scope: TsStepScope,
 ) : EtsValue.Visitor<UExpr<out USort>?> {
+    private fun stopBindingResolution(reason: TsRuntimeFeatureLimitationReason, detail: String) {
+        scope.doWithState { terminateAsUnsupported(reason = reason, detail = detail) }
+    }
 
     private fun hasSourceBinding(local: EtsLocal): Boolean {
         val currentMethod = scope.calcOnState { lastEnteredMethod }
@@ -1747,21 +1745,26 @@ class TsSimpleValueResolver(
                 }
 
                 is SymbolResolutionResult.FileNotFound -> {
-                    logger.error { "Cannot resolve import for '$local': ${resolutionResult.reason}" }
-                    scope.assert(falseExpr)
-                    return null
+                    stopBindingResolution(
+                        reason = TsRuntimeFeatureLimitationReason.VARIABLE_BINDING_RESOLUTION,
+                        detail = "Cannot resolve import for '$local': ${resolutionResult.reason}",
+                    )
                 }
 
                 is SymbolResolutionResult.SymbolNotFound -> {
-                    logger.error { "Cannot find symbol '$local' in '${resolutionResult.file.name}': ${resolutionResult.reason}" }
-                    scope.assert(falseExpr)
-                    return null
+                    stopBindingResolution(
+                        reason = TsRuntimeFeatureLimitationReason.VARIABLE_BINDING_RESOLUTION,
+                        detail = "Cannot resolve import for '$local': ${resolutionResult.reason}",
+                    )
                 }
             }
+            return null
         }
 
-        logger.error { "Cannot resolve local variable '$local' in method: $currentMethod" }
-        scope.assert(falseExpr)
+        stopBindingResolution(
+            reason = TsRuntimeFeatureLimitationReason.VARIABLE_BINDING_RESOLUTION,
+            detail = "Cannot resolve variable '$local' in ${currentMethod.signature}",
+        )
         return null
     }
 
@@ -1785,8 +1788,10 @@ class TsSimpleValueResolver(
                 .flatMap { it.methods }
                 .filter { it.signature == signature && it.cfg.stmts.isNotEmpty() }
             if (methods.size != 1) {
-                logger.error { "Cannot resolve named function reference: $local" }
-                scope.assert(ctx.mkFalse())
+                stopBindingResolution(
+                    reason = TsRuntimeFeatureLimitationReason.FUNCTION_REFERENCE_RESOLUTION,
+                    detail = "Cannot uniquely resolve named function '$local': ${methods.size} targets",
+                )
                 return null
             }
 
@@ -1802,17 +1807,15 @@ class TsSimpleValueResolver(
                 returnType = EtsUnknownType,
             )
             val methods = ctx.resolveEtsMethods(sig)
-            if (methods.isEmpty()) {
-                logger.error { "Cannot resolve anonymous method for local: $local" }
-                scope.assert(ctx.mkFalse())
+            val method = methods.singleOrNull()
+            if (method == null) {
+                stopBindingResolution(
+                    reason = TsRuntimeFeatureLimitationReason.FUNCTION_REFERENCE_RESOLUTION,
+                    detail = "Cannot uniquely resolve anonymous function '$local': ${methods.size} targets",
+                )
                 return null
             }
-            if (methods.size > 1) {
-                logger.error { "Multiple methods found for anonymous method local: $local" }
-                scope.assert(ctx.mkFalse())
-                return null
-            }
-            val method = methods.single()
+
             val closureParameter = method.parameters
                 .firstOrNull()
                 ?.takeIf { it.type is EtsLexicalEnvType }

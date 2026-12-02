@@ -484,17 +484,14 @@ private fun TsExprResolver.handlePromiseConstructor(expr: EtsInstanceCallExpr): 
             returnType = EtsUnknownType,
         )
     )
-    if (executors.isEmpty()) {
-        logger.error { "Could not resolve executor method: ${executorLocal.name}" }
-        scope.assert(falseExpr)
+    val executor = executors.singleOrNull()
+    if (executor == null) {
+        stopRuntimeFeatureLimitation(
+            reason = TsRuntimeFeatureLimitationReason.PROMISE_EXECUTOR_RESOLUTION,
+            detail = "Cannot uniquely resolve Promise executor '${executorLocal.name}': ${executors.size} targets",
+        )
         return null
     }
-    if (executors.size > 1) {
-        logger.error { "Ambiguous executor method: ${executorLocal.name}, resolved ${executors.size} times" }
-        scope.assert(falseExpr)
-        return null
-    }
-    val executor = executors.single()
 
     // Save the executor for the promise in the state
     scope.doWithState {
@@ -607,15 +604,11 @@ private fun TsExprResolver.ensureArrayGrowthWithinCapacity(
 ): Unit? = with(ctx) {
     val maximumCurrentLength = options.maxArraySize - itemCount
     val withinCapacity = mkBvSignedLessOrEqualExpr(length, mkBv(maximumCurrentLength))
-    val canExceedCapacity = scope.checkSat(mkNot(withinCapacity)) != null
-    if (canExceedCapacity) {
-        reportRuntimeFeatureLimitation(
-            reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
-            detail = "Array.$operation would grow beyond configured length bound ${options.maxArraySize}",
-        )
-    }
-
-    scope.assert(withinCapacity)
+    scope.forkSupportedRuntimeFeature(
+        condition = withinCapacity,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
+        detail = "Array.$operation would grow beyond configured length bound ${options.maxArraySize}",
+    )
 }
 
 /**
@@ -850,13 +843,11 @@ private fun TsExprResolver.fillArrayRange(
         val to = normalizeIndex(endBv)
         val fillLength = mkIte(mkBvSignedLessExpr(from, to), mkBvSubExpr(to, from), zero)
         val withinCapacity = mkBvSignedLessOrEqualExpr(fillLength, mkBv(ARRAY_FILL_MAX_SIZE))
-        if (scope.checkSat(mkNot(withinCapacity)) != null) {
-            reportRuntimeFeatureLimitation(
-                reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
-                detail = "Array.fill exceeds the supported range of $ARRAY_FILL_MAX_SIZE elements",
-            )
-        }
-        scope.assert(withinCapacity) ?: return@calcOnState null
+        scope.forkSupportedRuntimeFeature(
+            condition = withinCapacity,
+            reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
+            detail = "Array.fill exceeds the supported range of $ARRAY_FILL_MAX_SIZE elements",
+        ) ?: return@calcOnState null
 
         val concreteFillLength = getIntValue(fillLength)
         val maximumFillLength = nonNegativeEndBound?.coerceAtMost(ARRAY_FILL_MAX_SIZE) ?: ARRAY_FILL_MAX_SIZE
@@ -1519,14 +1510,11 @@ private fun TsExprResolver.handleArrayReverse(
         val nonNegativeLength = mkBvSignedGreaterOrEqualExpr(length, mkBv(0))
         val withinMaximumLength = mkBvSignedLessOrEqualExpr(length, mkBv(options.maxArraySize))
         val withinCapacity = mkAnd(nonNegativeLength, withinMaximumLength)
-        val capacityExceeded = mkNot(withinCapacity)
-        if (scope.checkSat(capacityExceeded) != null) {
-            reportRuntimeFeatureLimitation(
-                reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
-                detail = "Array.reverse exceeds the configured length bound ${options.maxArraySize}",
-            )
-        }
-        scope.assert(withinCapacity) ?: return@calcOnState null
+        scope.forkSupportedRuntimeFeature(
+            condition = withinCapacity,
+            reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
+            detail = "Array.reverse exceeds the configured length bound ${options.maxArraySize}",
+        ) ?: return@calcOnState null
 
         val reversedIndices = (0 until options.maxArraySize).map { index ->
             mkBvSubExpr(mkBvSubExpr(length, mkBv(1)), index.toBv())

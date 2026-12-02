@@ -1,7 +1,6 @@
 package org.usvm.machine.expr
 
 import io.ksmt.utils.asExpr
-import mu.KotlinLogging
 import org.jacodb.ets.model.EtsArrayAccess
 import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsClassSignature
@@ -23,8 +22,6 @@ import org.usvm.util.mkArrayIndexLValue
 import org.usvm.util.mkArrayLengthLValue
 import org.usvm.util.typedArrayBoxedLValue
 import org.usvm.util.typedArrayOverrideLValue
-
-private val logger = KotlinLogging.logger {}
 
 internal fun TsExprResolver.handleAssignToArrayIndex(
     lhv: EtsArrayAccess,
@@ -90,20 +87,11 @@ internal fun TsExprResolver.handleAssignToArrayIndex(
             value = index.value,
         ),
     )
-    val unsupportedIndexIsFeasible = scope.checkSat(mkNot(indexIsSupported)) != null
-    if (unsupportedIndexIsFeasible) {
-        logger.warn { "Unsupported named array property write for key: $resolvedIndex" }
-        reportRuntimeFeatureLimitation(
-            reason = TsRuntimeFeatureLimitationReason.ARRAY_NAMED_PROPERTY_WRITE,
-            detail = "property key is not a supported numeric array index: $resolvedIndex",
-        )
-    }
-    scope.fork(indexIsSupported, blockOnFalseState = {
-        terminateAsUnsupported(
-            reason = "${TsRuntimeFeatureLimitationReason.ARRAY_NAMED_PROPERTY_WRITE}: " +
-                "Property key is not a supported numeric array index: $resolvedIndex",
-        )
-    }) ?: return null
+    scope.forkSupportedRuntimeFeature(
+        condition = indexIsSupported,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_NAMED_PROPERTY_WRITE,
+        detail = "property key is not a supported numeric array index",
+    ) ?: return null
 
     val bvIndex = mkFpToUint32AfterValidation(index.value, indexIsSupported).asExpr(sizeSort)
     extendArrayForIndexAppend(array = array, index = bvIndex, arrayType = storageType) ?: return null
@@ -114,12 +102,6 @@ internal fun TsExprResolver.handleAssignToArrayIndex(
         index = bvIndex,
         expr = expr,
         arrayType = storageType,
-        onUnsupportedGrowth = {
-            reportRuntimeFeatureLimitation(
-                reason = TsRuntimeFeatureLimitationReason.ARRAY_INDEX_GROWTH,
-                detail = "array index write would grow beyond the current length",
-            )
-        },
     )
 }
 
@@ -133,13 +115,11 @@ private fun TsExprResolver.extendArrayForIndexAppend(
     val isAppend = mkEq(index, length)
     val belowCapacity = mkBvSignedLessExpr(length, mkBv(options.maxArraySize))
     val appendExceedsCapacity = mkAnd(isAppend, mkNot(belowCapacity))
-    if (scope.checkSat(appendExceedsCapacity) != null) {
-        reportRuntimeFeatureLimitation(
-            reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
-            detail = "array index append exceeds configured length bound ${options.maxArraySize}",
-        )
-    }
-    scope.assert(mkNot(appendExceedsCapacity)) ?: return null
+    scope.forkSupportedRuntimeFeature(
+        condition = mkNot(appendExceedsCapacity),
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
+        detail = "array index append exceeds configured length bound ${options.maxArraySize}",
+    ) ?: return null
 
     // Dense appends have no uninitialized gap. Sparse growth remains unsupported below.
     scope.doWithState {
@@ -153,7 +133,6 @@ fun TsContext.assignToArrayIndex(
     index: UExpr<TsSizeSort>,
     expr: UExpr<*>,
     arrayType: EtsArrayType,
-    onUnsupportedGrowth: (() -> Unit)? = null,
 ): Unit? {
     checkNotFake(array)
 
@@ -169,11 +148,11 @@ fun TsContext.assignToArrayIndex(
     val indexIsNonNegative = mkBvSignedGreaterOrEqualExpr(index, mkBv(0))
     val indexIsBelowLength = mkBvSignedLessExpr(index, length)
     val indexIsInRange = mkAnd(indexIsNonNegative, indexIsBelowLength)
-    if (scope.checkSat(mkNot(indexIsInRange)) != null) {
-        logger.warn { "Unsupported array growth through index write: index=$index, length=$length" }
-        onUnsupportedGrowth?.invoke()
-    }
-    scope.assert(indexIsInRange) ?: return null
+    scope.forkSupportedRuntimeFeature(
+        condition = indexIsInRange,
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_INDEX_GROWTH,
+        detail = "array index write would grow beyond the current length",
+    ) ?: return null
 
     scope.doWithState {
         val writtenIndices = initializedArrayIndices[array].orEmpty()
