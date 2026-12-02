@@ -65,6 +65,9 @@ internal fun TsExprResolver.handleInstanceFieldRef(
 ): UExpr<*>? = with(ctx) {
     value.field.requireStringKey()
 
+    val completedGetter = completedClassGetter(value)
+    if (completedGetter != null) return completedGetter
+
     when (val captured = tryCaptureInstanceCall(value)) {
         is TsExprApproximationResult.SuccessfulApproximation -> return captured.expr
         TsExprApproximationResult.ResolveFailure -> return null
@@ -96,6 +99,7 @@ internal fun TsExprResolver.handleInstanceFieldRef(
     val instance = resolveHeapRef(scope, rawInstance) ?: return null
     if (!ensureSupportedArrayPrototypeAccess(instance, value.field.name)) return null
     ensureSupportedDatePrototypeAccess(instance, value.field.name)
+    ensureClassPrototypeIsNotExposed(instance, value.field.name)
 
     val iteratorField = readBuiltinIteratorField(instance, value.field.name)
     if (iteratorField != null) return iteratorField
@@ -121,7 +125,12 @@ internal fun TsExprResolver.handleInstanceFieldRef(
         }
     }
 
-    // Read the field.
+    when (val accessor = readClassAccessor(value, instance)) {
+        is TsIntrinsicFieldResult.Handled -> return accessor.value
+        TsIntrinsicFieldResult.Stopped -> return null
+        TsIntrinsicFieldResult.NotApplicable -> {}
+    }
+
     return resolveField(scope, instanceLocal, instance, value.field, hierarchy)
 }
 
@@ -457,6 +466,7 @@ internal fun TsExprResolver.handleStaticFieldRef(
         val constructor = classConstructorRef(value.field.enclosingClass, scope)
         if (!ensureSupportedArrayPrototypeAccess(constructor, value.field.name)) return null
         ensureSupportedDatePrototypeAccess(constructor, value.field.name)
+        ensureClassPrototypeIsNotExposed(constructor, value.field.name)
     }
 
     return readStaticField(scope, value.field, hierarchy)
