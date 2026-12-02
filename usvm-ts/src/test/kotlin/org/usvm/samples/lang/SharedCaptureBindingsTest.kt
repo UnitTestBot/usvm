@@ -5,9 +5,12 @@ import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.junit.jupiter.api.Test
 import org.usvm.api.TsTestValue
+import org.usvm.machine.TsMachine
 import org.usvm.util.TsMethodTestRunner
 import org.usvm.util.eq
 import org.usvm.util.getResourcePath
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class SharedCaptureBindingsTest : TsMethodTestRunner() {
     override val scene = EtsScene(
@@ -18,6 +21,32 @@ class SharedCaptureBindingsTest : TsMethodTestRunner() {
             ),
         ),
     )
+
+    @Test
+    fun `parameters uninitialized lets and deferred self captures share cells across calls`() {
+        for (name in listOf("parameterCell", "uninitializedCell", "deferredSelfCapture")) {
+            val method = getMethod(methodName = name, className = "SharedCaptureBindings")
+
+            discoverProperties<TsTestValue.TsNumber>(
+                method = method,
+                { result -> result.number == 2.0 },
+                invariants = arrayOf({ result -> result.number == 2.0 }),
+            )
+        }
+    }
+
+    @Test
+    fun `potential eager self-reference during lexical initialization stays unsupported`() {
+        val method = getMethod(methodName = "eagerSelfCapture", className = "SharedCaptureBindings")
+
+        val outcome = TsMachine(scene = scene, options = options, tsOptions = tsOptions).use { machine ->
+            machine.analyzeWithMetadata(methods = listOf(method))
+        }
+
+        assertFalse(outcome.engineFailed)
+        assertTrue(outcome.states.isEmpty())
+        assertTrue(outcome.unsupportedPaths.isNotEmpty())
+    }
 
     @Test
     fun `writes in the declaring method and in nested closures reach sibling closures`() {

@@ -1,4 +1,33 @@
 class SharedCaptureBindings {
+    parameterCell(): number {
+        function make(count: number) {
+            return { increment() { ++count; }, read() { return count; } };
+        }
+        const pair = make(1);
+        pair.increment();
+        return pair.read();
+    }
+
+    uninitializedCell(): number {
+        let count: number | undefined;
+        const pair = { read() { return count; } };
+        if (pair.read() !== undefined) return -1;
+        count = 1;
+        return pair.read() === 1 ? pair.read() + 1 : -2;
+    }
+
+    deferredSelfCapture(): number {
+        let counter = { read() { return counter.value; }, value: 1 };
+        const original = counter;
+        counter = { read() { return 2; }, value: 2 };
+        return original.read();
+    }
+
+    eagerSelfCapture(): number {
+        const counter = { read() { return counter.value; }, value: (() => counter.read())() };
+        return counter.read();
+    }
+
     siblingsAndEnclosing(): number {
         let value = 1;
         const read = () => value;
