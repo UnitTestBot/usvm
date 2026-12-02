@@ -66,8 +66,8 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
     }
 
     @Test
-    fun `symbol access is explicit unsupported instead of returning the string method result`() {
-        assertUnsupported("symbolMethod", reason = null)
+    fun `explicit iterator call selects the symbol method`() {
+        discoverConstant("symbolMethod", expected = 17.0)
     }
 
     @Test
@@ -84,7 +84,7 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
         )
     }
 
-    private fun assertUnsupported(methodName: String, reason: String?) {
+    private fun assertUnsupported(methodName: String, reason: String) {
         val method = getMethod(methodName, className = "ComputedClassMembers")
         val result = TsMachine(
             scene = scene,
@@ -100,10 +100,7 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
         assertTrue(result.stopReason == TsAnalysisStopReason.EXHAUSTED, "$methodName: ${result.stopReason}")
         assertTrue(result.states.isEmpty(), methodName)
         assertFalse(result.engineFailed, methodName)
-        assertTrue(result.unsupportedPaths.isNotEmpty(), "$methodName: $result")
-        if (reason != null) {
-            assertTrue(result.unsupportedPaths.any { reason in it }, "$methodName: ${result.unsupportedPaths}")
-        }
+        assertTrue(result.unsupportedPaths.any { reason in it }, "$methodName: ${result.unsupportedPaths}")
     }
 
     private fun replay(assertions: String) {

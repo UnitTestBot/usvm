@@ -37,10 +37,21 @@ internal fun TsExprResolver.tryApproximateBuiltinIteratorCall(
     stmt: TsVirtualMethodCallStmt,
 ): TsExprApproximationResult = with(ctx) {
     if (stmt.call.wellKnownSymbol == EtsWellKnownSymbol.ITERATOR) {
+        val reference = stmt.instance as? UConcreteHeapRef
+        val nativeIterator = scope.calcOnState {
+            arrayIterators[reference] != null || stringIterators[reference] != null
+        }
+        if (nativeIterator) return TsExprApproximationResult.from(reference)
+
         val string = tryCreateStringIterator(stmt)
         if (string !is TsExprApproximationResult.NoApproximation) return string
 
-        return TsExprApproximationResult.from(createArrayIterator(stmt))
+        if (stmt.instance.sort != addressSort) return TsExprApproximationResult.NoApproximation
+
+        val array = stmt.instance.asExpr(addressSort)
+        val arrayType = scope.calcOnState { arrayStorageType(array, stmt.call.instance.type) } as? EtsArrayType
+            ?: return TsExprApproximationResult.NoApproximation
+        return TsExprApproximationResult.from(createArrayIterator(array, arrayType))
     }
 
     val reference = stmt.instance as? UConcreteHeapRef ?: return TsExprApproximationResult.NoApproximation
@@ -54,19 +65,7 @@ internal fun TsExprResolver.tryApproximateBuiltinIteratorCall(
     TsExprApproximationResult.from(advanceArrayIterator(reference, arrayIterator))
 }
 
-private fun TsExprResolver.createArrayIterator(stmt: TsVirtualMethodCallStmt): UHeapRef? = with(ctx) {
-    if (stmt.instance.sort != addressSort) {
-        unsupportedArrayIterator("The intrinsic iterator requires a modeled runtime array")
-        return null
-    }
-
-    val array = stmt.instance.asExpr(addressSort)
-    val arrayType = scope.calcOnState { arrayStorageType(array, stmt.call.instance.type) } as? EtsArrayType
-    if (arrayType == null) {
-        unsupportedArrayIterator("Custom and non-array iterators are not modeled")
-        return null
-    }
-
+private fun TsExprResolver.createArrayIterator(array: UHeapRef, arrayType: EtsArrayType): UHeapRef? = with(ctx) {
     val runtimeArray = scope.calcOnState { memory.types.evalIsSubtype(array, arrayType) }
     if (scope.checkSat(mkNot(runtimeArray)) != null) {
         reportRuntimeFeatureLimitation(

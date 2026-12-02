@@ -259,6 +259,9 @@ class TsInterpreter(
             TsExprApproximationResult.NoApproximation -> {}
         }
 
+        val iteratorDispatched = tryDispatchProjectIterator(scope, stmt, graph.hierarchy, observer, resolver)
+        if (iteratorDispatched) return
+
         if (stmt.call.wellKnownSymbol != null) {
             throw UnsupportedOperationException("Symbol-keyed method dispatch requires a supported intrinsic receiver")
         }
