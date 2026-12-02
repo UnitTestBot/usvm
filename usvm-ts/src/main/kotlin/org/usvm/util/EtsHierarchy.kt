@@ -12,6 +12,7 @@ import org.jacodb.ets.model.EtsMethodSignature
 import org.jacodb.ets.model.EtsRefType
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.model.EtsUnclearRefType
+import org.jacodb.ets.model.EtsWellKnownSymbol
 import kotlin.system.measureTimeMillis
 
 private val logger = KotlinLogging.logger { }
@@ -100,6 +101,23 @@ class EtsHierarchy(private val scene: EtsScene) {
         return ancestors[clazz] ?: run {
             error("TODO")
         }
+    }
+
+    internal fun instanceSymbolMethod(clazz: EtsClass, symbol: EtsWellKnownSymbol): EtsMethod? {
+        var current = clazz
+        val visited = mutableSetOf<EtsClass>()
+        while (visited.add(current)) {
+            val shadowsWithField = current.fields.any { !it.isStatic && it.signature.wellKnownSymbol == symbol }
+            if (shadowsWithField) return null
+
+            val method = current.methods.firstOrNull { !it.isStatic && it.signature.wellKnownSymbol == symbol }
+            if (method != null) return method.takeUnless { it.isAccessor }
+
+            val parent = current.superClass ?: return null
+            current = resolveClassesBySignature(parent).singleOrNull() ?: return null
+        }
+
+        return null
     }
 
     /** Finds the closest instance declaration, preferring the class chain over interface declarations. */

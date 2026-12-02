@@ -1,4 +1,62 @@
+class SingleValueIterator {
+    private exhausted = false;
+
+    constructor(private readonly item: number) {}
+
+    next(): { done: boolean; value: number } {
+        if (this.exhausted) return { done: true, value: 0 };
+
+        this.exhausted = true;
+        return { done: false, value: this.item };
+    }
+}
+
+class ClassIterable {
+    ["Symbol.iterator"](): SingleValueIterator {
+        return new SingleValueIterator(99);
+    }
+
+    [Symbol.iterator](): SingleValueIterator {
+        return new SingleValueIterator(7);
+    }
+}
+
+class DerivedIterable extends ClassIterable {}
+
+class OverridingIterable extends ClassIterable {
+    [Symbol.iterator](): SingleValueIterator {
+        return new SingleValueIterator(19);
+    }
+}
+
 export class ArrayIteratorSource {
+    static classIterators(): number {
+        const inherited = [...new DerivedIterable()];
+        const overridden = [...new OverridingIterable()];
+        return inherited[0] * 100 + overridden[0];
+    }
+
+    static iterateInput(iterable: ClassIterable): number {
+        let result = 0;
+        for (const value of iterable) {
+            result += value;
+        }
+        return result;
+    }
+
+    static explicitIteratorKey(): number {
+        const target = [11, 13];
+        const iterator = target[Symbol.iterator]();
+        const same = iterator[Symbol.iterator]();
+        return same === iterator && same.next().value === 11 && iterator.next().value === 13 ? 1 : 0;
+    }
+
+    static explicitShadowedKey(): number {
+        const Symbol = { iterator: "lookup" };
+        const target = { lookup: (): number => 17 };
+        return target[Symbol.iterator]();
+    }
+
     static literalSpread(): number {
         const values = [7, 11];
         const copy = [3, ...values, 13];
