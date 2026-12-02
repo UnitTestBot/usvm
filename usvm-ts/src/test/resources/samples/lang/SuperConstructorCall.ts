@@ -91,3 +91,13 @@ class RestConstructorMiddle extends RestConstructorParent<number[]> {}
 class RestConstructorLeaf extends RestConstructorMiddle {
     result: number = this.total + 1;
 }
+
+class SymbolicRestParent {
+    size: number;
+
+    constructor(...values: number[]) { this.size = values.length; }
+}
+
+class SymbolicRestChild extends SymbolicRestParent {
+    observedLength = this.size;
+}

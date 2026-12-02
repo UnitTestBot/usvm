@@ -143,6 +143,22 @@ class SuperConstructorCall : TsMethodTestRunner() {
         assertEquals(expected = "constructor", actual = calls.single().callee.name)
     }
 
+    @Test
+    fun `default constructor forwards a symbolic packed array on direct entry`() {
+        val method = getMethod(methodName = "constructor", className = "SymbolicRestChild")
+        val constructorOptions = options.copy(timeout = 5.seconds, stepsFromLastCovered = 200L)
+
+        val tests = runner(method, constructorOptions)
+
+        assertTrue(tests.isNotEmpty())
+        for (test in tests) {
+            val packed = assertIs<TsTestValue.TsArray<*>>(test.before.parameters.single())
+            val result = assertIs<TsTestValue.TsClass>(test.returnValue)
+            val observedLength = assertIs<TsTestValue.TsNumber>(result.properties["observedLength"])
+            assertEquals(packed.values.size.toDouble(), observedLength.number)
+        }
+    }
+
     private fun replayConstructor(className: String, expectedValue: Int) {
         val source = getResourcePath("/samples/lang/SuperConstructorCall.ts").readText()
         val script = source + "\nif (new $className().value !== $expectedValue) throw Error('constructor replay');"

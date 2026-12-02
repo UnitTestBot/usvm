@@ -36,7 +36,6 @@ import org.jacodb.ets.utils.INSTANCE_INIT_METHOD_NAME
 import org.jacodb.ets.utils.callExpr
 import org.usvm.StepResult
 import org.usvm.StepScope
-import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UInterpreter
 import org.usvm.api.initializeArray
@@ -464,6 +463,9 @@ class TsInterpreter(
             return
         }
 
+        val forwardsRestArguments = (stmt.call as? EtsInstanceCallExpr)?.forwardRestArguments == true
+        if (forwardsRestArguments && !ensureForwardedRestIsPacked(ctx, scope, stmt, callee)) return
+
         scope.doWithState {
             registerCallee(stmt.returnSite, callee.cfg)
 
@@ -488,16 +490,7 @@ class TsInterpreter(
             //   g(1, 2, 3) -> g(1, 2)
 
             val hasRestParameter = callee.parameters.lastOrNull()?.isRest == true
-            val forwardsRestArguments = (stmt.call as? EtsInstanceCallExpr)?.forwardRestArguments == true
             if (forwardsRestArguments) {
-                val forwardsToConstructor = stmt.location.method.name == CONSTRUCTOR_NAME &&
-                    callee.name == CONSTRUCTOR_NAME && hasRestParameter && numActual == numFormal
-                check(forwardsToConstructor) { "Invalid rest-argument forwarding to ${callee.signature}" }
-
-                val rest = stmt.args.lastOrNull() as? UConcreteHeapRef
-                val isPackedArray = rest != null && memory.typeStreamOf(rest).singleOrNull() is EtsArrayType
-                check(isPackedArray) { "Expected a packed rest array for ${callee.signature}" }
-
                 // The synthetic caller cannot observe or expose its rest array.
                 args += stmt.args
             } else if (hasRestParameter) {
