@@ -65,11 +65,13 @@ class CallsDirectEntryJournalTest {
 
         val defaultReturns = ordinary.filter { it.methodName == "chooseTwice" }
         assertTrue(defaultReturns.any { it.completion == CallsCoverageCompletion.RETURNED })
-        assertTrue(ordinary.all {
+        val recordingDisabled = ordinary.all {
             it.directEntryFreshResidualCalls == null && it.predictedReturn == null && it.inputMethodCalls.isEmpty()
-        })
+        }
+        assertTrue(recordingDisabled)
 
-        val initializers = recorded.filter { it.methodName in setOf(INSTANCE_INIT_METHOD_NAME, STATIC_INIT_METHOD_NAME) }
+        val initializerNames = setOf(INSTANCE_INIT_METHOD_NAME, STATIC_INIT_METHOD_NAME)
+        val initializers = recorded.filter { it.methodName in initializerNames }
         assertTrue(initializers.isNotEmpty())
         assertTrue(initializers.all { it.directEntryFreshResidualCalls == null && it.predictedReturn == null })
 
