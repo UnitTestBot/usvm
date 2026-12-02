@@ -35,8 +35,9 @@ private fun TsLifecycleMethodBuilder.materializeCallback(input: TsLifecycleInput
         location = EtsStmtLocation(method = callback, index = 0),
         returnValue = input.returnOperand,
     )
+    val body = BasicBlock(id = 0, statements = listOf(returnStatement))
     callback.body.cfg = EtsBlockCfg(
-        blocks = listOf(BasicBlock(id = 0, statements = listOf(returnStatement))),
+        blocks = listOf(body),
         successors = mapOf(0 to emptyList()),
     )
     registerCallback(callback)

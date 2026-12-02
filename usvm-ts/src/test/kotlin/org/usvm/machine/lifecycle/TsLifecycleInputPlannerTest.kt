@@ -97,8 +97,10 @@ class TsLifecycleInputPlannerTest : TsMethodTestRunner() {
         val rejectedUnrelated = planner.comparisonAlternative(original, unrelated, parameterIndex = 0)
 
         val changedInput = assertIs<TsLifecycleInput.Constructed>(seeded)
-        assertEquals(EtsStringConstant(value = "branch"), assertIs<TsLifecycleInput.Literal>(changedInput.arguments.single()).value)
-        assertEquals(EtsStringConstant(value = "x"), assertIs<TsLifecycleInput.Literal>(original.arguments.single()).value)
+        val changedArgument = assertIs<TsLifecycleInput.Literal>(changedInput.arguments.single())
+        val originalArgument = assertIs<TsLifecycleInput.Literal>(original.arguments.single())
+        assertEquals(EtsStringConstant(value = "branch"), changedArgument.value)
+        assertEquals(EtsStringConstant(value = "x"), originalArgument.value)
         assertNull(rejectedFixed)
         assertNull(rejectedUnrelated)
     }

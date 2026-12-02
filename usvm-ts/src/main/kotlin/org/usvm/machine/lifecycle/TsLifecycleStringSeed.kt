@@ -20,7 +20,8 @@ internal fun TsLifecycleInput.Constructed.withComparisonStringSeed(
         .mapNotNull { assignment ->
             val local = assignment.lhv as? EtsLocal ?: return@mapNotNull null
             local.name to assignment.rhv
-        }.groupBy(keySelector = { it.first }, valueTransform = { it.second })
+        }
+        .groupBy(keySelector = { it.first }, valueTransform = { it.second })
 
     return method.cfg.stmts.asSequence()
         .flatMap { it.getOperands() }

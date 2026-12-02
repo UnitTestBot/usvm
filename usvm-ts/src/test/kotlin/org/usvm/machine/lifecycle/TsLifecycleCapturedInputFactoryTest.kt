@@ -56,8 +56,12 @@ class TsLifecycleCapturedInputFactoryTest : TsMethodTestRunner() {
         val primitiveScenarios = buildTsLifecycleScenarios(scene = sourceScene, target = primitiveFactory)
         val method = primitiveScenarios.methods.single { it.name == "return.create" }
 
-        val (analysis, tests) = TsMachine(scene = primitiveScenarios.scene, options = options, tsOptions = tsOptions).use {
-            val analysis = it.analyzeWithMetadata(methods = listOf(method))
+        val (analysis, tests) = TsMachine(
+            scene = primitiveScenarios.scene,
+            options = options,
+            tsOptions = tsOptions,
+        ).use { machine ->
+            val analysis = machine.analyzeWithMetadata(methods = listOf(method))
             analysis to analysis.states.map { state -> TsTestResolver().resolve(method = method, state = state) }
         }
 

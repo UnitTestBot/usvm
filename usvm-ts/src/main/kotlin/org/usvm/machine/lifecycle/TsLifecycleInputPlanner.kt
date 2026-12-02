@@ -46,7 +46,6 @@ internal sealed interface TsLifecycleInput {
     ) : TsLifecycleInput
 
     data class Callback(val functionType: EtsFunctionType, val returnOperand: EtsValue?) : TsLifecycleInput
-
 }
 
 /** Plans one source-level construction candidate. A constructor still runs its own validation at execution time. */
@@ -147,7 +146,10 @@ internal class TsLifecycleInputPlanner(scene: EtsScene) {
                 !it.isOptional && !it.isRest && it.type == returnType
             }
             val returnOperand = when {
-                requiredMatchingParameter != null -> EtsParameterRef(index = requiredMatchingParameter.index, type = returnType)
+                requiredMatchingParameter != null -> EtsParameterRef(
+                    index = requiredMatchingParameter.index,
+                    type = returnType,
+                )
                 returnType is EtsUnionType || returnType is EtsAliasType -> constantReturn(returnType, depth + 1)
                 else -> primitiveLiteral(returnType)
             } ?: return null

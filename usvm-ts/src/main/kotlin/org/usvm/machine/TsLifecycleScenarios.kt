@@ -123,7 +123,8 @@ fun buildTsLifecycleScenarios(
         if (!method.isStatic && constructor == null) return@mapNotNull null
         directMethodPlan(name = method.name, method, constructor, constructorTypes)
     }
-    val witnessCandidates = plans.filter { it.name.startsWith("return.") || it.name.startsWith("field.") } + calledMethods
+    val callablePlans = plans.filter { it.name.startsWith("return.") || it.name.startsWith("field.") }
+    val witnessCandidates = callablePlans + calledMethods
     val witnessPlans = witnessCandidates.filter { it.types.size <= MAX_ARGUMENTS }.mapNotNull { plan ->
         val witness = preferredWitness(plan.types, planner) ?: return@mapNotNull null
         plan.copy(name = "witness.${plan.name}", witness = witness)
@@ -135,6 +136,15 @@ fun buildTsLifecycleScenarios(
     val predicateWitness = selectedWitnesses.firstNotNullOfOrNull { it.booleanAlternative(planner) }
     if (predicateWitness != null) plans += predicateWitness
 
+    return materializeLifecyclePlans(scene = scene, owner = owner, plans = plans)
+}
+
+private fun materializeLifecyclePlans(
+    scene: EtsScene,
+    owner: EtsClassSignature,
+    plans: List<LifecyclePlan>,
+): TsLifecycleScenarios {
+    val driverFile = owner.file
     val returnedCallableScenarios = linkedMapOf<EtsMethod, TsReturnedCallableScenario>()
     val entries = plans.filter { it.types.size <= MAX_ARGUMENTS }.map { plan ->
         val builder = TsLifecycleMethodBuilder(owner, plan.name)
