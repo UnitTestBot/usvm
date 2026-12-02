@@ -88,16 +88,9 @@ class TsTestResolver(
         resolveEnvironment: Boolean = true,
     ): TsParametersState {
         prepareForResolve(state)
-        val scope = MemoryScope(
-            ctx = state.ctx,
-            model = state.models.first(),
-            finalStateMemory = state.memory,
+        val scope = memoryScope(
             method = method,
-            resolvedLValuesToFakeObjects = resolvedLValuesToFakeObjects,
-            maxStringLength = state.maxStringLength,
-            stringLengthBounds = state.boundedStringBackingRefs,
-            propertyState = state,
-            onClassResolved = onClassResolved,
+            state = state,
             inputValues = inputValues,
             receiverValue = receiverValue,
         )
@@ -108,37 +101,65 @@ class TsTestResolver(
         }
     }
 
+    /** Resolves a complete residual trace with the same model and identity cache as the original inputs. */
+    fun resolveInputsWithResidualCalls(
+        state: TsState,
+        inputValues: List<UExpr<*>>,
+        receiverValue: UExpr<*>,
+        resolveEnvironment: Boolean = true,
+    ): TsResolvedResidualInputs {
+        prepareForResolve(state)
+        val method = state.entrypoint
+        val scope = memoryScope(method = method, state = state, inputValues = inputValues, receiverValue = receiverValue)
+        val hasReceiver = !method.isStatic && method.name != "constructor"
+        val inputs = scope.withMode(ResolveMode.MODEL) {
+            resolveState(includeReceiver = hasReceiver, resolveEnvironment = resolveEnvironment)
+        }
+        val calls = runCatching {
+            check(state.recordsFreshInputMethods) { "Input method recording was not enabled for the entry" }
+            check(state.freshResidualCallCount == state.freshResidualCalls.size) {
+                "Only ${state.freshResidualCalls.size} of ${state.freshResidualCallCount} fresh calls can supply input methods"
+            }
+            scope.withMode(ResolveMode.CURRENT) {
+                state.freshResidualCalls.map { call ->
+                    val receiver = resolveInputMethodReceiver(call.receiver, call.name)
+                    TsResolvedInputMethodCall(
+                        methodName = call.name,
+                        receiver = receiver,
+                        arguments = call.arguments.map(::resolveExpr),
+                        returnedValue = resolveExpr(call.result),
+                    )
+                }
+            }
+        }
+        return TsResolvedResidualInputs(inputs = inputs, calls = calls)
+    }
+
     private val resolvedLValuesToFakeObjects: MutableList<Pair<ULValue<*, *>, UConcreteHeapRef>> = mutableListOf()
 
-    /** [resolveEnvironment] opts into complete touched source data bindings and explicit unsupported failures. */
-    fun resolve(method: EtsMethod, state: TsState, resolveEnvironment: Boolean = false): TsTest = with(state.ctx) {
-        val model = state.models.first()
-        val memory = state.memory
+    /** Resolves only a normally completed entry's return value, without resolving or snapshotting its input heap. */
+    fun resolveReturnedValue(state: TsState): TsTestValue {
+        val result = checkNotNull(state.methodResult as? TsMethodResult.Success.RegularCall) {
+            "A predicted value requires a completed original entry return"
+        }
+        val completedEntry = state.callStack.isEmpty() && result.method === state.entrypoint &&
+            state.unsupportedReason == null && state.engineFailureReason == null
+        check(completedEntry) {
+            "A predicted value requires a completed original entry return"
+        }
 
         prepareForResolve(state)
+        return memoryScope(method = state.entrypoint, state = state).withMode(ResolveMode.CURRENT) {
+            resolveExpr(result.value)
+        }
+    }
 
-        val beforeMemoryScope = MemoryScope(
-            this,
-            model,
-            memory,
-            method,
-            resolvedLValuesToFakeObjects,
-            state.maxStringLength,
-            stringLengthBounds = state.boundedStringBackingRefs,
-            propertyState = state,
-            onClassResolved = onClassResolved,
-        )
-        val afterMemoryScope = MemoryScope(
-            this,
-            model,
-            memory,
-            method,
-            resolvedLValuesToFakeObjects,
-            state.maxStringLength,
-            stringLengthBounds = state.boundedStringBackingRefs,
-            propertyState = state,
-            onClassResolved = onClassResolved,
-        )
+    /** [resolveEnvironment] opts into complete touched source data bindings and explicit unsupported failures. */
+    fun resolve(method: EtsMethod, state: TsState, resolveEnvironment: Boolean = false): TsTest {
+        prepareForResolve(state)
+
+        val beforeMemoryScope = memoryScope(method = method, state = state)
+        val afterMemoryScope = memoryScope(method = method, state = state)
 
         val result = when (val res = state.methodResult) {
             is TsMethodResult.NoCall -> {
@@ -165,6 +186,25 @@ class TsTestResolver(
 
         return TsTest(method, before, after, result, trace = emptyList())
     }
+
+    private fun memoryScope(
+        method: EtsMethod,
+        state: TsState,
+        inputValues: List<UExpr<*>>? = null,
+        receiverValue: UExpr<*>? = null,
+    ): MemoryScope = MemoryScope(
+        ctx = state.ctx,
+        model = state.models.first(),
+        finalStateMemory = state.memory,
+        method = method,
+        resolvedLValuesToFakeObjects = resolvedLValuesToFakeObjects,
+        maxStringLength = state.maxStringLength,
+        stringLengthBounds = state.boundedStringBackingRefs,
+        propertyState = state,
+        onClassResolved = onClassResolved,
+        inputValues = inputValues,
+        receiverValue = receiverValue,
+    )
 
     private fun prepareForResolve(state: TsState) {
         resolvedLValuesToFakeObjects.clear()
@@ -296,6 +336,20 @@ open class TsTestStateResolver(
     private val resolvedHeapViews = hashMapOf<UConcreteHeapRef, TsInitialEnvironmentHeap?>()
     private val resolvedClasses = hashMapOf<UConcreteHeapRef, TsTestValue.TsClass>()
     private val resolvedArrays = hashMapOf<UConcreteHeapRef, TsTestValue.TsArray<TsTestValue>>()
+
+    internal fun resolveInputMethodReceiver(receiver: UExpr<*>, name: String): TsTestValue.TsClass = with(ctx) {
+        check(receiver.sort == addressSort) { "A recorded input method receiver is not an object" }
+        val ref = receiver.asExpr(addressSort)
+        val concreteRef = checkNotNull(evaluateInModel(ref) as? UConcreteHeapRef)
+        val original = checkNotNull(resolvedClasses[concreteRef]) {
+            "A recorded input method receiver is outside the original input heap"
+        }
+
+        val written = model.eval(finalStateMemory.read(writtenPropertyLValue(ref, name))).isTrue
+        val deleted = model.eval(finalStateMemory.read(deletedFieldLValue(ref, name))).isTrue
+        check(!written && !deleted) { "Recorded input method '$name' was mutated in the symbolic path" }
+        original
+    }
 
     fun resolveLValue(
         lValue: ULValue<*, *>,

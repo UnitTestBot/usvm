@@ -29,6 +29,7 @@ import org.usvm.constraints.UPathConstraints
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsInputPropertyPresence
 import org.usvm.machine.TsSizeSort
+import org.usvm.machine.call.TsFreshResidualCall
 import org.usvm.machine.expr.TrackedObjectProperty
 import org.usvm.machine.expr.TsArrayIterator
 import org.usvm.machine.expr.TsCapturedInstanceCall
@@ -157,9 +158,34 @@ class TsState(
     internal var collectionOriginalReceivers: Map<UConcreteHeapRef, UHeapRef> = emptyMap()
 
     internal var modeledCollections: Map<UConcreteHeapRef, TsModeledCollection> = emptyMap()
+
+    internal var recordsFreshInputMethods = false
+        private set
+
+    /** Number of opaque returns used by this path while recording is enabled. */
+    var freshResidualCallCount: Int = 0
+        private set
+
+    internal var freshResidualCalls: List<TsFreshResidualCall> = emptyList()
+        private set
+
     internal var initialEnvironmentFailure: String? = null
     internal var initialEnvironmentHeaps: Map<EtsClass, TsInitialEnvironmentHeap> = emptyMap()
     internal var initialEnvironmentSlots: Map<Pair<EtsClass, String>, TsInitialEnvironmentSlot> = emptyMap()
+
+    /** Enables per-path recording for clients that replay missing input methods as test doubles. */
+    fun recordFreshInputMethodsForReplay() {
+        recordsFreshInputMethods = true
+    }
+
+    internal fun recordFreshResidualCall(witness: () -> TsFreshResidualCall?) {
+        if (!recordsFreshInputMethods) return
+
+        freshResidualCallCount++
+        if (freshResidualCalls.size >= MAX_RECORDED_FRESH_CALLS) return
+
+        witness()?.let { freshResidualCalls += it }
+    }
 
     internal fun captureInitialEnvironmentMemory(): UReadOnlyMemory<EtsType> {
         val liveOwnership = MutabilityOwnership()
@@ -432,6 +458,9 @@ class TsState(
             cloned.inputCollectionReferences = inputCollectionReferences
             cloned.collectionOriginalReceivers = collectionOriginalReceivers
             cloned.promiseExecutorFunctions = promiseExecutorFunctions
+            cloned.recordsFreshInputMethods = recordsFreshInputMethods
+            cloned.freshResidualCallCount = freshResidualCallCount
+            cloned.freshResidualCalls = freshResidualCalls
             cloned.initialEnvironmentFailure = initialEnvironmentFailure
             cloned.initialEnvironmentHeaps = initialEnvironmentHeaps
             cloned.initialEnvironmentSlots = initialEnvironmentSlots
@@ -441,6 +470,8 @@ class TsState(
     override val isExceptional: Boolean
         get() = methodResult is TsMethodResult.TsException
 }
+
+private const val MAX_RECORDED_FRESH_CALLS = 16
 
 /** Snapshot of the regions that establish dense Calls input-array contents. */
 data class TsDenseInputArray(
