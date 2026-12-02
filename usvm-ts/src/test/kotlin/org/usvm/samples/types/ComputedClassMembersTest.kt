@@ -8,18 +8,13 @@ import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
 import org.usvm.machine.TsAnalysisStopReason
-import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsMachine
-import org.usvm.machine.TsMachineAnalysisResult
 import org.usvm.machine.TsOptions
-import org.usvm.machine.TsRuntimeFeatureLimitationEvent
-import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.util.TsMethodTestRunner
 import org.usvm.util.assertNodeReplay
 import org.usvm.util.getResourcePath
 import java.nio.file.Path
 import kotlin.io.path.readText
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -71,21 +66,8 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
     }
 
     @Test
-    fun `custom Symbol iterator reports a runtime limitation without returning the string method result`() {
-        val reasons = mutableListOf<TsRuntimeFeatureLimitationReason>()
-        val observer = object : TsInterpreterObserver {
-            override fun onRuntimeFeatureLimitation(event: TsRuntimeFeatureLimitationEvent) {
-                reasons += event.reason
-            }
-        }
-
-        val result = analyze(methodName = "symbolMethod", observer = observer)
-
-        assertEquals(TsAnalysisStopReason.EXHAUSTED, result.stopReason)
-        assertTrue(result.states.isEmpty())
-        assertFalse(result.engineFailed)
-        assertFalse(result.unsupportedCall)
-        assertEquals(listOf(TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED), reasons)
+    fun `explicit iterator call selects the symbol method`() {
+        discoverConstant("symbolMethod", expected = 17.0)
     }
 
     @Test
@@ -102,12 +84,10 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
         )
     }
 
-    private fun analyze(methodName: String, observer: TsInterpreterObserver? = null): TsMachineAnalysisResult {
+    private fun assertUnsupported(methodName: String, reason: String) {
         val method = getMethod(methodName, className = "ComputedClassMembers")
-
-        return TsMachine(
+        val result = TsMachine(
             scene = scene,
-            observer = observer,
             options = UMachineOptions(
                 solverType = SolverType.YICES,
                 stateCollectionStrategy = StateCollectionStrategy.ALL,
@@ -116,10 +96,6 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
             ),
             tsOptions = TsOptions(),
         ).use { machine -> machine.analyzeWithMetadata(methods = listOf(method)) }
-    }
-
-    private fun assertUnsupported(methodName: String, reason: String) {
-        val result = analyze(methodName)
 
         assertTrue(result.stopReason == TsAnalysisStopReason.EXHAUSTED, "$methodName: ${result.stopReason}")
         assertTrue(result.states.isEmpty(), methodName)
