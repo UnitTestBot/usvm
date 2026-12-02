@@ -29,6 +29,11 @@ class OverridingIterable extends ClassIterable {
     }
 }
 
+class ShadowingIterable extends ClassIterable {
+    // @ts-expect-error A data property hides the inherited method at runtime.
+    [Symbol.iterator] = undefined;
+}
+
 export class ArrayIteratorSource {
     static classIterators(): number {
         const inherited = [...new DerivedIterable()];

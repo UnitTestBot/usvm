@@ -50,6 +50,7 @@ import org.usvm.machine.TsEntryPointGuardResultStmt
 import org.usvm.machine.TsGraph
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsOptions
+import org.usvm.machine.TsRuntimeFeatureLimitationEvent
 import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.TsVirtualMethodCallStmt
 import org.usvm.machine.call.TsUnknownCallDispatcher
@@ -73,6 +74,7 @@ import org.usvm.machine.expr.readGlobal
 import org.usvm.machine.expr.thrownValueType
 import org.usvm.machine.expr.tryApproximateInstanceCall
 import org.usvm.machine.expr.writeGlobal
+import org.usvm.machine.onRuntimeFeatureLimitationSafely
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
 import org.usvm.machine.state.lastStmt
@@ -487,18 +489,19 @@ class TsInterpreter(
             matchesType to enter
         }
 
-        val reason = "No modeled or declared Symbol.iterator method for this receiver"
+        val reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED
+        val detail = "No modeled or declared Symbol.iterator method for this receiver"
         if (targets.isEmpty()) {
-            exprResolverWithScope(scope).stopRuntimeFeatureLimitation(
-                reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
-                detail = reason,
-            )
+            exprResolverWithScope(scope).stopRuntimeFeatureLimitation(reason = reason, detail = detail)
             return
         }
 
         val unmatched = mkNot(mkOr(targets.map { it.first }))
         val unsupported: (TsState) -> Unit = { state ->
-            state.terminateAsUnsupported(reason)
+            observer?.onRuntimeFeatureLimitationSafely(
+                TsRuntimeFeatureLimitationEvent(statement = state.lastStmt, reason = reason, detail = detail),
+            )
+            state.terminateAsUnsupported(reason = "$reason: $detail")
         }
         scope.forkMulti(targets + (unmatched to unsupported))
     }
