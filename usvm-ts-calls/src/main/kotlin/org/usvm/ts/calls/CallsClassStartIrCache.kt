@@ -51,11 +51,14 @@ internal fun preparedClassStartupIr(case: CallsClassStartCase, scope: Path, outp
     val fingerprint = startupIrFingerprint(case)
     val cache = root.resolve(fingerprint)
     val lockPath = root.resolve("$fingerprint.lock")
-    FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+    val ir = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
         channel.lock().use {
-            return prepareLockedStartupIr(cache = cache, scope = scope, output = output, fingerprint = fingerprint)
+            prepareLockedStartupIr(cache = cache, scope = scope, output = output, fingerprint = fingerprint)
         }
     }
+    val missing = case.requiredIrSources.filterNot { source -> Files.isRegularFile(ir.resolve("$source.json")) }
+    require(missing.isEmpty()) { "Frontend did not emit IR for required sources: ${missing.sorted()}" }
+    return ir
 }
 
 private fun prepareLockedStartupIr(cache: Path, scope: Path, output: Path, fingerprint: String): Path {

@@ -56,12 +56,14 @@ internal data class CallsClassStartCase(
     val acquisitionReceipt: String? = null,
     val acquisitionComplete: Boolean = false,
     val scenario: CallsClassLifecycleScenario? = null,
+    val requiredIrSources: Set<String> = emptySet(),
 ) {
     init {
         require(classId.matches(Regex("[A-Za-z0-9_-]+")))
         require(identity.isNotBlank() && className.isNotBlank())
         require(projectRevision.matches(Regex("[0-9a-f]{40}")))
         require(sourceFile in inputSha256) { "The full target source must be frozen" }
+        require(inputSha256.keys.containsAll(requiredIrSources)) { "Required IR sources must be frozen inputs" }
         inputSha256.forEach { (name, digest) ->
             val path = Path.of(name)
             require(!path.isAbsolute && path.normalize() == path && !path.startsWith(".."))
