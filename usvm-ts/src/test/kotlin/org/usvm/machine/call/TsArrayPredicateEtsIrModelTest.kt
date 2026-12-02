@@ -133,7 +133,12 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
             unknownCallModelSelection = TsUnknownCallModelSelection.Only(selectedIds),
         )
 
-        val outcome = TsMachine(scene = scene, options = options, tsOptions = tsOptions, observer = observer).use { machine ->
+        val outcome = TsMachine(
+            scene = scene,
+            options = options,
+            tsOptions = tsOptions,
+            observer = observer,
+        ).use { machine ->
             machine.analyzeWithMetadata(methods = listOf(method))
         }
 
@@ -143,7 +148,9 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
     }
 
     private data class AnalysisResult(val values: List<TsTestValue>, val events: List<TsUnknownCallEvent>) {
-        val appliedModels = events.mapNotNull { event -> (event.decision as? TsUnknownCallDecision.ModelApplied)?.modelId }
+        val appliedModels = events.mapNotNull { event ->
+            (event.decision as? TsUnknownCallDecision.ModelApplied)?.modelId
+        }
 
         fun returnedNumbers(): Set<Double> = values.map { assertIs<TsTestValue.TsNumber>(it).number }.toSet()
     }
