@@ -1,9 +1,14 @@
 package org.usvm.machine.call
 
 import mu.KotlinLogging
+import org.jacodb.ets.model.EtsClassSignature
+import org.jacodb.ets.model.EtsInstanceCallExpr
+import org.jacodb.ets.utils.callExpr
 import org.usvm.UExpr
 import org.usvm.api.makeFreshUnknownCallResult
 import org.usvm.api.setMockMethodCallResult
+import org.usvm.isAllocatedConcreteHeapRef
+import org.usvm.isStaticHeapRef
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
 import org.usvm.machine.expr.invalidateCollectionAfterResidual
@@ -12,6 +17,7 @@ import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
 import org.usvm.machine.state.newStmt
 import org.usvm.machine.types.mkFakeValue
+import org.usvm.uctx
 
 private val logger = KotlinLogging.logger {}
 
@@ -79,6 +85,7 @@ class TsModelUnknownCallDispatcher(
                 scope.doWithState {
                     invalidateCollectionAfterResidual(call)
                     setMockMethodCallResult(call.callee, result)
+                    recordFreshResidualCall { call.inputMethodWitness(result) }
                     newStmt(call.callSite)
                 }
             }
@@ -136,8 +143,10 @@ class TsModelUnknownCallDispatcher(
 
         if (residualGuard != null && residualPolicy == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN) {
             guardedStateChanges += residualGuard to {
+                val result = requireNotNull(freshResidualResult)
                 invalidateCollectionAfterResidual(call)
-                setMockMethodCallResult(call.callee, requireNotNull(freshResidualResult))
+                setMockMethodCallResult(call.callee, result)
+                recordFreshResidualCall { call.inputMethodWitness(result) }
                 newStmt(call.callSite)
                 freshResidualApplied = true
             }
@@ -234,6 +243,22 @@ class TsModelUnknownCallDispatcher(
         failureReason = call.failureReason,
         decision = decision,
     )
+}
+
+/** A replay double can supply a missing input method with a string key. */
+private fun TsUnknownCall.inputMethodWitness(result: UExpr<*>): TsFreshResidualCall? {
+    val call = callSite.callExpr as? EtsInstanceCallExpr
+    val isUnboundMethod = failureReason == TsUnknownCallFailureReason.VIRTUAL_METHOD_NOT_FOUND &&
+        callee.enclosingClass == EtsClassSignature.UNKNOWN && call?.wellKnownSymbol == null && callee.name.isNotBlank()
+    if (!isUnboundMethod) return null
+
+    val receiver = receiver?.resolved ?: return null
+    val canReferToInput = receiver.sort == receiver.uctx.addressSort &&
+        !isAllocatedConcreteHeapRef(receiver) && !isStaticHeapRef(receiver)
+    if (!canReferToInput) return null
+
+    val inputs = arguments.map { argument -> argument.resolved ?: return null }
+    return TsFreshResidualCall(name = callee.name, receiver = receiver, arguments = inputs, result = result)
 }
 
 private fun TsInterpreterObserver.onPathStoppedSafely(state: TsState, reason: String) {
