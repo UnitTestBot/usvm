@@ -165,18 +165,18 @@ class TsArrayPopEtsIrModelTest {
     }
 
     @Test
-    fun `array length growth after pop is unsupported`() {
+    fun `array length growth after pop leaves the removed slot absent`() {
         val result = analyze(methodName = "popThenGrow")
 
-        assertTrue(result.values.isEmpty())
+        assertEquals(50.0, assertIs<TsTestValue.TsNumber>(result.values.single()).number)
         assertEquals(listOf(TsUnknownCallOutcome.MODEL_APPLIED), result.events.map { it.outcome })
     }
 
     @Test
-    fun `fresh array length growth is unsupported`() {
+    fun `a length write grows a fresh array with a hole`() {
         val result = analyze(methodName = "growFreshArray")
 
-        assertTrue(result.values.isEmpty())
+        assertEquals(51.0, assertIs<TsTestValue.TsNumber>(result.values.single()).number)
         assertTrue(result.events.isEmpty())
     }
 

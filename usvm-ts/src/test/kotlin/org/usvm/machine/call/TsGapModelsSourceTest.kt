@@ -355,6 +355,15 @@ class TsGapModelsSourceTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `assigning the current length preserves dense model applicability`() {
+        discoverProperties<TsTestValue.TsBoolean>(
+            method = method("sameLengthWritePreservesDenseArray"),
+            { result -> result.value },
+            invariants = arrayOf({ result -> result.value }),
+        )
+    }
+
+    @Test
     fun `own slot deletion revokes dense reduction and slice models`() {
         discoverProperties<TsTestValue.TsBoolean>(
             method = method("splitReverseKeepsDenseValues"),

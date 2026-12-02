@@ -99,15 +99,15 @@ export class ArrayPopEtsIr {
 
     popThenGrow(): number {
         const values = [10, 20];
-        values.pop();
+        const removed = values.pop();
         values.length = 2;
-        return 50;
+        return removed === 20 && values.length === 2 && values[0] === 10 && values[1] === undefined ? 50 : -1;
     }
 
     growFreshArray(): number {
         const values: number[] = [];
         values.length = 1;
-        return 51;
+        return values.length === 1 && values[0] === undefined ? 51 : -1;
     }
 
     referenceArray(): number {

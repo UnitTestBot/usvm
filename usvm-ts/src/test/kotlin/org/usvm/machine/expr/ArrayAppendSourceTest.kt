@@ -40,6 +40,41 @@ class ArrayAppendSourceTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `length growth creates holes and truncation removes stale slots`() {
+        val methods = listOf("readAndWriteBracketLength", "shrinkAndRegrowThroughAlias")
+
+        for (methodName in methods) {
+            val method = getMethod(methodName = methodName, className = "ArrayAppendSource")
+
+            discoverProperties<TsTestValue.TsNumber>(
+                method = method,
+                { result -> result.number == 1.0 },
+                invariants = arrayOf({ result -> result.number == 1.0 }),
+            )
+        }
+    }
+
+    @Test
+    fun `symbolic length writes retain both shrink and growth`() {
+        val method = getMethod(methodName = "assignSymbolicLength", className = "ArrayAppendSource")
+
+        discoverProperties<TsTestValue.TsNumber, TsTestValue.TsNumber>(
+            method = method,
+            { _, result -> result.number == 0.0 },
+            { _, result -> result.number == 1.0 },
+            { _, result -> result.number == 3.0 },
+            invariants = arrayOf({ length, result ->
+                val expected = when (length.number) {
+                    1.0 -> 1.0
+                    3.0 -> 3.0
+                    else -> 0.0
+                }
+                result.number == expected
+            }),
+        )
+    }
+
+    @Test
     fun `capacity remains an explicit limitation`() {
         val boundaries = mapOf(
             "appendBeyondCapacity" to TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,

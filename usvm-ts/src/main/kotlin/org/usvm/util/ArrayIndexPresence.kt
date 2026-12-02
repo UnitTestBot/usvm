@@ -4,6 +4,7 @@ import org.usvm.UBoolExpr
 import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UHeapRef
+import org.usvm.isTrue
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.state.TsState
 
@@ -53,6 +54,17 @@ internal fun TsState.invalidateDenseArrayShape(array: UHeapRef) {
 }
 
 internal fun TsState.truncateKnownArrayIndices(array: UHeapRef, length: UExpr<TsSizeSort>) = with(ctx) {
+    if (array is UConcreteHeapRef) {
+        val denseSnapshot = denseInputArrays[array]
+        if (denseSnapshot != null) {
+            val retainsDensePrefix = mkBvSignedGreaterOrEqualExpr(length, denseSnapshot.length)
+            // Regrowing the array cannot restore slots deleted from the original dense prefix.
+            if (!retainsDensePrefix.isTrue) invalidateDenseArrayShape(array)
+        }
+    } else {
+        invalidateDenseArrayShape(array)
+    }
+
     val initialized = initializedArrayIndices[array].orEmpty()
     initializedArrayIndices += array to initialized.mapValues { (index, present) ->
         val inRange = mkAnd(mkBvSignedGreaterOrEqualExpr(index, mkBv(0)), mkBvSignedLessExpr(index, length))

@@ -246,6 +246,14 @@ export class GapModelSource {
         return values[0] === "b" && values[1] === "a";
     }
 
+    sameLengthWritePreservesDenseArray(): boolean {
+        const values = "A,B".split(",");
+        values.length = values.length;
+        values.reverse();
+
+        return values.length === 2 && values[0] === "B" && values[1] === "A";
+    }
+
     reduceAfterDenseSlotDeletion(): number {
         const values = "a,b".split(",");
         values.reverse();

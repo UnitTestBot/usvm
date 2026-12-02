@@ -62,6 +62,14 @@ internal fun TsExprResolver.handleArrayAccess(
     }
 
     val propertyName = concreteStringValue(resolvedIndex)
+    if (propertyName == "length" && storageType is EtsArrayType) {
+        return readArrayLength(
+            scope = scope,
+            lengthLValue = mkArrayLengthLValue(array, storageType),
+            maxArraySize = options.maxArraySize,
+        )
+    }
+
     if (propertyName != null && storageType !is EtsArrayType) {
         if (!ensureSupportedArrayPrototypeAccess(array, propertyName)) return null
 
