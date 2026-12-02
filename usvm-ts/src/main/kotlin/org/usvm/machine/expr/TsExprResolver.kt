@@ -1302,6 +1302,11 @@ class TsExprResolver(
         ref: UConcreteHeapRef,
         operation: RuntimeConstructorOperation,
     ): Nothing? = with(ctx) {
+        val function = scope.calcOnState { associatedFunction[ref] }
+        val attemptsToConstructMethod = operation == RuntimeConstructorOperation.NEW &&
+            function?.method?.isObjectLiteralMethod == true
+        if (attemptsToConstructMethod) return throwTypeError()
+
         val objectType = if (isAllocatedConcreteHeapRef(ref)) {
             scope.calcOnState { memory.typeStreamOf(ref).singleOrNull() }
         } else {
@@ -1320,10 +1325,8 @@ class TsExprResolver(
                 ancestor.methods.any { it.name == "%computed" || it.name == "Symbol.hasInstance" } ||
                     ancestor.fields.any { it.name == "%computed" || it.name == "Symbol.hasInstance" }
             }
-            val isFunction = scope.calcOnState { associatedFunction[ref] != null }
-
             val mayHandleInstanceof = operation == RuntimeConstructorOperation.INSTANCEOF && hasComputedMember
-            val isKnownNonConstructor = ordinaryObject && !mayHandleInstanceof && !isFunction
+            val isKnownNonConstructor = ordinaryObject && !mayHandleInstanceof && function == null
             if (isKnownNonConstructor) return throwTypeError()
         }
 
@@ -1409,6 +1412,16 @@ class TsExprResolver(
 
                     val explicitReceiver = expr.receiver
                     val boundInstance = callee.thisInstance
+                    val needsSloppyGlobalReceiver = callee.method.isObjectLiteralMethod &&
+                        callee.method.isStrictMode != true && explicitReceiver == null && boundInstance == null
+                    if (needsSloppyGlobalReceiver) {
+                        stopRuntimeFeatureLimitation(
+                            reason = TsRuntimeFeatureLimitationReason.OBJECT_METHOD_RECEIVER,
+                            detail = "A detached sloppy object method requires the JavaScript global receiver",
+                        )
+                        return null
+                    }
+
                     val instance = if (boundInstance != null) {
                         boundInstance
                     } else if (explicitReceiver != null) {
