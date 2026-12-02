@@ -1,47 +1,34 @@
 package org.usvm.util
 
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
- * [Stopwatch] implementation based on [System.currentTimeMillis] method.
+ * Measures elapsed time independently of changes to the system clock.
  */
-class RealTimeStopwatch : Stopwatch {
-    private var startTime = Duration.ZERO
+class RealTimeStopwatch(private val timeSource: TimeSource = TimeSource.Monotonic) : Stopwatch {
+    private var startedAt: TimeMark? = null
+    private var accumulated = Duration.ZERO
 
-    override var elapsed: Duration = Duration.ZERO
-        private set
-        get() {
-            if (!isRunning) {
-                return field
-            }
-            return field + currentElapsed
-        }
+    override val elapsed: Duration
+        get() = accumulated + (startedAt?.elapsedNow() ?: Duration.ZERO)
 
-    override var isRunning: Boolean = false
-        private set
-
-    private val currentElapsed get() = System.currentTimeMillis().milliseconds - startTime
+    override val isRunning: Boolean
+        get() = startedAt != null
 
     override fun start() {
-        if (isRunning) {
-            return
-        }
-        isRunning = true
-        startTime = System.currentTimeMillis().milliseconds
+        if (startedAt == null) startedAt = timeSource.markNow()
     }
 
     override fun stop() {
-        if (!isRunning) {
-            return
-        }
-        isRunning = false
-        elapsed += currentElapsed
+        val start = startedAt ?: return
+        accumulated += start.elapsedNow()
+        startedAt = null
     }
 
     override fun reset() {
-        isRunning = false
-        startTime = Duration.ZERO
-        elapsed = Duration.ZERO
+        startedAt = null
+        accumulated = Duration.ZERO
     }
 }
