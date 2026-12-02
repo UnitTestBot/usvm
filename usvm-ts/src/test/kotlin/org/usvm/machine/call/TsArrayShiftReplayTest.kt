@@ -196,7 +196,15 @@ class TsArrayShiftReplayTest {
         is TsTestValue.TsBoolean -> value.value.toString()
         is TsTestValue.TsNumber -> value.number.toString()
         is TsTestValue.TsString -> jsString(value.value)
-        is TsTestValue.TsArray<*> -> value.values.joinToString(prefix = "[", postfix = "]", transform = ::jsValue)
+        is TsTestValue.TsArray<*> -> buildString {
+            append("[")
+            value.values.forEachIndexed { index, element ->
+                if (index != 0) append(',')
+                if (index !in value.holeIndices) append(jsValue(element))
+            }
+            if (value.values.lastIndex in value.holeIndices) append(',')
+            append("]")
+        }
         is TsTestValue.TsClass -> value.properties.entries.joinToString(prefix = "({", postfix = "})") {
             "${jsString(it.key)}: ${jsValue(it.value)}"
         }
@@ -208,9 +216,9 @@ class TsArrayShiftReplayTest {
             function same(a, b) {
                 if (Object.is(a, b)) return true;
                 if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-                if (Array.isArray(a) !== Array.isArray(b)) return false;
+                if (Array.isArray(a) !== Array.isArray(b) || (Array.isArray(a) && a.length !== b.length)) return false;
                 const keys = Object.keys(a);
-                return keys.length === Object.keys(b).length && keys.every(k => same(a[k], b[k]));
+                return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && same(a[k], b[k]));
             }
         """
 
