@@ -1761,7 +1761,8 @@ class TsSimpleValueResolver(
 
                 is SymbolResolutionResult.SymbolNotFound -> stopBindingResolution(
                     reason = TsRuntimeFeatureLimitationReason.VARIABLE_BINDING_RESOLUTION,
-                    detail = "Cannot find symbol '$local' in '${resolutionResult.file.name}': ${resolutionResult.reason}",
+                    detail = "Cannot find symbol '$local' in '${resolutionResult.file.name}': " +
+                        resolutionResult.reason,
                 )
             }
             return null
