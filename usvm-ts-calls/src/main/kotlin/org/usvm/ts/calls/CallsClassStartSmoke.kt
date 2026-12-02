@@ -55,6 +55,7 @@ internal data class CallsClassStartCase(
     val acquisitionSha256: String? = null,
     val acquisitionReceipt: String? = null,
     val acquisitionComplete: Boolean = false,
+    val scenario: CallsClassLifecycleScenario? = null,
 ) {
     init {
         require(classId.matches(Regex("[A-Za-z0-9_-]+")))
@@ -150,6 +151,7 @@ internal data class CallsClassStartResult(
     val failureLog: String? = null,
     val inputDriftLog: String? = null,
     val rawAnalysis: CallsClassRawAnalysis? = null,
+    val scenarioEntryPoint: String? = null,
     val targetDeclarationCandidates: List<String> = emptyList(),
     val entryPointEligibility: List<CallsClassStartEntryPoint> = emptyList(),
 )
@@ -413,6 +415,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         "Use the pinned bundled frontend without script/directory overrides"
     }
     val case = manifest.classes.single { it.classId == args[1] }
+    require(case.scenario == null || exploratory) { "Lifecycle scenarios require class-symbolic-probe" }
     val output = Path.of(args[2]).toAbsolutePath().normalize()
     Files.createDirectories(output)
     require(Files.list(output).use { it.findAny().isEmpty }) { "Smoke child output must be fresh" }
@@ -424,6 +427,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
     var targetDeclarations = emptyList<String>()
     var methods = emptyList<EtsMethod>()
     var entryPoints = emptyList<CallsClassStartEntryPoint>()
+    var scenarioEntryPoint: String? = null
     var observer: ClassStartObserver? = null
     var rawObserver: ClassRawAnalysisObserver? = null
     var remainingSelector: UPathSelector<TsState>? = null
@@ -459,6 +463,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
             Files.copy(root.resolve(relative), target)
         }
         case.frontendConfig?.let { Files.writeString(scope.resolve("tsconfig.json"), it) }
+        case.scenario?.let { prepareClassLifecycleScenario(scope = scope, scenario = it) }
         checkpoint(next = "FRONTEND")
         val ir = preparedClassStartupIr(case = case, scope = scope, output = output)
         checkpoint(next = "SCENE")
@@ -482,7 +487,10 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         require(methods.isNotEmpty()) { "Target class has no executable IR bodies" }
         entryPoints = classStartupEntryPoints(methods)
         val independentMethods = methods.filter { !it.name.startsWith(ANONYMOUS_METHOD_PREFIX) }
-        require(independentMethods.isNotEmpty()) { "Target class has no independently bindable entry points" }
+        val scenarioMethod = case.scenario?.let { classLifecycleEntryPoint(scene = scene, scenario = it) }
+        scenarioEntryPoint = scenarioMethod?.signature?.toString()
+        val analysisMethods = independentMethods + listOfNotNull(scenarioMethod)
+        require(analysisMethods.isNotEmpty()) { "Target class has no independently bindable entry points" }
         val raw = if (exploratory) {
             ClassRawAnalysisObserver.forTarget(
                 methods = methods,
@@ -521,6 +529,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                     startupStatus = "STARTED",
                     acquisitionComplete = case.acquisitionComplete,
                     acquisitionSha256 = case.acquisitionSha256,
+                    scenarioEntryPoint = scenarioEntryPoint,
                     generatedInitialStates = current.generatedInitialStates,
                     generatedInitialMethodCount = current.generatedInitialMethodCount,
                     stageElapsedMillis = elapsed,
@@ -603,7 +612,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
             val analysisStarted = TimeSource.Monotonic.markNow()
             try {
                 outcome = machine.analyzeWithMetadata(
-                    methods = independentMethods,
+                    methods = analysisMethods,
                     configureInitialState = { method, state ->
                         machineObserver.registerInitialState(method = method, state = state)
                     },
@@ -653,6 +662,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         targetSuccessfulTransitions = metrics?.originalSteps ?: 0,
         acquisitionComplete = case.acquisitionComplete,
         acquisitionSha256 = case.acquisitionSha256,
+        scenarioEntryPoint = scenarioEntryPoint,
         generatedInitialStates = metrics?.generatedInitialStates ?: 0,
         generatedInitialMethodCount = metrics?.generatedInitialMethodCount ?: 0,
         startupStatus = when {
