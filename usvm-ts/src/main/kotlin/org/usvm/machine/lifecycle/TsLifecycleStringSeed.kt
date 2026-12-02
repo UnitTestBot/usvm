@@ -67,7 +67,7 @@ private fun TsLifecycleInput.Constructed.withFirstBroadString(
                 val replaceable = argument.declaredType == EtsStringType && argument.value != seed
                 if (replaceable) argument.copy(value = seed) else null
             }
-            is TsLifecycleInput.Callback -> null
+            is TsLifecycleInput.Callback, is TsLifecycleInput.Structural, is TsLifecycleInput.SingletonArray -> null
         } ?: continue
 
         val updated = arguments.toMutableList()

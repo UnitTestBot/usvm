@@ -28,6 +28,7 @@ import org.jacodb.ets.utils.CONSTRUCTOR_NAME
 import org.jacodb.ets.utils.callExpr
 import org.usvm.machine.lifecycle.TsLifecycleInput
 import org.usvm.machine.lifecycle.TsLifecycleInputPlanner
+import org.usvm.machine.lifecycle.TsLifecycleMethodEvidence
 import org.usvm.machine.lifecycle.TsLifecycleMethodBuilder
 import org.usvm.machine.lifecycle.materialize
 import org.usvm.machine.types.initialInputType
@@ -38,12 +39,16 @@ data class TsLifecycleScenarios(
     val scene: EtsScene,
     val methods: List<EtsMethod>,
     val returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
+    val stateSequenceEntries: Set<EtsMethod> = emptySet(),
 )
 
 /** Plans finite source-independent call sequences. Synthetic bodies have no source spans. */
+@JvmOverloads
 fun buildTsLifecycleScenarios(
     scene: EtsScene,
     target: EtsClass,
+    statefulMethodSequences: Boolean = true,
+    materializeArrayInputs: Boolean = true,
 ): TsLifecycleScenarios {
     if (target.category != EtsClassCategory.CLASS || target.isDeclare) {
         return TsLifecycleScenarios(scene = scene, methods = emptyList())
@@ -61,6 +66,7 @@ fun buildTsLifecycleScenarios(
         .mapNotNull { it.singleOrNull() }
     val constructorTypes = constructor?.inputTypes().orEmpty()
     val plans = mutableListOf<LifecyclePlan>()
+    var legacySequence: Pair<EtsMethod, EtsMethod>? = null
 
     val factories = methods.mapNotNull { method ->
         if (!method.isStatic && constructor == null) return@mapNotNull null
@@ -114,6 +120,7 @@ fun buildTsLifecycleScenarios(
         val first = initializedMethods.firstOrNull { it.returnType == EtsVoidType }
         val second = initializedMethods.firstOrNull { it != first }
         if (first != null && second != null) {
+            legacySequence = first to second
             plans += sequencePlan(name = "sequence.${first.name}.${second.name}", constructor, first, second)
         }
     }
@@ -136,6 +143,27 @@ fun buildTsLifecycleScenarios(
     val predicateWitness = selectedWitnesses.firstNotNullOfOrNull { it.booleanAlternative(planner) }
     if (predicateWitness != null) plans += predicateWitness
 
+    val statePlans = if (constructor != null && statefulMethodSequences) {
+        val instanceMethods = methods.filterNot { it.isStatic }
+        statefulSequencePlans(scene, constructor, instanceMethods, planner, legacySequence)
+    } else {
+        emptyList()
+    }
+    plans += statePlans
+
+    if (materializeArrayInputs) {
+        val arraySequences = statePlans.asSequence()
+            .mapNotNull { it.withArrayInput(name = "array.${it.name}", planner) }
+            .take(MAX_ARRAY_SEQUENCES)
+            .toList()
+        val arrayCalls = calledMethods.asSequence()
+            .filter { it.types.size <= MAX_ARGUMENTS }
+            .mapNotNull { it.withArrayInput(name = "array.call.${it.name.stateNamePart()}", planner) }
+            .take(MAX_ARRAY_INPUTS - arraySequences.size)
+        plans += arraySequences
+        plans += arrayCalls
+    }
+
     return materializeLifecyclePlans(scene = scene, owner = owner, plans = plans)
 }
 
@@ -146,15 +174,20 @@ private fun materializeLifecyclePlans(
 ): TsLifecycleScenarios {
     val driverFile = owner.file
     val returnedCallableScenarios = linkedMapOf<EtsMethod, TsReturnedCallableScenario>()
+    val stateSequenceEntries = linkedSetOf<EtsMethod>()
+    val structuralClasses = mutableListOf<EtsClass>()
     val entries = plans.filter { it.types.size <= MAX_ARGUMENTS }.map { plan ->
         val builder = TsLifecycleMethodBuilder(owner, plan.name)
-        val witnesses = listOfNotNull(plan.witness).toMap()
+        val witnesses = plan.sequenceWitnesses + listOfNotNull(plan.witness).toMap()
         val args = LifecycleArguments(builder, plan.types, witnesses)
         val result = plan.execute(builder, args)
         val generated = builder.finish(result)
+        structuralClasses += builder.structuralClasses
+        val entry = generated.first()
+        if (plan.stateSequence) stateSequenceEntries += entry
+
         val factoryCall = plan.returnedFactoryCall
         if (factoryCall != null && plan.witness == null) {
-            val entry = generated.first()
             returnedCallableScenarios[entry] = factoryCall.describe(entry)
         }
         generated
@@ -164,12 +197,17 @@ private fun materializeLifecyclePlans(
     val driverExists = scene.projectFiles.any { it.signature == driverFile }
     check(!driverExists) { "Lifecycle driver file already exists: $driverFile" }
     val driver = EtsClassImpl(signature = owner, fields = emptyList(), methods = entries.flatten())
-    val generated = EtsFile(signature = driverFile, classes = listOf(driver), namespaces = emptyList())
+    val generated = EtsFile(
+        signature = driverFile,
+        classes = listOf(driver) + structuralClasses,
+        namespaces = emptyList(),
+    )
     val extended = EtsScene(scene.projectFiles + generated, scene.sdkFiles, scene.projectName)
     return TsLifecycleScenarios(
         scene = extended,
         methods = entries.map { it.first() },
         returnedCallableScenarios = returnedCallableScenarios,
+        stateSequenceEntries = stateSequenceEntries,
     )
 }
 
@@ -179,8 +217,21 @@ private data class LifecyclePlan(
     val witness: Pair<Int, TsLifecycleInput>? = null,
     val directMethod: EtsMethod? = null,
     val returnedFactoryCall: ReturnedFactoryCall? = null,
+    val sequenceWitnesses: Map<Int, TsLifecycleInput> = emptyMap(),
+    val stateSequence: Boolean = false,
     val execute: TsLifecycleMethodBuilder.(LifecycleArguments) -> EtsLocal,
 ) {
+    fun withArrayInput(name: String, planner: TsLifecycleInputPlanner): LifecyclePlan? {
+        for ((index, type) in types.withIndex()) {
+            if (index in sequenceWitnesses) continue
+            val array = planner.singletonArray(type) ?: continue
+            val arrayWitnesses = sequenceWitnesses + (index to array)
+            val otherWitness = if (sequenceWitnesses.isEmpty()) preferredWitness(types, planner) else witness
+            return copy(name = name, witness = otherWitness, sequenceWitnesses = arrayWitnesses)
+        }
+        return null
+    }
+
     fun booleanAlternative(planner: TsLifecycleInputPlanner): LifecyclePlan? {
         val (argumentIndex, input) = witness ?: return null
         val callback = input as? TsLifecycleInput.Callback ?: return null
@@ -282,7 +333,7 @@ private fun preferredWitness(types: List<EtsType>, planner: TsLifecycleInputPlan
         when (val input = planner.plan(type)) {
             is TsLifecycleInput.Callback, is TsLifecycleInput.Constructed -> index to input
             is TsLifecycleInput.Literal -> if (input.value is EtsClassValueRef) index to input else null
-            null -> null
+            is TsLifecycleInput.Structural, is TsLifecycleInput.SingletonArray, null -> null
         }
     }
     return candidates.firstOrNull { it.second is TsLifecycleInput.Callback }
@@ -306,17 +357,96 @@ private fun directMethodPlan(
     }
 }
 
+private fun statefulSequencePlans(
+    scene: EtsScene,
+    constructor: EtsMethod,
+    methods: List<EtsMethod>,
+    planner: TsLifecycleInputPlanner,
+    legacySequence: Pair<EtsMethod, EtsMethod>?,
+): List<LifecyclePlan> {
+    val sdkClasses = scene.sdkClasses.mapTo(mutableSetOf()) { it.signature }
+    val projectClassNames = scene.projectClasses.mapTo(mutableSetOf()) { it.name }
+    val evidence = methods.associateWith(::TsLifecycleMethodEvidence)
+    val effects = evidence.mapValues { (_, body) -> body.receiverEffects(sdkClasses, projectClassNames) }
+    val readers = linkedMapOf<String, MutableList<EtsMethod>>()
+    for ((method, effect) in effects) {
+        for (field in effect.reads) readers.getOrPut(field, ::mutableListOf).add(method)
+    }
+
+    return sequence {
+        // Prefer pure observations of a changed field. Give each writer a turn before returning to it.
+        for (observing in listOf(true, false)) {
+            val candidates = effects.filterValues { it.writes.isNotEmpty() }.map { (writer, effect) ->
+                effect.writes.asSequence()
+                    .flatMap { readers[it].orEmpty() }
+                    .distinct()
+                    .filter { reader ->
+                        val readerEffect = effects.getValue(reader)
+                        val observesChangedField = effect.writes.any { field ->
+                            field in readerEffect.reads && field !in readerEffect.writes
+                        }
+                        writer != reader && observing == observesChangedField
+                    }
+                    .map { reader -> writer to reader }
+                    .iterator()
+            }
+            val pending = ArrayDeque(candidates)
+            while (pending.isNotEmpty()) {
+                val writerCandidates = pending.removeFirst()
+                if (!writerCandidates.hasNext()) continue
+                yield(writerCandidates.next())
+                pending.addLast(writerCandidates)
+            }
+        }
+    }.mapNotNull { (writer, reader) ->
+        val writerEnd = constructor.inputTypes().size + writer.inputTypes().size
+        val plan = sequencePlan(
+            name = "state.${writer.name.stateNamePart()}.${reader.name.stateNamePart()}",
+            constructor = constructor,
+            first = writer,
+            second = reader,
+            stateSequence = true,
+        )
+        if (plan.types.size > MAX_ARGUMENTS) return@mapNotNull null
+
+        val remainingFields = minOf(MAX_STRUCTURAL_FIELDS, MAX_ARGUMENTS - plan.types.size + 1)
+        val witnesses = mutableMapOf<Int, TsLifecycleInput>()
+        val conventional = preferredWitness(plan.types, planner)
+        if (conventional != null) witnesses += conventional
+
+        val readerEvidence = evidence.getValue(reader)
+        for ((offset, parameter) in reader.parameters.lifecycleParameters().withIndex()) {
+            val index = writerEnd + offset
+            val structural = readerEvidence.structuralWitness(plan.types[index], parameter.index, remainingFields)
+            if (structural == null) continue
+            witnesses[index] = structural
+            break
+        }
+        val duplicatesLegacySequence = witnesses.isEmpty() && legacySequence == (writer to reader)
+        if (duplicatesLegacySequence) return@mapNotNull null
+
+        plan.copy(sequenceWitnesses = witnesses)
+    }.take(MAX_STATE_SEQUENCES).toList()
+}
+
+private fun String.stateNamePart(): String = replace("%", "%25").replace(".", "%2E")
+
 private fun sequencePlan(
     name: String,
     constructor: EtsMethod,
     first: EtsMethod,
     second: EtsMethod,
+    stateSequence: Boolean = false,
 ): LifecyclePlan {
     val constructorTypes = constructor.inputTypes()
     val firstTypes = first.inputTypes()
     val firstEnd = constructorTypes.size + firstTypes.size
 
-    return LifecyclePlan(name = name, types = constructorTypes + firstTypes + second.inputTypes()) { args ->
+    return LifecyclePlan(
+        name = name,
+        types = constructorTypes + firstTypes + second.inputTypes(),
+        stateSequence = stateSequence,
+    ) { args ->
         val receiver = construct(constructor, args.slice(to = constructorTypes.size))
         callMethod(first, receiver) { args.slice(from = constructorTypes.size, to = firstEnd) }
         callMethod(second, receiver) { args.slice(from = firstEnd) }
@@ -377,4 +507,8 @@ private const val MAX_RETURNED_FUNCTIONS = 8
 private const val MAX_CALLABLE_FIELDS = 8
 private const val MAX_INITIALIZED_METHODS = 4
 private const val MAX_WITNESS_METHODS = 4
+private const val MAX_STATE_SEQUENCES = 8
+private const val MAX_ARRAY_INPUTS = 8
+private const val MAX_ARRAY_SEQUENCES = 4
+private const val MAX_STRUCTURAL_FIELDS = 3
 private const val MAX_ARGUMENTS = 12

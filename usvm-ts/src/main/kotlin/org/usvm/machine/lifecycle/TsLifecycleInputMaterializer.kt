@@ -1,11 +1,14 @@
 package org.usvm.machine.lifecycle
 
 import org.jacodb.ets.model.BasicBlock
+import org.jacodb.ets.model.EtsArrayAccess
 import org.jacodb.ets.model.EtsBlockCfg
 import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsMethodImpl
 import org.jacodb.ets.model.EtsModifier
 import org.jacodb.ets.model.EtsModifiers
+import org.jacodb.ets.model.EtsNewArrayExpr
+import org.jacodb.ets.model.EtsNumberConstant
 import org.jacodb.ets.model.EtsReturnStmt
 import org.jacodb.ets.model.EtsStmtLocation
 import org.jacodb.ets.utils.NAMED_FUNCTION_REFERENCE_PREFIX
@@ -21,6 +24,20 @@ internal fun TsLifecycleMethodBuilder.materialize(input: TsLifecycleInput): EtsL
         construct(constructor = input.constructor, arguments = arguments, type = input.type)
     }
     is TsLifecycleInput.Callback -> materializeCallback(input)
+    is TsLifecycleInput.Structural -> structuralObject(input.fields)
+    is TsLifecycleInput.SingletonArray -> materializeSingleton(input)
+}
+
+private fun TsLifecycleMethodBuilder.materializeSingleton(input: TsLifecycleInput.SingletonArray): EtsLocal {
+    val elementType = input.type.elementType
+    val array = newLocal(input.type)
+    val allocation = EtsNewArrayExpr(elementType = elementType, size = EtsNumberConstant(value = 1.0))
+    assign(target = array, value = allocation)
+
+    val element = input.element?.let { materialize(it) } ?: argument(elementType)
+    val firstSlot = EtsArrayAccess(array = array, index = EtsNumberConstant(value = 0.0), type = elementType)
+    assign(target = firstSlot, value = element)
+    return array
 }
 
 private fun TsLifecycleMethodBuilder.materializeCallback(input: TsLifecycleInput.Callback): EtsLocal {
