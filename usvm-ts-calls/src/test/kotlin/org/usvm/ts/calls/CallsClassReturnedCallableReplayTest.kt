@@ -1,8 +1,6 @@
 package org.usvm.ts.calls
 
 import org.junit.jupiter.api.io.TempDir
-import org.usvm.api.TsParametersState
-import org.usvm.api.TsTestValue
 import org.usvm.ts.pbt.model.JsConcreteValue
 import java.nio.file.Files
 import java.nio.file.Path
@@ -145,18 +143,29 @@ class CallsClassReturnedCallableReplayTest {
 
         val plain = replayReturnedCallable(case, directory, candidate, timeoutMillis = 10_000)
         val replay = replayReturnedCallable(
-            case, directory, candidate, timeoutMillis = 10_000, generatedInputDouble = true,
+            case = case,
+            sourceRoot = directory,
+            candidate = candidate,
+            timeoutMillis = 10_000,
+            generatedInputDouble = true,
         )
         val reordered = replayReturnedCallable(
-            case, directory, candidate.copy(inputMethodCalls = calls.reversed()),
-            timeoutMillis = 10_000, generatedInputDouble = true,
+            case = case,
+            sourceRoot = directory,
+            candidate = candidate.copy(inputMethodCalls = calls.reversed()),
+            timeoutMillis = 10_000,
+            generatedInputDouble = true,
+        )
+        val extended = candidate.copy(
+            returnedCallableScenario = scenario.copy(freshResidualCallCount = calls.size + 1),
+            inputMethodCalls = calls + calls.last(),
         )
         val unconsumed = replayReturnedCallable(
-            case, directory, candidate.copy(
-                returnedCallableScenario = scenario.copy(freshResidualCallCount = calls.size + 1),
-                inputMethodCalls = calls + calls.last(),
-            ),
-            timeoutMillis = 10_000, generatedInputDouble = true,
+            case = case,
+            sourceRoot = directory,
+            candidate = extended,
+            timeoutMillis = 10_000,
+            generatedInputDouble = true,
         )
 
         assertEquals(CallsCoverageCompletion.THREW, plain.completion)
@@ -172,10 +181,8 @@ class CallsClassReturnedCallableReplayTest {
         assertEquals(false, unconsumed.inputTranscriptMatched)
         assertFalse(unconsumed.generatedInputDoubleValidated)
 
-        val hasOwnMethod = candidate.copy(
-            inputs = heap.copy(objects = listOf(heap.objects.first().copy(fields = mapOf("deserialize" to number(0.0))),
-                heap.objects.last())),
-        )
+        val receiverWithMethod = heap.objects.first().copy(fields = mapOf("deserialize" to number(0.0)))
+        val hasOwnMethod = candidate.copy(inputs = heap.copy(objects = listOf(receiverWithMethod, heap.objects.last())))
 
         val rejection = assertFailsWith<IllegalArgumentException> {
             replayReturnedCallable(case, directory, hasOwnMethod, timeoutMillis = 10_000, generatedInputDouble = true)

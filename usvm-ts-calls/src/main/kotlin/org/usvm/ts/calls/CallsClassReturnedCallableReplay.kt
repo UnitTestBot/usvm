@@ -60,17 +60,16 @@ private data class CallsReturnedCallableReplayInput(
 )
 
 internal fun replayClassLifecycle(args: List<String>) {
-    val usesDouble = args.size == 5 && args.last() == "--generated-input-double"
-    require(args.size == 4 || usesDouble) {
+    val usesDouble = args.size == REQUIRED_REPLAY_ARGUMENTS + 1 && args.last() == "--generated-input-double"
+    require(args.size == REQUIRED_REPLAY_ARGUMENTS || usesDouble) {
         "class-replay-lifecycle requires <manifest.json> <class-id> <probe-directory> <state-id> " +
             "[--generated-input-double]"
     }
-    val (manifestPath, classId, probeDirectory, stateId) = args
     val result = replayReturnedCallableCandidate(
-        manifestPath = Path.of(manifestPath).toRealPath(),
-        classId = classId,
-        probeDirectory = Path.of(probeDirectory).toRealPath(),
-        stateId = stateId,
+        manifestPath = Path.of(args[0]).toRealPath(),
+        classId = args[1],
+        probeDirectory = Path.of(args[2]).toRealPath(),
+        stateId = args[3],
         generatedInputDouble = usesDouble,
     )
     System.out.appendLine(CallsExperimentJson.json.encodeToUtf8SafeString(result))
@@ -158,6 +157,29 @@ internal fun replayReturnedCallable(
     require(scenario.sourceFile == case.sourceFile && scenario.className == case.className) {
         "Factory owner differs from the frozen target class"
     }
+    val replayInput = prepareReplayInput(candidate, scenario, generatedInputDouble)
+    val replay = runReturnedCallableReplay(
+        case = case,
+        sourceRoot = sourceRoot,
+        scenario = scenario,
+        replayInput = replayInput,
+        timeoutMillis = timeoutMillis,
+    )
+    return observeReturnedCallableReplay(
+        classId = case.classId,
+        candidate = candidate,
+        scenario = scenario,
+        replay = replay,
+        generatedInputDouble = generatedInputDouble,
+        methodCallCount = replayInput.methodCalls.size,
+    )
+}
+
+private fun prepareReplayInput(
+    candidate: CallsClassInputCandidate,
+    scenario: CallsReturnedCallableScenario,
+    generatedInputDouble: Boolean,
+): CallsReturnedCallableReplayInput {
     val heap = candidate.inputs
     val hasUnrestoredBindings = !candidate.environmentComplete || heap.environmentFields.isNotEmpty()
     require(!hasUnrestoredBindings) { "Lifecycle replay cannot restore recorded static or module bindings" }
@@ -169,10 +191,11 @@ internal fun replayReturnedCallable(
         constructorCount.toLong() + factoryCount + callableCount == heap.arguments.size.toLong()
     require(matchesPartitions) { "Lifecycle argument partitions differ from the recorded caller heap" }
     val methodCalls = if (generatedInputDouble) {
-        val completeTrace = candidate.inputMethodExtractionLimitation == null && candidate.inputMethodCalls.isNotEmpty() &&
+        val nonemptyTrace = candidate.inputMethodCalls.isNotEmpty()
+        val completeTrace = candidate.inputMethodExtractionLimitation == null && nonemptyTrace &&
             candidate.inputMethodCalls.size == scenario.freshResidualCallCount
         require(completeTrace) {
-            candidate.inputMethodExtractionLimitation ?: "Generated input double requires a complete input method transcript"
+            candidate.inputMethodExtractionLimitation ?: "Generated input double needs a complete method transcript"
         }
         verifyInputMethodCalls(heap, candidate.inputMethodCalls)
         candidate.inputMethodCalls
@@ -180,9 +203,19 @@ internal fun replayReturnedCallable(
         emptyList()
     }
 
+    return CallsReturnedCallableReplayInput(heap = heap, methodCalls = methodCalls)
+}
+
+private fun runReturnedCallableReplay(
+    case: CallsClassStartCase,
+    sourceRoot: Path,
+    scenario: CallsReturnedCallableScenario,
+    replayInput: CallsReturnedCallableReplayInput,
+    timeoutMillis: Long,
+): CallsClassReplayObservation {
     val modules = mutableMapOf(scenario.sourceFile to "targetModule")
     val prototypes = linkedMapOf<String, String>()
-    for (node in heap.objects) {
+    for (node in replayInput.heap.objects) {
         val signature = node.classSignature
         if (signature == null) {
             require(node.classSourceFile == null && node.className == null) { "Incomplete prototype identity" }
@@ -197,8 +230,6 @@ internal fun replayReturnedCallable(
         val previous = prototypes.putIfAbsent(signature, reference)
         require(previous == null || previous == reference) { "Conflicting prototype for $signature" }
     }
-    val predictedValue = candidate.predictedReturn?.asReplayPrediction()
-    val replayInput = CallsReturnedCallableReplayInput(heap = heap, methodCalls = methodCalls)
     val encodedInput = JsConcreteValue.String(value = encodeCallsArtifact(replayInput))
     val input = PropertyInput(name = "encodedInput", domain = ConstantDomain(encodedInput))
     val function = CallsFunctionCase(
@@ -217,17 +248,33 @@ internal fun replayReturnedCallable(
         frozenInputs = case.inputSha256,
         prototypeFiles = modules.keys - scenario.sourceFile,
         observationFields = setOf(
-            "phase", "completion", "returnPayload", "diagnostic", "consumedInputMethodCalls",
-            "inputTranscriptMatched", "inputTranscriptDiagnostic",
+            "phase",
+            "completion",
+            "returnPayload",
+            "diagnostic",
+            "consumedInputMethodCalls",
+            "inputTranscriptMatched",
+            "inputTranscriptDiagnostic",
         ),
     )
 
-    val replay = OriginalTypeScriptClassReplayer(
+    return OriginalTypeScriptClassReplayer(
         sourceRoot = sourceRoot,
         function = function,
         observationFields = emptyMap(),
         generatedEntry = driver,
     ).use { it.replay(inputs = listOf(encodedInput), timeoutMillis = timeoutMillis) }
+}
+
+private fun observeReturnedCallableReplay(
+    classId: String,
+    candidate: CallsClassInputCandidate,
+    scenario: CallsReturnedCallableScenario,
+    replay: CallsClassReplayObservation,
+    generatedInputDouble: Boolean,
+    methodCallCount: Int,
+): CallsReturnedCallableReplayResult {
+    val predictedValue = candidate.predictedReturn?.asReplayPrediction()
     val observation = replay.observation
     check(observation.representable && observation.completion == CallsCoverageCompletion.RETURNED) {
         observation.diagnostic ?: "Native lifecycle replay produced no phase evidence"
@@ -241,7 +288,7 @@ internal fun replayReturnedCallable(
     val transcriptDiagnostic = observation.optionalText("inputTranscriptDiagnostic")
     val symbolicCompletion = candidate.completion
     val replayedAllResiduals = if (generatedInputDouble) {
-        transcriptMatched == true && consumedCalls == methodCalls.size
+        transcriptMatched == true && consumedCalls == methodCallCount
     } else {
         scenario.freshResidualCallCount == 0
     }
@@ -256,7 +303,7 @@ internal fun replayReturnedCallable(
         else -> null
     }
     return CallsReturnedCallableReplayResult(
-        classId = case.classId,
+        classId = classId,
         stateId = candidate.stateId,
         entryMethod = candidate.entryMethod,
         scenario = scenario,
@@ -453,3 +500,5 @@ private fun returnedCallableDriver(
 private fun replayLiteral(value: String): String = CallsExperimentJson.json.encodeToUtf8SafeString(value)
 
 private const val RETURNED_CALLABLE_REPLAY_FILE = ".usvm-returned-callable-replay.ts"
+
+private const val REQUIRED_REPLAY_ARGUMENTS = 4

@@ -138,7 +138,9 @@ private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClas
     fun objects(): List<CallsConcreteHeapObject> = objects.map { checkNotNull(it) }
 
     fun inputMethodCall(call: TsResolvedInputMethodCall): CallsConcreteInputMethodCall {
-        val receiver = checkNotNull(identities[call.receiver]) { "An input method receiver is not reachable from the input arguments" }
+        val receiver = checkNotNull(identities[call.receiver]) {
+            "An input method receiver is not reachable from the input arguments"
+        }
         val node = checkNotNull(objects[receiver])
         val fields = checkNotNull(node.fields) { "An input method receiver is not a plain object" }
         val name = call.methodName
@@ -157,7 +159,9 @@ private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClas
     private fun existingInputValue(value: TsTestValue): CallsConcreteHeapValue {
         if (value !is TsTestValue.TsClass && value !is TsTestValue.TsArray<*>) return value(value)
 
-        val id = checkNotNull(identities[value]) { "An input method call requires an object outside the original input heap" }
+        val id = checkNotNull(identities[value]) {
+            "An input method call requires an object outside the original input heap"
+        }
         return CallsConcreteHeapValue(objectId = id)
     }
 

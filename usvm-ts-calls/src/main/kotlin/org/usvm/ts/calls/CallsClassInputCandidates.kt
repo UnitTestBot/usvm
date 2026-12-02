@@ -126,60 +126,7 @@ internal class CallsClassInputCandidates(
         val currentMethod = location.method.signature
         val currentSourceFile = currentMethod.enclosingClass.file.toString()
         val extracted = runCatching {
-            val method = state.entrypoint
-            val returnedCallablePlan = returnedCallableScenarios[method]
-            val enteredCallable = returnedCallablePlan?.enteredCallable(state)
-            val resolveMethodCalls = enteredCallable != null && state.freshResidualCallCount > 0
-            val environment = resolveOriginalEnvironment(state = state, resolveMethodCalls = resolveMethodCalls)
-            val inputs = environment.inputs
-            val suspended = outcome != "RETURNED" && outcome != "THREW"
-            val reason = if (suspended) state.engineFailureReason ?: state.unsupportedReason ?: outcome else null
-            val returnedCallable = returnedCallablePlan?.let { scenario ->
-                describeReturnedCallable(scenario, enteredCallable, state, inputHeap = inputs.heap)
-            }
-            val predictedReturn = if (outcome == "RETURNED" && enteredCallable != null) {
-                runCatching { resolveReturnedValue(state) }
-            } else {
-                null
-            }
-            val resultFailure = predictedReturn?.exceptionOrNull()
-            val methodCallFailure = inputs.methodCalls?.exceptionOrNull()
-            CallsClassInputCandidate(
-                stateId = state.id.toString(),
-                entryMethod = method.signature.toString(),
-                currentMethod = currentMethod.toString(),
-                statementIndex = location.index,
-                className = method.signature.enclosingClass.name,
-                methodName = method.name,
-                invocationKind = when {
-                    method.name == "constructor" -> CallsClassInvocationKind.CONSTRUCTOR
-                    method.isStatic -> CallsClassInvocationKind.STATIC_METHOD
-                    else -> CallsClassInvocationKind.INSTANCE_METHOD
-                },
-                outcome = outcome,
-                profile = profile,
-                origin = if (suspended) {
-                    CallsCoverageCandidateOrigin.SUSPENDED
-                } else {
-                    CallsCoverageCandidateOrigin.TERMINATED
-                },
-                completion = when (outcome) {
-                    "RETURNED" -> CallsCoverageCompletion.RETURNED
-                    "THREW" -> CallsCoverageCompletion.THREW
-                    else -> null
-                },
-                suspensionReason = reason,
-                suspendedAtMachineStop = suspended && stopped,
-                emittedAtMillis = emittedAtMillis,
-                inputs = inputs.heap,
-                environmentComplete = environment.limitation == null,
-                environmentLimitations = listOfNotNull(environment.limitation),
-                returnedCallableScenario = returnedCallable,
-                predictedReturn = predictedReturn?.getOrNull(),
-                returnExtractionLimitation = resultFailure?.let { "${it::class.java.name}: ${it.message}" },
-                inputMethodCalls = inputs.methodCalls?.getOrNull().orEmpty(),
-                inputMethodExtractionLimitation = methodCallFailure?.let { "${it::class.java.name}: ${it.message}" },
-            )
+            resolveCandidate(state = state, outcome = outcome, emittedAtMillis = emittedAtMillis, stopped = stopped)
         }
         extractionElapsedNanos += started.elapsedNow().inWholeNanoseconds
 
@@ -225,13 +172,78 @@ internal class CallsClassInputCandidates(
         }
     }
 
+    private fun resolveCandidate(
+        state: TsState,
+        outcome: String,
+        emittedAtMillis: Long,
+        stopped: Boolean,
+    ): CallsClassInputCandidate {
+        val location = state.lastStmt.location
+        val currentMethod = location.method.signature
+        val method = state.entrypoint
+        val returnedCallablePlan = returnedCallableScenarios[method]
+        val enteredCallable = returnedCallablePlan?.enteredCallable(state)
+        val resolveMethodCalls = enteredCallable != null && state.freshResidualCallCount > 0
+        val environment = resolveOriginalEnvironment(state = state, resolveMethodCalls = resolveMethodCalls)
+        val inputs = environment.inputs
+        val suspended = outcome != "RETURNED" && outcome != "THREW"
+        val reason = if (suspended) state.engineFailureReason ?: state.unsupportedReason ?: outcome else null
+        val returnedCallable = returnedCallablePlan?.let { scenario ->
+            describeReturnedCallable(scenario, enteredCallable, state, inputHeap = inputs.heap)
+        }
+        val predictedReturn = if (outcome == "RETURNED" && enteredCallable != null) {
+            runCatching { resolveReturnedValue(state) }
+        } else {
+            null
+        }
+        val resultFailure = predictedReturn?.exceptionOrNull()
+        val methodCallFailure = inputs.methodCalls?.exceptionOrNull()
+        return CallsClassInputCandidate(
+            stateId = state.id.toString(),
+            entryMethod = method.signature.toString(),
+            currentMethod = currentMethod.toString(),
+            statementIndex = location.index,
+            className = method.signature.enclosingClass.name,
+            methodName = method.name,
+            invocationKind = when {
+                method.name == "constructor" -> CallsClassInvocationKind.CONSTRUCTOR
+                method.isStatic -> CallsClassInvocationKind.STATIC_METHOD
+                else -> CallsClassInvocationKind.INSTANCE_METHOD
+            },
+            outcome = outcome,
+            profile = profile,
+            origin = if (suspended) {
+                CallsCoverageCandidateOrigin.SUSPENDED
+            } else {
+                CallsCoverageCandidateOrigin.TERMINATED
+            },
+            completion = when (outcome) {
+                "RETURNED" -> CallsCoverageCompletion.RETURNED
+                "THREW" -> CallsCoverageCompletion.THREW
+                else -> null
+            },
+            suspensionReason = reason,
+            suspendedAtMachineStop = suspended && stopped,
+            emittedAtMillis = emittedAtMillis,
+            inputs = inputs.heap,
+            environmentComplete = environment.limitation == null,
+            environmentLimitations = listOfNotNull(environment.limitation),
+            returnedCallableScenario = returnedCallable,
+            predictedReturn = predictedReturn?.getOrNull(),
+            returnExtractionLimitation = resultFailure?.let { "${it::class.java.name}: ${it.message}" },
+            inputMethodCalls = inputs.methodCalls?.getOrNull().orEmpty(),
+            inputMethodExtractionLimitation = methodCallFailure?.let { "${it::class.java.name}: ${it.message}" },
+        )
+    }
+
     private fun describeReturnedCallable(
         scenario: TsReturnedCallableScenario,
         enteredCallable: EtsMethod?,
         state: TsState,
         inputHeap: CallsConcreteHeap,
     ): CallsReturnedCallableScenario {
-        val argumentCount = scenario.constructorArgumentCount + scenario.factoryArgumentCount + scenario.callableArgumentCount
+        val argumentCount = scenario.constructorArgumentCount + scenario.factoryArgumentCount +
+            scenario.callableArgumentCount
         check(inputHeap.receiver == null && inputHeap.arguments.size == argumentCount) {
             "The returned-callable inputs do not match the generated wrapper's argument groups"
         }
@@ -274,7 +286,11 @@ internal class CallsClassInputCandidates(
                     receiverValue = initial.receiver,
                     resolveEnvironment = includeEnvironment,
                 )
-                return concreteCallsInputs(inputs = resolved.inputs, prototypes = prototypes, methodCalls = resolved.calls)
+                return concreteCallsInputs(
+                    inputs = resolved.inputs,
+                    prototypes = prototypes,
+                    methodCalls = resolved.calls,
+                )
             }
 
             val inputs = resolver.resolveInputs(

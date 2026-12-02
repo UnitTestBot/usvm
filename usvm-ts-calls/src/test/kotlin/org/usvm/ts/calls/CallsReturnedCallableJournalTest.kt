@@ -35,7 +35,10 @@ class CallsReturnedCallableJournalTest {
         val candidates = probe.candidates
         val beforeCall = candidates.filter { it.returnedCallableScenario?.invocationReached == false }
         assertTrue(beforeCall.isNotEmpty())
-        assertTrue(beforeCall.all { it.predictedReturn == null && it.returnedCallableScenario?.callableTargetMethod == null })
+        val beforeCallHasNoEvidence = beforeCall.all {
+            it.predictedReturn == null && it.returnedCallableScenario?.callableTargetMethod == null
+        }
+        assertTrue(beforeCallHasNoEvidence)
 
         val candidate = candidates.single {
             it.completion == CallsCoverageCompletion.RETURNED && it.returnedCallableScenario?.invocationReached == true
@@ -62,7 +65,6 @@ class CallsReturnedCallableJournalTest {
         assertEquals(expected, replay.predictedValue)
         assertEquals(expected, replay.returnedValue)
         assertEquals(expected = true, actual = replay.returnValueMatches)
-
     }
 
     @Test
@@ -149,7 +151,8 @@ class CallsReturnedCallableJournalTest {
         runClassSymbolicProbe(listOf(manifestPath.toString(), case.classId, probeDirectory.toString()))
 
         val json = CallsExperimentJson.json
-        val result = json.decodeFromString<CallsClassStartResult>(Files.readString(probeDirectory.resolve("result.json")))
+        val resultPath = probeDirectory.resolve("result.json")
+        val result = json.decodeFromString<CallsClassStartResult>(Files.readString(resultPath))
         assertFalse(result.engineFailed)
         val journal = assertNotNull(result.rawAnalysis?.inputCandidates)
         val candidates = Files.newBufferedReader(probeDirectory.resolve(journal.path)).useLines { lines ->
@@ -166,7 +169,10 @@ class CallsReturnedCallableJournalTest {
         val probeDirectory: Path,
         val candidates: List<CallsClassInputCandidate>,
     ) {
-        fun replay(candidate: CallsClassInputCandidate, generatedInputDouble: Boolean = false): CallsReturnedCallableReplayResult =
+        fun replay(
+            candidate: CallsClassInputCandidate,
+            generatedInputDouble: Boolean = false,
+        ): CallsReturnedCallableReplayResult =
             replayReturnedCallableCandidate(
                 manifestPath = manifestPath,
                 classId = classId,
