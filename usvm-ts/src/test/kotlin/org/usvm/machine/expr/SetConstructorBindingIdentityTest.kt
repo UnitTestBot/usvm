@@ -69,19 +69,30 @@ class SetConstructorBindingIdentityTest : TsMethodTestRunner() {
 
     @Test
     fun `replacing the global Set stops before native modeling`() {
-        val method = getMethod(methodName = "replacedGlobal", className = "NativeSetBinding")
+        val replacements = mapOf(
+            "replacedGlobal" to "Set = function replacement",
+            "replacedViaGlobalAlias" to "scope.Set = function replacement",
+            "replacedViaReflection" to "Reflect.set(globalThis",
+        )
 
         val analysis = TsMachine(
             scene = scene,
             options = options.copy(throwExceptionOnStepFailure = true),
             tsOptions = tsOptions.copy(eraseTypeAssertions = true),
         ).use { machine ->
-            machine.analyzeWithMetadata(methods = listOf(method))
+            replacements.keys.associateWith { methodName ->
+                val method = getMethod(methodName = methodName, className = "NativeSetBinding")
+                machine.analyzeWithMetadata(methods = listOf(method))
+            }
         }
 
-        assertFalse(analysis.engineFailed)
-        assertTrue(analysis.states.isEmpty())
-        assertTrue(analysis.unsupportedPaths.isNotEmpty())
+        analysis.forEach { (methodName, result) ->
+            assertFalse(result.engineFailed, methodName)
+            assertTrue(result.states.isEmpty(), methodName)
+            val mutation = replacements.getValue(methodName)
+            val stoppedAtMutation = result.unsupportedPaths.any { it.contains(mutation) }
+            assertTrue(stoppedAtMutation, "$methodName: ${result.unsupportedPaths}")
+        }
     }
 
     @Test
@@ -94,7 +105,19 @@ class SetConstructorBindingIdentityTest : TsMethodTestRunner() {
             if (NativeSetBinding.sizeAndMembership() !== 219) throw Error("native Set");
             if (LocalSetBinding.localSize() !== 31) throw Error("local Set");
             if (ImportedSetBinding.importedSize() !== 47) throw Error("imported Set");
-            if (NativeSetBinding.replacedGlobal() !== 23) throw Error("replaced Set");
+
+            const nativeSet = globalThis.Set;
+            for (const [method, expected] of [
+                [NativeSetBinding.replacedGlobal, 23],
+                [NativeSetBinding.replacedViaGlobalAlias, 103],
+                [NativeSetBinding.replacedViaReflection, 107],
+            ]) {
+                try {
+                    if (method() !== expected) throw Error(method.name);
+                } finally {
+                    globalThis.Set = nativeSet;
+                }
+            }
         """.trimIndent()
 
         assertNodeReplay(

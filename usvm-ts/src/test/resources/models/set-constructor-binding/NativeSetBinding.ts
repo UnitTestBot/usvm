@@ -13,4 +13,17 @@ export class NativeSetBinding {
         const result = new Set() as unknown as { marker: number };
         return result.marker;
     }
+
+    static replacedViaGlobalAlias(): number {
+        const scope = globalThis;
+        scope.Set = function replacement() { return { marker: 103 }; } as unknown as SetConstructor;
+        const result = new Set() as unknown as { marker: number };
+        return result.marker;
+    }
+
+    static replacedViaReflection(): number {
+        Reflect.set(globalThis, "Set", function replacement() { return { marker: 107 }; });
+        const result = new Set() as unknown as { marker: number };
+        return result.marker;
+    }
 }
