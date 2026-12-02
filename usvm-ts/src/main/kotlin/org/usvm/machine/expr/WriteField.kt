@@ -120,41 +120,23 @@ internal fun TsExprResolver.handleAssignToInstanceField(
 
     val arrayType = storageType as? EtsArrayType
     if (field.name == "length" && arrayType != null) {
-        return assignToArrayLength(
-            scope = scope,
-            array = instance,
-            arrayType = arrayType,
-            value = expr,
-            maxArraySize = options.maxArraySize,
-            onFeatureLimitation = ::reportRuntimeFeatureLimitation,
-        )
+        return handleAssignToArrayLength(array = instance, arrayType = arrayType, value = expr)
     }
 
     // Assign to the field.
     assignToInstanceField(scope, instanceLocal, instance, field, expr, hierarchy)
 }
 
-private fun TsContext.assignToArrayLength(
-    scope: TsStepScope,
+internal fun TsExprResolver.handleAssignToArrayLength(
     array: UHeapRef,
     arrayType: EtsArrayType,
     value: UExpr<*>,
-    maxArraySize: Int,
-    onFeatureLimitation: (TsRuntimeFeatureLimitationReason, String) -> Unit,
-): Unit? = with(this) {
+): Unit? = with(ctx) {
     val (fpLength, numericTypeGuard) = scope.calcOnState {
-        with(ctx) {
-            extractValue(value, fp64Sort, ::getIntermediateFpLValue)
-        }
+        extractValue(value, fp64Sort, ::getIntermediateFpLValue)
     }
-    // Assertions update both path constraints and cached models through the state forker.
-    val numericTypeIsPossible = scope.assert(numericTypeGuard)
-    if (fpLength == null || numericTypeIsPossible == null) {
-        logger.warn {
-            "Unsupported array length assignment: runtime value is not numeric (storage sort: ${value.sort})"
-        }
-        return null
-    }
+    scope.assert(numericTypeGuard) ?: return null
+    checkNotNull(fpLength)
 
     val validJsLength = mkValidArrayLength(fpLength)
     scope.fork(
@@ -162,37 +144,39 @@ private fun TsContext.assignToArrayLength(
         blockOnFalseState = { throwException("RangeError: Invalid array length: $fpLength") },
     ) ?: return null
 
-    val maximumSupportedLength = mkFp64(maxArraySize.toDouble())
+    val maximumSupportedLength = mkFp64(options.maxArraySize.toDouble())
     val withinModelCapacity = mkFpLessOrEqualExpr(fpLength, maximumSupportedLength)
     if (scope.checkSat(mkNot(withinModelCapacity)) != null) {
-        onFeatureLimitation(
-            TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
-            "assigned array length exceeds model capacity: $fpLength",
+        reportRuntimeFeatureLimitation(
+            reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY,
+            detail = "assigned array length exceeds the configured bound ${options.maxArraySize}",
         )
     }
-    scope.assert(withinModelCapacity) ?: run {
-        logger.warn { "Unsupported array length assignment beyond model capacity: $fpLength" }
-        return null
-    }
+    scope.assert(withinModelCapacity) ?: return null
 
     val length = mkFpToUint32AfterValidation(fpLength, validJsLength).asExpr(sizeSort)
     val lengthLValue = mkArrayLengthLValue(array, arrayType)
-    val currentLength = scope.calcOnState {
-        memory.read(lengthLValue)
-    }
-    val lengthIsNotGrowing = mkBvSignedLessOrEqualExpr(length, currentLength)
-    if (scope.checkSat(mkNot(lengthIsNotGrowing)) != null) {
-        onFeatureLimitation(
-            TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_GROWTH,
-            "assigned array length would grow beyond the current length",
-        )
-    }
-    scope.assert(lengthIsNotGrowing) ?: run {
-        logger.warn {
-            "Unsupported array length growth: expected length at most the current length, " +
-                "but the constraint is UNSAT: $lengthIsNotGrowing"
+    val currentLength = scope.calcOnState { memory.read(lengthLValue) }
+    val currentLengthNumber = mkBvToFpExpr(
+        sort = fp64Sort,
+        roundingMode = fpRoundingModeSortDefaultValue(),
+        value = currentLength.asExpr(sizeSort),
+        signed = true,
+    )
+
+    // A read-back assignment may round-trip through a symbolic floating-point value.
+    if (length == currentLength || fpLength == currentLengthNumber) return Unit
+
+    val hasKnownOwnSlots = scope.calcOnState { array in knownArrayPropertyPresence }
+    if (!hasKnownOwnSlots) {
+        val doesNotGrow = mkBvSignedLessOrEqualExpr(length, currentLength)
+        if (scope.checkSat(mkNot(doesNotGrow)) != null) {
+            reportRuntimeFeatureLimitation(
+                reason = TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_GROWTH,
+                detail = "array length growth requires known own-slot provenance",
+            )
         }
-        return null
+        scope.assert(doesNotGrow) ?: return null
     }
 
     return scope.doWithState {

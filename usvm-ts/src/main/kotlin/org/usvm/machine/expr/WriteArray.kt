@@ -64,6 +64,10 @@ internal fun TsExprResolver.handleAssignToArrayIndex(
     }
 
     val propertyName = concreteStringValue(resolvedIndex)
+    if (propertyName == "length" && storageType is EtsArrayType) {
+        return handleAssignToArrayLength(array = array, arrayType = storageType, value = expr)
+    }
+
     if (propertyName != null && storageType !is EtsArrayType) {
         if (!ensureSupportedArrayPrototypeAccess(array, propertyName)) return null
 
