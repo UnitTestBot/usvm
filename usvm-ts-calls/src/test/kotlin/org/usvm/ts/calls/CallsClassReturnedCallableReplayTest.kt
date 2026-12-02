@@ -1,6 +1,8 @@
 package org.usvm.ts.calls
 
 import org.junit.jupiter.api.io.TempDir
+import org.usvm.api.TsParametersState
+import org.usvm.api.TsTestValue
 import org.usvm.ts.pbt.model.JsConcreteValue
 import java.nio.file.Files
 import java.nio.file.Path
@@ -67,6 +69,104 @@ class CallsClassReturnedCallableReplayTest {
         assertEquals(JsConcreteValue.number(21.0), replay.returnedValue)
         assertEquals(true, replay.returnValueMatches)
         assertTrue(replay.nativeReplayValidated)
+    }
+
+    @Test
+    fun `native caller preserves sparse indices own undefined and cyclic aliases`() {
+        val case = sourceCase(
+            """
+                export class Target {
+                    static make(values: any[]) {
+                        return (alias: any[]): number => {
+                            return values === alias && values.length === 5 && !Object.hasOwn(values, 0) &&
+                                Object.hasOwn(values, 1) && values[1] === undefined &&
+                                values[2] === null && values[3] === values &&
+                                !Object.hasOwn(values, 4) ? 17 : 99;
+                        };
+                    }
+                }
+            """.trimIndent(),
+        )
+        val slots = mutableListOf<TsTestValue>(
+            TsTestValue.TsUndefined,
+            TsTestValue.TsUndefined,
+            TsTestValue.TsNull,
+            TsTestValue.TsUndefined,
+            TsTestValue.TsUndefined,
+        )
+        val array = TsTestValue.TsArray(values = slots, holeIndices = setOf(0, 4))
+        slots[3] = array
+        val heap = concreteCallsInputHeap(
+            inputs = TsParametersState(thisInstance = null, parameters = listOf(array, array), globals = emptyMap()),
+            prototypes = emptyMap(),
+        )
+        val serialized = encodeCallsArtifact(heap)
+        val restored = CallsExperimentJson.json.decodeFromString<CallsConcreteHeap>(serialized)
+        val candidate = candidate(restored, isStatic = true, predicted = number(17.0))
+
+        val replay = replayReturnedCallable(case, directory, candidate, timeoutMillis = 10_000)
+
+        val elements = requireNotNull(restored.objects.single().elements)
+        assertEquals(5, elements.size)
+        assertNull(elements[0])
+        assertEquals(JsConcreteValue.Undefined, elements[1]?.primitive)
+        assertEquals(JsConcreteValue.Null, elements[2]?.primitive)
+        assertEquals(restored.arguments[0], elements[3])
+        assertNull(elements[4])
+        assertEquals(JsConcreteValue.number(17.0), replay.returnedValue)
+        assertTrue(replay.nativeReplayValidated)
+    }
+
+    @Test
+    fun `native sparse returns match own indices and length`() {
+        val case = sourceCase(
+            """
+                export class Target {
+                    static make(mode: number) {
+                        return (base: number) => {
+                            const values: (number | undefined)[] = [base, 7];
+                            if (mode === 0) delete values[1];
+                            if (mode === 2) values[1] = undefined;
+                            return values;
+                        };
+                    }
+                }
+            """.trimIndent(),
+        )
+        val sparseValue = TsTestValue.TsArray(
+            values = listOf(TsTestValue.TsNumber.TsInteger(value = 2), TsTestValue.TsUndefined),
+            holeIndices = setOf(1),
+        )
+        val denseValue = TsTestValue.TsArray(
+            values = listOf(TsTestValue.TsNumber.TsInteger(value = 2), TsTestValue.TsNumber.TsInteger(value = 7)),
+        )
+
+        fun replay(mode: Int, prediction: TsTestValue.TsArray<*>): CallsReturnedCallableReplayResult {
+            val heap = CallsConcreteHeap(
+                receiver = null,
+                arguments = listOf(number(mode.toDouble()), number(2.0)),
+                objects = emptyList(),
+            )
+            val predicted = concreteCallsReturnedValue(value = prediction, prototypes = emptyMap())
+            val candidate = candidate(heap, isStatic = true, predicted = predicted.value)
+                .copy(predictedReturn = predicted)
+            val encoded = encodeCallsArtifact(candidate)
+            val saved = CallsExperimentJson.json.decodeFromString<CallsClassInputCandidate>(encoded)
+
+            return replayReturnedCallable(case, directory, saved, timeoutMillis = 10_000)
+        }
+
+        val sparse = replay(mode = 0, prediction = sparseValue)
+        val dense = replay(mode = 1, prediction = sparseValue)
+        val ownUndefined = replay(mode = 2, prediction = sparseValue)
+        val expectedDense = replay(mode = 0, prediction = denseValue)
+
+        assertEquals(true, sparse.returnValueMatches)
+        assertTrue(sparse.nativeReplayValidated)
+        assertNull(sparse.diagnostic)
+        assertEquals(false, dense.returnValueMatches)
+        assertEquals(false, ownUndefined.returnValueMatches)
+        assertEquals(false, expectedDense.returnValueMatches)
     }
 
     @Test
