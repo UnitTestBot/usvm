@@ -70,18 +70,16 @@ internal fun TsExprResolver.readClassAccessor(
         args = emptyList(),
         type = field.type,
     )
-    scope.doWithState {
-        newStmt(
-            TsConcreteMethodCallStmt(
-                callee = getter,
-                call = call,
-                resolvedReceiver = receiver,
-                instance = receiver,
-                args = emptyList(),
-                returnSite = lastStmt,
-            ),
-        )
-    }
+    val returnSite = scope.calcOnState { lastStmt }
+    val getterCall = TsConcreteMethodCallStmt(
+        callee = getter,
+        call = call,
+        resolvedReceiver = receiver,
+        instance = receiver,
+        args = emptyList(),
+        returnSite = returnSite,
+    )
+    scope.doWithState { newStmt(getterCall) }
     return TsIntrinsicFieldResult.Stopped
 }
 
@@ -111,19 +109,21 @@ internal fun TsExprResolver.hasClassAccessors(receiver: UHeapRef): Boolean {
 }
 
 internal fun TsExprResolver.ensureClassPrototypeIsNotExposed(receiver: UHeapRef, name: String) {
-    if (name == PROTOTYPE_PROPERTY_NAME && ctx.allocatedNamedProjectClass(scope, receiver) != null) {
-        throw UnsupportedOperationException("Project class prototype access is unsupported")
+    val unsupportedAccess = when (name) {
+        PROTOTYPE_PROPERTY_NAME -> ctx.allocatedNamedProjectClass(scope, receiver) != null
+        "prototype" -> hasProtectedClassPrototype(receiver)
+        else -> false
     }
-    if (name != "prototype" || receiver !is UConcreteHeapRef) return
+    if (unsupportedAccess) throw UnsupportedOperationException("Project class prototype access is unsupported")
+}
 
-    val signature = ctx.classConstructorSignature(receiver) ?: return
-    if (ctx.namedProjectClass(signature) != null) {
-        throw UnsupportedOperationException("Project class prototype access is unsupported")
-    }
-    val clazz = hierarchy.classesForType(EtsClassType(signature)).singleOrNull() ?: return
-    if (hierarchy.hasClassAccessors(clazz)) {
-        throw UnsupportedOperationException("Prototype access on classes with accessors is unsupported")
-    }
+private fun TsExprResolver.hasProtectedClassPrototype(receiver: UHeapRef): Boolean {
+    val constructor = receiver as? UConcreteHeapRef ?: return false
+    val signature = ctx.classConstructorSignature(constructor) ?: return false
+    if (ctx.namedProjectClass(signature) != null) return true
+
+    val clazz = hierarchy.classesForType(EtsClassType(signature)).singleOrNull() ?: return false
+    return hierarchy.hasClassAccessors(clazz)
 }
 
 private fun EtsHierarchy.hasClassAccessors(clazz: EtsClass): Boolean = getAncestors(clazz).any { owner ->

@@ -58,21 +58,24 @@ internal fun TsContext.readProjectClassConstructorField(
 private fun TsContext.readProjectConstructor(scope: TsStepScope, receiver: UHeapRef): UExpr<*>? {
     val clazz = allocatedNamedProjectClass(scope, receiver) ?: return null
     val hasPrototypeWrite = scope.calcOnState { (receiver to PROTOTYPE_PROPERTY_NAME) in writtenConcreteFields }
-    if (hasPrototypeWrite) {
-        throw UnsupportedOperationException("Project class constructor lookup after prototype mutation is unsupported")
-    }
-
     val wasWritten = scope.calcOnState { (receiver to CONSTRUCTOR_NAME) in writtenConcreteFields }
     val deleted = scope.calcOnState { memory.read(deletedFieldLValue(receiver, CONSTRUCTOR_NAME)) }
-    if (wasWritten && deleted.isFalse) return null // Use the ordinary own-property value.
-    if (wasWritten && !deleted.isTrue) {
-        throw UnsupportedOperationException("Conditional deletion of a project class constructor property is unsupported")
+    val unsupportedLookup = when {
+        hasPrototypeWrite -> "Project class constructor lookup after prototype mutation is unsupported"
+        wasWritten && !deleted.isFalse && !deleted.isTrue -> {
+            "Conditional deletion of a project class constructor property is unsupported"
+        }
+        else -> null
     }
+    if (unsupportedLookup != null) throw UnsupportedOperationException(unsupportedLookup)
+    if (wasWritten && deleted.isFalse) return null
 
     ensureOrdinaryProjectConstructor(scope, clazz)
     val constructors = clazz.methods.filter { !it.isStatic && it.hasStringName(CONSTRUCTOR_NAME) }
         .canonicalizeExecutableOverloads()
-    val hasDeclaredOwnConstructor = clazz.fields.any { !it.isStatic && !it.isDeclare && it.hasStringName(CONSTRUCTOR_NAME) }
+    val hasDeclaredOwnConstructor = clazz.fields.any {
+        !it.isStatic && !it.isDeclare && it.hasStringName(CONSTRUCTOR_NAME)
+    }
     if (constructors.size != 1 || hasDeclaredOwnConstructor) {
         throw UnsupportedOperationException("Project class constructor property may be shadowed: ${clazz.signature}")
     }
@@ -84,7 +87,9 @@ private fun TsContext.readProjectConstructorName(scope: TsStepScope, receiver: U
     val clazz = namedProjectConstructor(receiver) ?: return null
     ensureOrdinaryProjectConstructor(scope, clazz)
     if (clazz.declaresStaticName()) {
-        throw UnsupportedOperationException("Project class constructor name is shadowed by a static member: ${clazz.signature}")
+        throw UnsupportedOperationException(
+            "Project class constructor name is shadowed by a static member: ${clazz.signature}",
+        )
     }
 
     return mkStringConstant(clazz.name, scope)
