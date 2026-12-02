@@ -37,6 +37,54 @@ internal fun callsConcreteHeapRestoreSource(): String = """
         writeBinding(field, resolve(field.value));
       }
       return { receiver: graph.receiver == null ? undefined : resolve(graph.receiver),
-               arguments: graph.arguments.map(resolve), objects };
+               arguments: graph.arguments.map(resolve), objects, resolve };
+    }
+""".trimIndent()
+
+internal fun callsInputMethodDoubleSource(): String = """
+    function installCallsInputMethodDouble(calls: any[], restored: any) {
+      let consumed = 0;
+      let mismatch: string | undefined;
+
+      function invoke(owner: object, receiver: object, name: string, args: unknown[]): unknown {
+        const next = calls[consumed];
+        const matches = next && Object.is(owner, receiver) && Object.is(receiver, restored.objects.get(next.receiverObjectId)) &&
+          name === next.methodName && args.length === next.arguments.length &&
+          args.every((arg, index) => Object.is(arg, restored.resolve(next.arguments[index])));
+        if (!matches) {
+          mismatch ??= 'Unexpected generated input method call ' + name + ' at index ' + consumed;
+          throw new Error(mismatch);
+        }
+
+        consumed++;
+        return restored.resolve(next.returnedValue);
+      }
+
+      const installed = new Map<object, Set<string>>();
+      for (const call of calls) {
+        const receiver = restored.objects.get(call.receiverObjectId);
+        const name = call.methodName;
+        let names = installed.get(receiver);
+        if (names?.has(name)) continue;
+        if (receiver == null || Object.getPrototypeOf(receiver) !== Object.prototype || Reflect.has(receiver, name)) {
+          throw new Error('Cannot install generated input method ' + name + ' on an existing member or prototype');
+        }
+        if (names === undefined) {
+          names = new Set<string>();
+          installed.set(receiver, names);
+        }
+        names.add(name);
+        Object.defineProperty(receiver, name, {
+          value: function (this: object, ...args: unknown[]) { return invoke(receiver, this, name, args); },
+          writable: true,
+          configurable: true,
+        });
+      }
+      return () => {
+        const inputTranscriptDiagnostic = mismatch ?? (consumed === calls.length ? undefined :
+          'Generated input method transcript stopped at index ' + consumed + ' of ' + calls.length);
+        return { consumedInputMethodCalls: consumed, inputTranscriptDiagnostic,
+                 inputTranscriptMatched: inputTranscriptDiagnostic === undefined };
+      };
     }
 """.trimIndent()
