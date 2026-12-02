@@ -26,6 +26,7 @@ import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsMachine
 import org.usvm.machine.TsOptions
 import org.usvm.machine.TsSolverQueryEvent
+import org.usvm.machine.buildTsLifecycleScenarios
 import org.usvm.machine.call.TsUnknownCallEvent
 import org.usvm.machine.call.TsUnknownCallModelSelection
 import org.usvm.machine.expr.TsSimpleValueResolver
@@ -100,6 +101,7 @@ internal data class CallsClassStartManifest(
     val profile: CallsExperimentProfile = CallsExperimentProfile.FROZEN_STOP,
     val classes: List<CallsClassStartCase>,
     val retainRawStateDiagnostics: Boolean = false,
+    val automaticLifecycles: Boolean = false,
     val frozenModelIds: Set<String>? = null,
     val maxInputCollectionSize: Int? = null,
 ) {
@@ -160,6 +162,7 @@ internal data class CallsClassStartResult(
     val rawAnalysis: CallsClassRawAnalysis? = null,
     val targetDeclarationCandidates: List<String> = emptyList(),
     val entryPointEligibility: List<CallsClassStartEntryPoint> = emptyList(),
+    val automaticEntryPoints: List<String> = emptyList(),
 )
 
 @Serializable
@@ -434,6 +437,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
     var targetDeclarations = emptyList<String>()
     var methods = emptyList<EtsMethod>()
     var entryPoints = emptyList<CallsClassStartEntryPoint>()
+    var automaticEntryPoints = emptyList<String>()
     var observer: ClassStartObserver? = null
     var rawObserver: ClassRawAnalysisObserver? = null
     var remainingSelector: UPathSelector<TsState>? = null
@@ -492,7 +496,15 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         require(methods.isNotEmpty()) { "Target class has no executable IR bodies" }
         entryPoints = classStartupEntryPoints(methods)
         val independentMethods = methods.filter { !it.name.startsWith(ANONYMOUS_METHOD_PREFIX) }
-        require(independentMethods.isNotEmpty()) { "Target class has no independently bindable entry points" }
+        val lifecycle = if (exploratory && manifest.automaticLifecycles) {
+            buildTsLifecycleScenarios(scene = scene, target = target)
+        } else {
+            null
+        }
+        val automaticMethods = lifecycle?.methods.orEmpty()
+        automaticEntryPoints = automaticMethods.map { it.signature.toString() }
+        val analysisMethods = independentMethods + automaticMethods
+        require(analysisMethods.isNotEmpty()) { "Target class has no independently bindable entry points" }
         val raw = if (exploratory) {
             ClassRawAnalysisObserver.forTarget(
                 methods = methods,
@@ -500,6 +512,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                 sourceText = sourceText,
                 output = output,
                 retainRawStateDiagnostics = manifest.retainRawStateDiagnostics,
+                returnedCallableScenarios = lifecycle?.returnedCallableScenarios.orEmpty(),
                 profile = manifest.profile,
             )
         } else {
@@ -540,6 +553,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
                     methodSignatures = methods.map { it.signature.toString() },
                     firstOriginalStep = current.firstOriginalStep,
                     entryPointEligibility = entryPoints,
+                    automaticEntryPoints = automaticEntryPoints,
                 )
                 writeCallsArtifactAtomically(output.resolve("progress.json"), encodeCallsArtifact(progress))
             },
@@ -582,7 +596,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         val factory = if (raw == null) null else ::rawMachineObserver
         val timeQuantum = if (exploratory) manifest.timeQuantumMillis.milliseconds else Duration.INFINITE
         TsMachine(
-            scene = scene,
+            scene = lifecycle?.scene ?: scene,
             options = UMachineOptions(
                 pathSelectionStrategies = listOf(manifest.pathSelectionStrategy),
                 stateCollectionStrategy = StateCollectionStrategy.ALL,
@@ -618,8 +632,11 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
             val analysisStarted = TimeSource.Monotonic.markNow()
             try {
                 outcome = machine.analyzeWithMetadata(
-                    methods = independentMethods,
+                    methods = analysisMethods,
                     configureInitialState = { method, state ->
+                        if (lifecycle?.returnedCallableScenarios?.containsKey(method) == true) {
+                            state.recordFreshInputMethodsForReplay()
+                        }
                         machineObserver.registerInitialState(method = method, state = state)
                         raw?.registerInitialState(method = method, state = state)
                     },
@@ -698,6 +715,7 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         rawAnalysis = rawObserver?.result(manifest = manifest, analysisElapsedMillis = analysisElapsedMillis),
         targetDeclarationCandidates = targetDeclarations,
         entryPointEligibility = entryPoints,
+        automaticEntryPoints = automaticEntryPoints,
     )
     writeCallsArtifactAtomically(output.resolve("result.json"), encodeCallsArtifact(result))
     System.out.appendLine(encodeCallsArtifact(result))

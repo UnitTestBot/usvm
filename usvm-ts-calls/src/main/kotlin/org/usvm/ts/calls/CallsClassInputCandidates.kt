@@ -6,6 +6,7 @@ import org.jacodb.ets.model.EtsFileSignature
 import org.jacodb.ets.model.EtsMethod
 import org.usvm.UExpr
 import org.usvm.api.TsTestValue
+import org.usvm.machine.TsReturnedCallableScenario
 import org.usvm.machine.state.TsState
 import org.usvm.machine.state.lastStmt
 import org.usvm.util.TsTestResolver
@@ -43,6 +44,27 @@ internal data class CallsClassInputCandidate(
     val environmentComplete: Boolean,
     val environmentLimitations: List<String>,
     val nativeReplayValidated: Boolean = false,
+    val returnedCallableScenario: CallsReturnedCallableScenario? = null,
+    val predictedReturn: CallsConcreteReturnedValue? = null,
+    val returnExtractionLimitation: String? = null,
+    val inputMethodCalls: List<CallsConcreteInputMethodCall> = emptyList(),
+    val inputMethodExtractionLimitation: String? = null,
+)
+
+/** Replays the factory and its detached result using three consecutive slices of the input heap roots. */
+@Serializable
+internal data class CallsReturnedCallableScenario(
+    val sourceFile: String,
+    val className: String,
+    val factoryMethod: String,
+    val factorySignature: String,
+    val factoryIsStatic: Boolean,
+    val constructorArgumentCount: Int,
+    val factoryArgumentCount: Int,
+    val callableArgumentCount: Int,
+    val invocationReached: Boolean,
+    val callableTargetMethod: String? = null,
+    val freshResidualCallCount: Int,
 )
 
 @Serializable
@@ -70,7 +92,11 @@ internal data class CallsClassInputJournalMetadata(
 )
 
 /** Reuses the normal before-test resolver; materialization failures remain explicit journal records. */
-internal class CallsClassInputCandidates(output: Path, private val profile: CallsExperimentProfile) {
+internal class CallsClassInputCandidates(
+    output: Path,
+    private val profile: CallsExperimentProfile,
+    private val returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
+) {
     private val candidates = InputJournal(path = output.resolve("input-candidates.jsonl"))
     private val failures = InputJournal(path = output.resolve("input-extraction-failures.jsonl"))
     private val bindings = IdentityHashMap<EtsMethod, Result<EntryBindings>>()
@@ -101,9 +127,23 @@ internal class CallsClassInputCandidates(output: Path, private val profile: Call
         val currentSourceFile = currentMethod.enclosingClass.file.toString()
         val extracted = runCatching {
             val method = state.entrypoint
-            val environment = resolveOriginalEnvironment(state = state)
+            val returnedCallablePlan = returnedCallableScenarios[method]
+            val enteredCallable = returnedCallablePlan?.enteredCallable(state)
+            val resolveMethodCalls = enteredCallable != null && state.freshResidualCallCount > 0
+            val environment = resolveOriginalEnvironment(state = state, resolveMethodCalls = resolveMethodCalls)
+            val inputs = environment.inputs
             val suspended = outcome != "RETURNED" && outcome != "THREW"
             val reason = if (suspended) state.engineFailureReason ?: state.unsupportedReason ?: outcome else null
+            val returnedCallable = returnedCallablePlan?.let { scenario ->
+                describeReturnedCallable(scenario, enteredCallable, state, inputHeap = inputs.heap)
+            }
+            val predictedReturn = if (outcome == "RETURNED" && enteredCallable != null) {
+                runCatching { resolveReturnedValue(state) }
+            } else {
+                null
+            }
+            val resultFailure = predictedReturn?.exceptionOrNull()
+            val methodCallFailure = inputs.methodCalls?.exceptionOrNull()
             CallsClassInputCandidate(
                 stateId = state.id.toString(),
                 entryMethod = method.signature.toString(),
@@ -131,9 +171,14 @@ internal class CallsClassInputCandidates(output: Path, private val profile: Call
                 suspensionReason = reason,
                 suspendedAtMachineStop = suspended && stopped,
                 emittedAtMillis = emittedAtMillis,
-                inputs = environment.heap,
+                inputs = inputs.heap,
                 environmentComplete = environment.limitation == null,
                 environmentLimitations = listOfNotNull(environment.limitation),
+                returnedCallableScenario = returnedCallable,
+                predictedReturn = predictedReturn?.getOrNull(),
+                returnExtractionLimitation = resultFailure?.let { "${it::class.java.name}: ${it.message}" },
+                inputMethodCalls = inputs.methodCalls?.getOrNull().orEmpty(),
+                inputMethodExtractionLimitation = methodCallFailure?.let { "${it::class.java.name}: ${it.message}" },
             )
         }
         extractionElapsedNanos += started.elapsedNow().inWholeNanoseconds
@@ -180,41 +225,86 @@ internal class CallsClassInputCandidates(output: Path, private val profile: Call
         }
     }
 
-    private fun resolveOriginalEnvironment(state: TsState): ResolvedEnvironment {
+    private fun describeReturnedCallable(
+        scenario: TsReturnedCallableScenario,
+        enteredCallable: EtsMethod?,
+        state: TsState,
+        inputHeap: CallsConcreteHeap,
+    ): CallsReturnedCallableScenario {
+        val argumentCount = scenario.constructorArgumentCount + scenario.factoryArgumentCount + scenario.callableArgumentCount
+        check(inputHeap.receiver == null && inputHeap.arguments.size == argumentCount) {
+            "The returned-callable inputs do not match the generated wrapper's argument groups"
+        }
+
+        val factory = scenario.factory
+        val owner = factory.signature.enclosingClass
+        return CallsReturnedCallableScenario(
+            sourceFile = owner.file.fileName,
+            className = owner.name,
+            factoryMethod = factory.name,
+            factorySignature = factory.signature.toString(),
+            factoryIsStatic = factory.isStatic,
+            constructorArgumentCount = scenario.constructorArgumentCount,
+            factoryArgumentCount = scenario.factoryArgumentCount,
+            callableArgumentCount = scenario.callableArgumentCount,
+            invocationReached = enteredCallable != null,
+            callableTargetMethod = enteredCallable?.signature?.toString(),
+            freshResidualCallCount = state.freshResidualCallCount,
+        )
+    }
+
+    private fun resolveReturnedValue(state: TsState): CallsConcreteReturnedValue {
+        val prototypes = IdentityHashMap<TsTestValue.TsClass, CallsConcretePrototype>()
+        val result = createResolver(prototypes).resolveReturnedValue(state)
+        return concreteCallsReturnedValue(value = result, prototypes = prototypes)
+    }
+
+    private fun resolveOriginalEnvironment(state: TsState, resolveMethodCalls: Boolean): ResolvedEnvironment {
         val method = state.entrypoint
         val binding = checkNotNull(bindings[method]) { "Missing original entry bindings" }
         val initial = binding.getOrThrow()
         val prototypes = IdentityHashMap<TsTestValue.TsClass, CallsConcretePrototype>()
-        val resolver = TsTestResolver(onClassResolved = { value, owner ->
+        val resolver = createResolver(prototypes)
+
+        fun resolve(includeEnvironment: Boolean): CallsConcreteInputs {
+            if (resolveMethodCalls) {
+                val resolved = resolver.resolveInputsWithResidualCalls(
+                    state = state,
+                    inputValues = initial.parameters,
+                    receiverValue = initial.receiver,
+                    resolveEnvironment = includeEnvironment,
+                )
+                return concreteCallsInputs(inputs = resolved.inputs, prototypes = prototypes, methodCalls = resolved.calls)
+            }
+
+            val inputs = resolver.resolveInputs(
+                method = method,
+                state = state,
+                inputValues = initial.parameters,
+                receiverValue = initial.receiver,
+                resolveEnvironment = includeEnvironment,
+            )
+            return concreteCallsInputs(inputs, prototypes)
+        }
+
+        return try {
+            ResolvedEnvironment(inputs = resolve(includeEnvironment = true), limitation = null)
+        } catch (failure: TsUnsupportedEnvironmentWitnessException) {
+            ResolvedEnvironment(
+                inputs = resolve(includeEnvironment = false),
+                limitation = "${failure::class.java.name}: ${failure.message}",
+            )
+        }
+    }
+
+    private fun createResolver(prototypes: MutableMap<TsTestValue.TsClass, CallsConcretePrototype>): TsTestResolver =
+        TsTestResolver(onClassResolved = { value, owner ->
             val builtinObject = owner.name == "Object" && owner.signature.file == EtsFileSignature.UNKNOWN
             prototypes[value] = CallsConcretePrototype(
                 signature = owner.signature,
                 ordinaryObject = owner.category == EtsClassCategory.OBJECT || builtinObject,
             )
         })
-
-        var environmentFailure: String? = null
-        val inputs = try {
-            resolver.resolveInputs(
-                method = method,
-                state = state,
-                inputValues = initial.parameters,
-                receiverValue = initial.receiver,
-            )
-        } catch (failure: TsUnsupportedEnvironmentWitnessException) {
-            environmentFailure = "${failure::class.java.name}: ${failure.message}"
-            resolver.resolveInputs(
-                method = method,
-                state = state,
-                inputValues = initial.parameters,
-                receiverValue = initial.receiver,
-                resolveEnvironment = false,
-            )
-        }
-
-        val heap = concreteCallsInputHeap(inputs = inputs, prototypes = prototypes)
-        return ResolvedEnvironment(heap = heap, limitation = environmentFailure)
-    }
 
     fun checkpoint() {
         candidates.flush()
@@ -229,7 +319,7 @@ internal class CallsClassInputCandidates(output: Path, private val profile: Call
 
     private data class EntryBindings(val receiver: UExpr<*>, val parameters: List<UExpr<*>>)
 
-    private data class ResolvedEnvironment(val heap: CallsConcreteHeap, val limitation: String?)
+    private data class ResolvedEnvironment(val inputs: CallsConcreteInputs, val limitation: String?)
 }
 
 private class InputJournal(private val path: Path) {

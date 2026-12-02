@@ -9,6 +9,9 @@ object FastCheckRuntime {
     /** Passive JSON serializer shared by generated replay wrappers and the adapter protocol. */
     fun protocolJsonModule(): Path = locateEntryPoint("protocol-json.js")
 
+    /** Lossless tagged JavaScript value codec used by replay wrappers. */
+    fun concreteValueModule(): Path = locateEntryPoint("js-value.js")
+
     internal fun executionEntryPoint(): Path = locateEntryPoint(EXECUTION_CLI)
 
     internal fun projectionEntryPoint(): Path = locateEntryPoint(PROJECTION_CLI)

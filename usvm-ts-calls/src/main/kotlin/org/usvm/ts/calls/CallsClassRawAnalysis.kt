@@ -6,6 +6,7 @@ import org.jacodb.ets.model.EtsStmt
 import org.usvm.PathSelectionStrategy
 import org.usvm.UPathSelector
 import org.usvm.machine.TsEntryPointTimeQuantumEvent
+import org.usvm.machine.TsReturnedCallableScenario
 import org.usvm.machine.TsSolverQueryEvent
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
@@ -131,6 +132,7 @@ internal class ClassRawAnalysisObserver(
     private val output: Path,
     private val retainRawStateDiagnostics: Boolean,
     private val profile: CallsExperimentProfile,
+    returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
 ) : UMachineObserver<TsState> {
     private val universe = universe.toList()
     private val universePoints = this.universe.toSet()
@@ -142,7 +144,11 @@ internal class ClassRawAnalysisObserver(
 
     private val entered = linkedSetOf<CallsClassRawIrPoint>()
     private val snapshots = if (retainRawStateDiagnostics) CallsClassRawSnapshotStore(output = output) else null
-    private val candidates = CallsClassInputCandidates(output = output, profile = profile)
+    private val candidates = CallsClassInputCandidates(
+        output = output,
+        profile = profile,
+        returnedCallableScenarios = returnedCallableScenarios,
+    )
     private val snapshotFailures = mutableListOf<String>()
     private val methodSteps = linkedMapOf<String, Long>()
     private val sourceKinds = linkedMapOf<String, Long>()
@@ -417,6 +423,7 @@ internal class ClassRawAnalysisObserver(
             output: Path,
             retainRawStateDiagnostics: Boolean,
             profile: CallsExperimentProfile,
+            returnedCallableScenarios: Map<EtsMethod, TsReturnedCallableScenario> = emptyMap(),
         ): ClassRawAnalysisObserver {
             val target = methods.first().signature.enclosingClass
             val universe = methods.flatMap { it.cfg.stmts }.filter {
@@ -428,6 +435,7 @@ internal class ClassRawAnalysisObserver(
                 output = output,
                 retainRawStateDiagnostics = retainRawStateDiagnostics,
                 profile = profile,
+                returnedCallableScenarios = returnedCallableScenarios,
             )
         }
     }

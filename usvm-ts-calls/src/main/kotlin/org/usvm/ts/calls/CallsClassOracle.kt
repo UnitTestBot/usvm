@@ -48,6 +48,7 @@ import org.usvm.util.mkFieldLValue
 import org.usvm.util.resolveStringValue
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.util.UUID
 import kotlin.time.TimeSource
 
@@ -265,16 +266,18 @@ private class ClassObservationValueResolver(
 internal class OriginalTypeScriptClassReplayer(
     sourceRoot: Path,
     private val function: CallsFunctionCase,
-    private val observationFields: Map<String, PropertyDomain>,
+    observationFields: Map<String, PropertyDomain>,
     sourceOverride: String? = null,
     overrideSourceFile: String? = null,
     private val counterGlobalName: String? = null,
+    generatedEntry: CallsClassGeneratedReplayEntry? = null,
 ) : AutoCloseable {
     private val root = sourceRoot.toRealPath()
     private val workspace = Files.createTempDirectory("usvm-calls-class-replay-")
     private val overlay = workspace.resolve("overlay")
     private val observationPath = workspace.resolve("observation.json")
     private val wrapperName = ".usvm-class-replay-${UUID.randomUUID()}.mts"
+    private val expectedFields = generatedEntry?.observationFields ?: observationFields.keys
     private val backend: FastCheckBackend
 
     init {
@@ -282,17 +285,45 @@ internal class OriginalTypeScriptClassReplayer(
             require(
                 (sourceOverride == null) == (overrideSourceFile == null)
             ) { "Source override needs a relative target file" }
-            val closure = checkedCallsSourceClosure(root = root, entry = root.resolve(function.sourceFile))
+            require(generatedEntry == null || sourceOverride == null) {
+                "Generated lifecycle replay requires original source"
+            }
+            val originalSourceFile = generatedEntry?.originalSourceFile ?: function.sourceFile
+            val closure = checkedCallsSourceClosure(root = root, entry = root.resolve(originalSourceFile))
+            if (generatedEntry != null) {
+                val inputs = closure.resolution?.inputSha256.orEmpty()
+                require((inputs.keys + closure.files).all { it in generatedEntry.frozenInputs }) {
+                    "Lifecycle replay requires a complete frozen runtime source closure"
+                }
+                require(inputs.all { (file, hash) -> generatedEntry.frozenInputs[file] == hash }) {
+                    "Lifecycle replay source closure has drifted"
+                }
+                require(generatedEntry.prototypeFiles.all { it in closure.files }) {
+                    "Concrete input prototype source is outside the frozen runtime closure"
+                }
+            }
             copyCallsSourceClosure(root = root, destination = overlay, closure = closure)
+            if (generatedEntry != null) {
+                for (file in closure.files) {
+                    val copiedHash = callsClassSourceSha256(Files.readAllBytes(overlay.resolve(file)))
+                    require(copiedHash == generatedEntry.frozenInputs.getValue(file)) {
+                        "Lifecycle replay source changed: $file"
+                    }
+                }
+            }
             if (overrideSourceFile != null) {
                 require(overrideSourceFile in closure.files) { "Replay override is outside the frozen runtime closure" }
                 Files.writeString(overlay.resolve(overrideSourceFile), requireNotNull(sourceOverride))
             }
             val tsconfig = writeCallsFrozenTsconfig(root = overlay, resolution = closure.resolution)
             val replayEntry = overlay.resolve(function.sourceFile)
-            Files.deleteIfExists(replayEntry)
-            val harnessSource = Files.readString(root.resolve(function.sourceFile))
-            Files.writeString(replayEntry, nativeCheckedClassHarness(harnessSource))
+            if (generatedEntry == null) {
+                Files.deleteIfExists(replayEntry)
+                val harnessSource = Files.readString(root.resolve(function.sourceFile))
+                Files.writeString(replayEntry, nativeCheckedClassHarness(harnessSource))
+            } else {
+                Files.writeString(replayEntry, generatedEntry.source, StandardOpenOption.CREATE_NEW)
+            }
             Files.writeString(
                 overlay.resolve(wrapperName),
                 classReplayWrapper(
@@ -301,7 +332,7 @@ internal class OriginalTypeScriptClassReplayer(
                     observationPath = observationPath,
                     dropSentinel = function.inputs.isEmpty(),
                     counterGlobalName = counterGlobalName,
-                    fields = observationFields.keys,
+                    fields = expectedFields,
                 )
             )
             FastCheckBackend(sourceRoots = listOf(overlay), tsconfig = tsconfig)
@@ -371,7 +402,6 @@ internal class OriginalTypeScriptClassReplayer(
         val inputsInsideDomains = observation.inputs.size == function.inputs.size &&
             observation.inputs.zip(function.inputs).all { (value, input) -> value in input.domain }
         require(inputsInsideDomains) { "Native sample is outside the frozen constructor input domains" }
-        val expectedFields = observationFields.keys
         val hasExactFields = !observation.observation.representable ||
             observation.observation.values.keys == expectedFields
         require(hasExactFields) { "Class replay omitted or added observation fields" }

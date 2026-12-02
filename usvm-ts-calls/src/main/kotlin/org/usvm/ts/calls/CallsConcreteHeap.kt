@@ -6,6 +6,7 @@ import org.jacodb.ets.utils.DEFAULT_ARK_CLASS_NAME
 import org.usvm.api.TsParametersState
 import org.usvm.api.TsTestValue
 import org.usvm.ts.pbt.model.JsConcreteValue
+import org.usvm.util.TsResolvedInputMethodCall
 import java.util.IdentityHashMap
 
 /** A primitive transport value or a reference into one concrete test's object table. */
@@ -56,15 +57,55 @@ internal data class CallsConcreteHeap(
     val environmentFields: List<CallsConcreteEnvironmentField> = emptyList(),
 )
 
+/** Value and object identities of a normally returned result, independent of the before-input heap. */
+@Serializable
+internal data class CallsConcreteReturnedValue(
+    val value: CallsConcreteHeapValue,
+    val objects: List<CallsConcreteHeapObject>,
+)
+
+@Serializable
+internal data class CallsConcreteInputMethodCall(
+    val receiverObjectId: Int,
+    val methodName: String,
+    val arguments: List<CallsConcreteHeapValue>,
+    val returnedValue: CallsConcreteHeapValue,
+)
+
+internal data class CallsConcreteInputs(
+    val heap: CallsConcreteHeap,
+    val methodCalls: Result<List<CallsConcreteInputMethodCall>>?,
+)
+
 internal data class CallsConcretePrototype(val signature: EtsClassSignature, val ordinaryObject: Boolean)
+
+internal fun concreteCallsReturnedValue(
+    value: TsTestValue,
+    prototypes: Map<TsTestValue.TsClass, CallsConcretePrototype>,
+): CallsConcreteReturnedValue {
+    val encoder = ConcreteHeapEncoder(prototypes = prototypes)
+    val result = encoder.value(value)
+    val objects = encoder.objects()
+    val ordinaryPrototypes = objects.all { it.classSignature == null }
+    require(ordinaryPrototypes) { "Returned values with non-ordinary prototypes do not have a replay value comparison" }
+    return CallsConcreteReturnedValue(value = result, objects = objects)
+}
 
 internal fun concreteCallsInputHeap(
     inputs: TsParametersState,
     prototypes: Map<TsTestValue.TsClass, CallsConcretePrototype>,
-): CallsConcreteHeap {
+): CallsConcreteHeap = concreteCallsInputs(inputs, prototypes).heap
+
+internal fun concreteCallsInputs(
+    inputs: TsParametersState,
+    prototypes: Map<TsTestValue.TsClass, CallsConcretePrototype>,
+    methodCalls: Result<List<TsResolvedInputMethodCall>>? = null,
+): CallsConcreteInputs {
     val encoder = ConcreteHeapEncoder(prototypes = prototypes)
     val receiver = inputs.thisInstance?.let { encoder.value(it) }
     val arguments = inputs.parameters.map { encoder.value(it) }
+    // A trace may refer to an existing input object, but may not introduce new object identities.
+    val concreteMethods = methodCalls?.mapCatching { calls -> calls.map(encoder::inputMethodCall) }
     val fields = inputs.globals.flatMap { (owner, fields) ->
         fields.map { field ->
             CallsConcreteEnvironmentField(
@@ -81,12 +122,13 @@ internal fun concreteCallsInputHeap(
             )
         }
     }
-    return CallsConcreteHeap(
+    val heap = CallsConcreteHeap(
         receiver = receiver,
         arguments = arguments,
         objects = encoder.objects(),
         environmentFields = fields,
     )
+    return CallsConcreteInputs(heap = heap, methodCalls = concreteMethods)
 }
 
 private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClass, CallsConcretePrototype>) {
@@ -94,6 +136,30 @@ private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClas
     private val objects = mutableListOf<CallsConcreteHeapObject?>()
 
     fun objects(): List<CallsConcreteHeapObject> = objects.map { checkNotNull(it) }
+
+    fun inputMethodCall(call: TsResolvedInputMethodCall): CallsConcreteInputMethodCall {
+        val receiver = checkNotNull(identities[call.receiver]) { "An input method receiver is not reachable from the input arguments" }
+        val node = checkNotNull(objects[receiver])
+        val fields = checkNotNull(node.fields) { "An input method receiver is not a plain object" }
+        val name = call.methodName
+        check(node.classSignature == null && !fields.containsKey(name) && name !in inheritedObjectNames) {
+            "Input method '$name' could replace an existing property or project prototype method"
+        }
+
+        return CallsConcreteInputMethodCall(
+            receiverObjectId = receiver,
+            methodName = name,
+            arguments = call.arguments.map(::existingInputValue),
+            returnedValue = existingInputValue(call.returnedValue),
+        )
+    }
+
+    private fun existingInputValue(value: TsTestValue): CallsConcreteHeapValue {
+        if (value !is TsTestValue.TsClass && value !is TsTestValue.TsArray<*>) return value(value)
+
+        val id = checkNotNull(identities[value]) { "An input method call requires an object outside the original input heap" }
+        return CallsConcreteHeapValue(objectId = id)
+    }
 
     fun value(value: TsTestValue): CallsConcreteHeapValue {
         val primitive = when (value) {
@@ -139,3 +205,8 @@ private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClas
         )
     }
 }
+
+private val inheritedObjectNames = setOf(
+    "constructor", "__proto__", "prototype", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString",
+    "toLocaleString", "valueOf", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__",
+)
