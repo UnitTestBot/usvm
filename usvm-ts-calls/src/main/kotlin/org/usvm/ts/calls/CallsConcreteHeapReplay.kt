@@ -26,9 +26,11 @@ internal fun callsConcreteHeapRestoreSource(): String = """
       }
       for (const node of graph.objects) {
         const target = objects.get(node.id);
-        const entries = node.elements != null ? node.elements.map((value: any, index: number) => [String(index), value]) :
-                                               Object.entries(node.fields);
+        const entries = node.elements != null
+          ? node.elements.map((value: any, index: number) => [String(index), value])
+          : Object.entries(node.fields);
         for (const [key, value] of entries) {
+          if (node.elements != null && value === null) continue; // Keep the preallocated slot absent.
           Object.defineProperty(target, key, { value: resolve(value), writable: true, enumerable: true, configurable: true });
         }
       }

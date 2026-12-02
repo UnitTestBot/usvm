@@ -28,7 +28,8 @@ internal data class CallsConcreteHeapObject(
     val classSourceFile: String? = null,
     val className: String? = null,
     val fields: Map<String, CallsConcreteHeapValue>? = null,
-    val elements: List<CallsConcreteHeapValue>? = null,
+    /** Null marks a hole, while an own undefined slot contains a tagged primitive. */
+    val elements: List<CallsConcreteHeapValue?>? = null,
 ) {
     init {
         require((fields == null) != (elements == null))
@@ -186,7 +187,9 @@ private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClas
         objects[id] = when (value) {
             is TsTestValue.TsArray<*> -> CallsConcreteHeapObject(
                 id = id,
-                elements = value.values.map { value(it) },
+                elements = value.values.mapIndexed { index, element ->
+                    if (index in value.holeIndices) null else value(element)
+                },
             )
             is TsTestValue.TsClass -> objectRecord(id = id, value = value)
             else -> error("Expected an object environment value")

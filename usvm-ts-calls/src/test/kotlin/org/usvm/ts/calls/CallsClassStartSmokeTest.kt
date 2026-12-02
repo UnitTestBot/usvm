@@ -295,14 +295,56 @@ class CallsClassStartSmokeTest {
     }
 
     @Test
+    fun `saved sparse array replay preserves missing slots and own undefined`() {
+        val source = """
+            export class Target {
+                static items: (number | undefined)[] = [, undefined, 23, ,];
+                run(value: number): number {
+                    const items = Target.items;
+                    if (value !== 11 || items.length !== 4) return 0;
+                    const marker = Math.abs(value);
+                    return !(0 in items) && (1 in items) && items[1] === undefined &&
+                        !(3 in items) ? marker + (items[2] ?? 0) : -1;
+                }
+            }
+        """.trimIndent()
+
+        val result = runFixture(sourceText = source, exploratory = true, profile = CallsExperimentProfile.EMPTY_STOP)
+        val candidates = Files.readAllLines(directory.resolve("output/input-candidates.jsonl")).map {
+            CallsExperimentJson.json.decodeFromString<CallsClassInputCandidate>(it)
+        }
+        val candidate = candidates.single { it.methodName == "run" && it.outcome.startsWith("STOPPED_PREFIX") }
+        val field = candidate.inputs.environmentFields.single { it.name == "items" }
+        val array = candidate.inputs.objects.single { it.id == field.value.objectId }
+
+        assertTrue(candidate.environmentComplete, candidate.environmentLimitations.toString())
+        assertEquals(
+            listOf(
+                null,
+                CallsConcreteHeapValue(primitive = JsConcreteValue.Undefined),
+                CallsConcreteHeapValue(primitive = JsConcreteValue.number(23.0)),
+                null,
+            ),
+            array.elements,
+        )
+        assertSavedInputReturned(result = result, candidate = candidate, expected = 34.0)
+
+        val undefinedSlot = CallsConcreteHeapValue(primitive = JsConcreteValue.Undefined)
+        val denseArray = array.copy(elements = requireNotNull(array.elements).map { it ?: undefinedSlot })
+        val denseObjects = candidate.inputs.objects.map { if (it.id == array.id) denseArray else it }
+        val modified = candidate.copy(inputs = candidate.inputs.copy(objects = denseObjects))
+        assertSavedInputReturned(result = result, candidate = modified, expected = -1.0)
+    }
+
+    @Test
     fun `unsupported environment retains concrete original roots as explicitly partial`() {
         val source = """
             declare class External { static stop(): number; }
             export class Target {
-                static items: number[] = new Array<number>(2);
+                static marker: number = External.stop();
                 run(value: number): number {
-                    if (value !== 11 || Target.items.length !== 2) return 0;
-                    return External.stop();
+                    if (value !== 11) return 0;
+                    return Target.marker;
                 }
             }
         """.trimIndent()
@@ -321,7 +363,7 @@ class CallsClassStartSmokeTest {
         assertEquals(JsConcreteValue.number(11.0), candidate.inputs.arguments.single().primitive)
         assertFalse(candidate.environmentComplete)
         assertFalse(candidate.nativeReplayValidated)
-        assertTrue(candidate.environmentLimitations.any { it.contains("sparse", ignoreCase = true) })
+        assertTrue(candidate.environmentLimitations.any { it.contains("initializer has not completed") })
         assertTrue(candidate.inputs.environmentFields.isEmpty())
         assertTrue(failures.any { it.stateId == candidate.stateId && it.environmentOnly })
     }
