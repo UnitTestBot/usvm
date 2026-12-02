@@ -12,6 +12,7 @@ import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.api.initializeArray
 import org.usvm.api.initializeArrayLength
+import org.usvm.api.typeStreamOf
 import org.usvm.machine.call.TsEtsIrUnknownCallModel
 import org.usvm.machine.call.TsEtsIrUnknownCallModelArtifact
 import org.usvm.machine.call.TsEtsIrUnknownCallModelDomainGuard
@@ -31,6 +32,7 @@ import org.usvm.machine.expr.mkValidArrayLength
 import org.usvm.machine.state.TsState
 import org.usvm.machine.types.TsUnresolvedArrayKind
 import org.usvm.sizeSort
+import org.usvm.types.singleOrNull
 import org.usvm.util.arrayStorageType
 import org.usvm.util.componentType
 import org.usvm.util.hasDenseArrayShape
@@ -118,6 +120,27 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
 
     private val receiverOnlyAdapter = TsEtsIrUnknownCallModelInputAdapter { _, call ->
         call.resolvedInstanceInputs(maxArgumentCount = 0)
+    }
+
+    private val predicateDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
+        val receiver = inputs.firstOrNull() as? UConcreteHeapRef
+            ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+        val callback = inputs.getOrNull(1) as? UConcreteHeapRef
+        val callbackMethod = callback?.let { state.associatedFunction[it]?.method }
+        // Sloppy functions receive the global object for an omitted thisArg.
+        if (callbackMethod?.isStrictMode != true) {
+            return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+        }
+
+        val ordinaryArray = state.memory.typeStreamOf(receiver).singleOrNull() is EtsArrayType
+        val mayShadowMethod = (receiver to call.callee.name) in state.writtenConcreteFields
+        val mayOverrideSpecies = call.callee.name == "filter" &&
+            (receiver to "constructor") in state.writtenConcreteFields
+        if (!ordinaryArray || mayShadowMethod || mayOverrideSpecies) {
+            return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+        }
+
+        TsArraySlotPrimitives.reverseDomain.evaluate(state, call, inputs)
     }
 
     private val pushDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
@@ -338,6 +361,24 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 domainGuard = TsArraySlotPrimitives.reverseDomain,
             ),
             sourceModel(
+                id = "ts.array.some",
+                methodName = "some",
+                inputAdapter = TsDenseArrayModelSupport.callbackAdapter,
+                domainGuard = predicateDomain,
+            ),
+            sourceModel(
+                id = "ts.array.every",
+                methodName = "every",
+                inputAdapter = TsDenseArrayModelSupport.callbackAdapter,
+                domainGuard = predicateDomain,
+            ),
+            sourceModel(
+                id = "ts.array.filter",
+                methodName = "filter",
+                inputAdapter = TsDenseArrayModelSupport.callbackAdapter,
+                domainGuard = predicateDomain,
+            ),
+            sourceModel(
                 id = "ts.array.pop",
                 methodName = "pop",
                 inputAdapter = receiverOnlyAdapter,
@@ -450,7 +491,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             domainGuard = domainGuard,
             inputAdapter = inputAdapter,
             requiredModelIds = buildSet {
-                if (methodName in setOf("reverse", "unshift", "map", "forEach")) {
+                if (methodName in setOf("reverse", "unshift", "map", "forEach", "some", "every", "filter")) {
                     add("ts.array.primitive.prepareOwnSlots")
                     add("ts.array.primitive.hasOwnSlot")
                 }
@@ -469,7 +510,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 if (methodName in setOf("push", "unshift")) {
                     add(PRIMITIVE_GROW_ID)
                 }
-                if (methodName == "map") {
+                if (methodName == "map" || methodName == "filter") {
                     add(PRIMITIVE_ALLOCATE_ID)
                 }
                 if (methodName in setOf("slice", "concat")) {

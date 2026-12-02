@@ -96,6 +96,51 @@ export class ArrayModels {
         }
     }
 
+    static some(receiver: any[], callback: (value: any, index: number, array: any[]) => any): boolean {
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
+        const length = receiver.length;
+        let index = 0;
+        while (index < length) {
+            if (ArrayModelPrimitives.hasOwnSlot(receiver, index)) {
+                if (callback(receiver[index], index, receiver)) return true;
+            }
+            index++;
+        }
+        return false;
+    }
+
+    static every(receiver: any[], callback: (value: any, index: number, array: any[]) => any): boolean {
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
+        const length = receiver.length;
+        let index = 0;
+        while (index < length) {
+            if (ArrayModelPrimitives.hasOwnSlot(receiver, index)) {
+                if (!callback(receiver[index], index, receiver)) return false;
+            }
+            index++;
+        }
+        return true;
+    }
+
+    static filter(receiver: any[], callback: (value: any, index: number, array: any[]) => any): any[] {
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
+        const length = receiver.length;
+        const result = ArrayModelPrimitives.allocate(0);
+        let index = 0;
+        let outputIndex = 0;
+        while (index < length) {
+            if (ArrayModelPrimitives.hasOwnSlot(receiver, index)) {
+                const value = receiver[index];
+                if (callback(value, index, receiver)) {
+                    result[outputIndex] = value;
+                    outputIndex++;
+                }
+            }
+            index++;
+        }
+        return result;
+    }
+
     static fromLength(length: number): any[] {
         return ArrayModelPrimitives.allocate(length);
     }

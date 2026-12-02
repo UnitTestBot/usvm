@@ -182,7 +182,9 @@ class TsUnknownCallModelCatalogTest {
 
         val expectedModelIds = listOf(
             "ts.array.concat",
+            "ts.array.every",
             "ts.array.fill",
+            "ts.array.filter",
             "ts.array.forEach",
             "ts.array.fromIterable",
             "ts.array.fromLength",
@@ -207,6 +209,7 @@ class TsUnknownCallModelCatalogTest {
             "ts.array.reverse",
             TsArrayShiftIntrinsicModel.MODEL_ID,
             "ts.array.slice",
+            "ts.array.some",
             "ts.array.unshift",
             "ts.collection.add",
             "ts.collection.clear",
