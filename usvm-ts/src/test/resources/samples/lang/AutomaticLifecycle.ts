@@ -35,3 +35,33 @@ class AutomaticLifecycle {
         return this.total;
     }
 }
+
+class AutomaticOrder {
+    static phase = 0;
+
+    constructor() {
+        AutomaticOrder.phase = 13;
+    }
+
+    observe(argument: AutomaticOrderArgument): number {
+        return argument.observed;
+    }
+}
+
+class AutomaticOrderArgument {
+    observed: number;
+
+    constructor() {
+        this.observed = AutomaticOrder.phase;
+    }
+}
+
+class AutomaticComparison {
+    static classify(argument: AutomaticComparisonArgument): number {
+        return argument.name === "preferred" ? 1 : 0;
+    }
+}
+
+class AutomaticComparisonArgument {
+    constructor(public name: string) {}
+}

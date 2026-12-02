@@ -79,5 +79,40 @@ class AutomaticLifecycleTest : TsMethodTestRunner() {
         assertEquals(expected = 1, actual = enteredMethods.count { it != null })
     }
 
+    @Test
+    fun `an argument witness runs after construction of the method receiver`() {
+        val target = scene.projectClasses.single { it.name == "AutomaticOrder" }
+        val scenarios = buildTsLifecycleScenarios(scene = scene, target = target)
+        val entry = scenarios.methods.single { it.name == "witness.observe" }
+
+        val values = TsMachine(scene = scenarios.scene, tsOptions = TsOptions()).use { machine ->
+            val analysis = machine.analyzeWithMetadata(methods = listOf(entry))
+            assertFalse(analysis.engineFailed)
+            assertTrue(analysis.unsupportedPaths.isEmpty(), analysis.unsupportedPaths.toString())
+            analysis.states.map { TsTestResolver().resolve(method = entry, state = it).returnValue }
+        }
+
+        assertEquals(setOf(13.0), values.numericValues())
+    }
+
+    @Test
+    fun `a source comparison adds one candidate beside the default construction`() {
+        val target = scene.projectClasses.single { it.name == "AutomaticComparison" }
+        val scenarios = buildTsLifecycleScenarios(scene = scene, target = target)
+
+        val values = TsMachine(scene = scenarios.scene, tsOptions = TsOptions()).use { machine ->
+            val analysis = machine.analyzeWithMetadata(methods = scenarios.methods)
+            assertFalse(analysis.engineFailed)
+            assertTrue(analysis.unsupportedPaths.isEmpty(), analysis.unsupportedPaths.toString())
+            analysis.states.associate { state ->
+                val entry = state.entrypoint
+                val result = TsTestResolver().resolve(method = entry, state = state).returnValue
+                entry.name to (result as TsTestValue.TsNumber).number
+            }
+        }
+
+        assertEquals(mapOf("witness.classify" to 0.0, "witness.classify.comparison" to 1.0), values)
+    }
+
     private fun List<TsTestValue>.numericValues(): Set<Double> = map { (it as TsTestValue.TsNumber).number }.toSet()
 }
