@@ -1639,8 +1639,7 @@ class TsSimpleValueResolver(
     private val observer: TsInterpreterObserver? = null,
 ) : EtsValue.Visitor<UExpr<out USort>?> {
 
-    private fun stopFunctionReferenceResolution(detail: String) {
-        val reason = TsRuntimeFeatureLimitationReason.FUNCTION_REFERENCE_RESOLUTION
+    private fun stopBindingResolution(reason: TsRuntimeFeatureLimitationReason, detail: String) {
         scope.doWithState {
             observer?.onRuntimeFeatureLimitationSafely(
                 TsRuntimeFeatureLimitationEvent(statement = lastStmt, reason = reason, detail = detail),
@@ -1755,22 +1754,23 @@ class TsSimpleValueResolver(
                     return readGlobal(scope, importedFile, importedName)
                 }
 
-                is SymbolResolutionResult.FileNotFound -> {
-                    logger.error { "Cannot resolve import for '$local': ${resolutionResult.reason}" }
-                    scope.assert(falseExpr)
-                    return null
-                }
+                is SymbolResolutionResult.FileNotFound -> stopBindingResolution(
+                    reason = TsRuntimeFeatureLimitationReason.VARIABLE_BINDING_RESOLUTION,
+                    detail = "Cannot resolve import for '$local': ${resolutionResult.reason}",
+                )
 
-                is SymbolResolutionResult.SymbolNotFound -> {
-                    logger.error { "Cannot find symbol '$local' in '${resolutionResult.file.name}': ${resolutionResult.reason}" }
-                    scope.assert(falseExpr)
-                    return null
-                }
+                is SymbolResolutionResult.SymbolNotFound -> stopBindingResolution(
+                    reason = TsRuntimeFeatureLimitationReason.VARIABLE_BINDING_RESOLUTION,
+                    detail = "Cannot find symbol '$local' in '${resolutionResult.file.name}': ${resolutionResult.reason}",
+                )
             }
+            return null
         }
 
-        logger.error { "Cannot resolve local variable '$local' in method: $currentMethod" }
-        scope.assert(falseExpr)
+        stopBindingResolution(
+            reason = TsRuntimeFeatureLimitationReason.VARIABLE_BINDING_RESOLUTION,
+            detail = "Cannot resolve variable '$local' in ${currentMethod.signature}",
+        )
         return null
     }
 
@@ -1794,7 +1794,8 @@ class TsSimpleValueResolver(
                 .flatMap { it.methods }
                 .filter { it.signature == signature && it.cfg.stmts.isNotEmpty() }
             if (methods.size != 1) {
-                stopFunctionReferenceResolution(
+                stopBindingResolution(
+                    reason = TsRuntimeFeatureLimitationReason.FUNCTION_REFERENCE_RESOLUTION,
                     detail = "Cannot uniquely resolve named function reference $local: " +
                         "${methods.size} executable targets",
                 )
@@ -1815,7 +1816,8 @@ class TsSimpleValueResolver(
                 .flatMap { it.methods }
                 .filter { it.name == local.name && it.cfg.stmts.isNotEmpty() }
             if (methods.size != 1) {
-                stopFunctionReferenceResolution(
+                stopBindingResolution(
+                    reason = TsRuntimeFeatureLimitationReason.FUNCTION_REFERENCE_RESOLUTION,
                     detail = "Cannot uniquely resolve anonymous function reference $local in $owner: " +
                         "${methods.size} executable targets",
                 )
