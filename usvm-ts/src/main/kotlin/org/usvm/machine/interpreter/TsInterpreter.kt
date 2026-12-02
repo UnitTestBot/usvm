@@ -28,7 +28,6 @@ import org.jacodb.ets.model.EtsStmt
 import org.jacodb.ets.model.EtsThrowStmt
 import org.jacodb.ets.model.EtsType
 import org.jacodb.ets.model.EtsUnknownType
-import org.jacodb.ets.model.EtsWellKnownSymbol
 import org.jacodb.ets.utils.CONSTRUCTOR_NAME
 import org.jacodb.ets.utils.DEFAULT_ARK_CLASS_NAME
 import org.jacodb.ets.utils.DEFAULT_ARK_METHOD_NAME
@@ -37,7 +36,6 @@ import org.jacodb.ets.utils.callExpr
 import org.usvm.StepResult
 import org.usvm.StepScope
 import org.usvm.UExpr
-import org.usvm.UHeapRef
 import org.usvm.UInterpreter
 import org.usvm.api.initializeArray
 import org.usvm.api.targets.TsTarget
@@ -50,8 +48,6 @@ import org.usvm.machine.TsEntryPointGuardResultStmt
 import org.usvm.machine.TsGraph
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsOptions
-import org.usvm.machine.TsRuntimeFeatureLimitationEvent
-import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.TsVirtualMethodCallStmt
 import org.usvm.machine.call.TsUnknownCallDispatcher
 import org.usvm.machine.call.TsUnknownCallFailureReason
@@ -74,7 +70,6 @@ import org.usvm.machine.expr.readGlobal
 import org.usvm.machine.expr.thrownValueType
 import org.usvm.machine.expr.tryApproximateInstanceCall
 import org.usvm.machine.expr.writeGlobal
-import org.usvm.machine.onRuntimeFeatureLimitationSafely
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
 import org.usvm.machine.state.lastStmt
@@ -88,7 +83,6 @@ import org.usvm.types.single
 import org.usvm.types.singleOrNull
 import org.usvm.util.executableOverloadImplementation
 import org.usvm.util.hasConstructorAllocation
-import org.usvm.util.isResolved
 import org.usvm.util.mkFieldLValue
 import org.usvm.util.resolveDeclaredInitialization
 import org.usvm.util.resolveEtsMethods
@@ -265,17 +259,8 @@ class TsInterpreter(
             TsExprApproximationResult.NoApproximation -> {}
         }
 
-        if (stmt.call.wellKnownSymbol == EtsWellKnownSymbol.ITERATOR) {
-            if (instance.sort == addressSort) {
-                visitProjectIterator(scope, stmt, receiver = instance.asExpr(addressSort))
-            } else {
-                resolver.stopRuntimeFeatureLimitation(
-                    reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED,
-                    detail = "No modeled iterator for this receiver",
-                )
-            }
-            return
-        }
+        val iteratorDispatched = tryDispatchProjectIterator(scope, stmt, graph.hierarchy, observer, resolver)
+        if (iteratorDispatched) return
 
         if (stmt.call.wellKnownSymbol != null) {
             throw UnsupportedOperationException("Symbol-keyed method dispatch requires a supported intrinsic receiver")
@@ -446,64 +431,6 @@ class TsInterpreter(
         }
 
         scope.forkMulti(conditionsWithBlocks)
-    }
-
-    private fun visitProjectIterator(
-        scope: TsStepScope,
-        stmt: TsVirtualMethodCallStmt,
-        receiver: UHeapRef,
-    ) = with(ctx) {
-        val types = scope.calcOnState { memory.typeStreamOf(receiver).take(scene.projectAndSdkClasses.size + 1) }
-        val projectTypes = if (types is TypesResult.SuccessfulTypesResult) {
-            types.types.filterIsInstance<EtsClassType>().distinct()
-        } else {
-            emptyList()
-        }
-
-        val declaredType = stmt.call.instance.type as? EtsClassType
-        val declaredOwners = if (declaredType?.isResolved() == true) {
-            graph.hierarchy.classesForType(declaredType)
-        } else {
-            emptyList()
-        }
-        val exactRuntimeType = if (types is TypesResult.SuccessfulTypesResult) {
-            types.types.singleOrNull() as? EtsClassType
-        } else {
-            null
-        }
-
-        val targets = projectTypes.mapNotNull { type ->
-            val owner = graph.hierarchy.classesForType(type).singleOrNull() ?: return@mapNotNull null
-            val hasOwnerEvidence = type == exactRuntimeType ||
-                declaredOwners.any { it in graph.hierarchy.getAncestors(owner) }
-            if (!hasOwnerEvidence) return@mapNotNull null
-
-            val method = graph.hierarchy.instanceSymbolMethod(owner, EtsWellKnownSymbol.ITERATOR)
-                ?: return@mapNotNull null
-            if (method.enclosingClass !in scene.projectClasses) return@mapNotNull null
-
-            val matchesType = scope.calcOnState {
-                mkAnd(memory.types.evalIsSubtype(receiver, type), memory.types.evalIsSupertype(receiver, type))
-            }
-            val enter: (TsState) -> Unit = { state -> state.newStmt(stmt.toConcrete(method)) }
-            matchesType to enter
-        }
-
-        val reason = TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED
-        val detail = "No modeled or declared Symbol.iterator method for this receiver"
-        if (targets.isEmpty()) {
-            exprResolverWithScope(scope).stopRuntimeFeatureLimitation(reason = reason, detail = detail)
-            return
-        }
-
-        val unmatched = mkNot(mkOr(targets.map { it.first }))
-        val unsupported: (TsState) -> Unit = { state ->
-            observer?.onRuntimeFeatureLimitationSafely(
-                TsRuntimeFeatureLimitationEvent(statement = state.lastStmt, reason = reason, detail = detail),
-            )
-            state.terminateAsUnsupported(reason = "$reason: $detail")
-        }
-        scope.forkMulti(targets + (unmatched to unsupported))
     }
 
     private fun visitConcreteMethodCall(scope: TsStepScope, stmt: TsConcreteMethodCallStmt) {
