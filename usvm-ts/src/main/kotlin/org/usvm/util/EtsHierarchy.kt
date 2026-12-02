@@ -102,6 +102,29 @@ class EtsHierarchy(private val scene: EtsScene) {
         }
     }
 
+    /** JavaScript prototype lookup follows the superclass chain, without interface declarations. */
+    internal fun classPrototypeAccessors(clazz: EtsClass, name: String): List<EtsMethod>? {
+        val hasAccessor = getAncestors(clazz).any { owner ->
+            owner.category == EtsClassCategory.CLASS &&
+                owner.methods.any { !it.isStatic && it.isAccessor && it.hasStringName(name) }
+        }
+        if (!hasAccessor) return null
+
+        var current = clazz
+        val visited = mutableSetOf<EtsClass>()
+        while (visited.add(current)) {
+            val members = current.methods.filter { !it.isStatic && it.hasStringName(name) }
+            if (members.isNotEmpty()) return members
+
+            val superclass = current.superClass ?: break
+            val candidates = resolveClassesBySignature(superclass)
+            current = candidates.singleOrNull()
+                ?: throw UnsupportedOperationException("Class accessor '$name' needs an unambiguous superclass")
+        }
+
+        throw UnsupportedOperationException("Cannot resolve class accessor '$name' in the superclass chain")
+    }
+
     /** Finds the closest instance declaration, preferring the class chain over interface declarations. */
     fun nearestInstanceMethod(clazz: EtsClass, methodName: String): EtsMethod? {
         val classes = ArrayDeque<EtsClass>()

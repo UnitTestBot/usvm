@@ -73,6 +73,10 @@ internal fun TsExprResolver.tryCaptureInstanceCall(
     if (builtinReturn) return TsExprApproximationResult.SuccessfulApproximation(mkUndefinedValue())
 
     if (reference != null) {
+        if (needsClassAccessorRead(reference, field.field.name)) {
+            return TsExprApproximationResult.NoApproximation
+        }
+
         if (!ensureSupportedArrayPrototypeAccess(reference, field.field.name)) {
             return TsExprApproximationResult.ResolveFailure
         }

@@ -42,6 +42,9 @@ internal fun TsContext.tryReadIntrinsicField(
     val dateConstructor = readIntrinsicDateConstructor(scope, instance, field.name)
     if (dateConstructor != null) return TsIntrinsicFieldResult.Handled(dateConstructor)
 
+    val projectConstructorField = readProjectClassConstructorField(scope, instance, field.name)
+    if (projectConstructorField != null) return TsIntrinsicFieldResult.Handled(projectConstructorField)
+
     return TsIntrinsicFieldResult.NotApplicable
 }
 

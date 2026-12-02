@@ -114,6 +114,10 @@ internal fun TsExprResolver.handleAssignToInstanceField(
     val instance = resolveHeapRef(scope, rawInstance) ?: return null
     if (!ensureSupportedArrayPrototypeAccess(instance, field.name)) return null
     ensureSupportedDatePrototypeAccess(instance, field.name)
+    if (field.name == PROTOTYPE_PROPERTY_NAME && allocatedNamedProjectClass(scope, instance) != null) {
+        throw UnsupportedOperationException("Project class prototype mutation is unsupported")
+    }
+    ensureProjectConstructorPropertyUnmodified(instance, field.name)
 
     val storageType = scope.calcOnState { arrayStorageType(instance, instanceLocal.type) }
     if (storageType == EtsStringType) {
@@ -227,6 +231,8 @@ fun TsContext.assignToInstanceField(
         writeInputPropertyValue(scope, unwrappedInstance, field.name, expr)
         return Unit
     }
+
+    scope.ensureNoClassAccessorWrite(unwrappedInstance, field, hierarchy)
 
     val wroteModeledErrorField = writeModeledErrorField(
         scope = scope,
@@ -353,9 +359,11 @@ internal fun TsExprResolver.handleAssignToStaticField(
     lhv: EtsStaticFieldRef,
     expr: UExpr<*>,
 ): Unit? = with(ctx) {
-    if (lhv.field.name == "prototype") {
+    val name = lhv.field.name
+    if (name == "name" || name == "prototype") {
         val constructor = classConstructorRef(lhv.field.enclosingClass)
-        if (!ensureSupportedArrayPrototypeAccess(constructor, lhv.field.name)) return null
+        if (!ensureSupportedArrayPrototypeAccess(constructor, name)) return null
+        ensureProjectConstructorPropertyUnmodified(constructor, name)
     }
 
     assignToStaticField(scope, lhv.field, expr)

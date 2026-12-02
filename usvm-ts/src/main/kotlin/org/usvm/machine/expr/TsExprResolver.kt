@@ -521,6 +521,7 @@ class TsExprResolver(
 
                 checkUndefinedOrNullPropertyRead(scope, rawInstance, operand.field.name) ?: return null
                 val instance = resolveHeapRef(scope, rawInstance) ?: return null
+                ensureProjectConstructorPropertyUnmodified(instance, operand.field.name)
 
                 val prototypeFallback = prototypeFallbackReason(instance, operand)
                 if (prototypeFallback != null) {
