@@ -14,6 +14,8 @@ import org.jacodb.ets.model.EtsReturnStmt
 import org.jacodb.ets.model.EtsStmt
 import org.jacodb.ets.model.EtsThrowStmt
 import org.jacodb.ets.utils.ANONYMOUS_METHOD_PREFIX
+import org.jacodb.ets.utils.INSTANCE_INIT_METHOD_NAME
+import org.jacodb.ets.utils.STATIC_INIT_METHOD_NAME
 import org.jacodb.ets.utils.loadEtsProjectFromIR
 import org.usvm.CoverageZone
 import org.usvm.PathSelectionStrategy
@@ -505,7 +507,9 @@ private fun runRawClassAnalysis(args: List<String>, exploratory: Boolean) {
         val automaticMethods = lifecycle?.methods.orEmpty()
         automaticEntryPoints = automaticMethods.map { it.signature.toString() }
         val directEntriesToRecord = if (exploratory && manifest.recordDirectEntryCalls) {
-            independentMethods.toSet()
+            independentMethods.filterTo(mutableSetOf()) { method ->
+                method.name != INSTANCE_INIT_METHOD_NAME && method.name != STATIC_INIT_METHOD_NAME
+            }
         } else {
             emptySet()
         }

@@ -1,5 +1,7 @@
 package org.usvm.ts.calls
 
+import org.jacodb.ets.utils.INSTANCE_INIT_METHOD_NAME
+import org.jacodb.ets.utils.STATIC_INIT_METHOD_NAME
 import org.junit.jupiter.api.io.TempDir
 import org.usvm.ts.pbt.model.JsConcreteValue
 import java.nio.file.Files
@@ -20,6 +22,8 @@ class CallsDirectEntryJournalTest {
         val inputs = Files.createDirectory(directory.resolve("inputs"))
         val source = """
             export class DirectEntry {
+                value = 7;
+
                 static chooseTwice(adapter: any): number {
                     const first = adapter.choose(11);
                     if (first !== 7) throw first;
@@ -64,6 +68,10 @@ class CallsDirectEntryJournalTest {
         assertTrue(ordinary.all {
             it.directEntryFreshResidualCalls == null && it.predictedReturn == null && it.inputMethodCalls.isEmpty()
         })
+
+        val initializers = recorded.filter { it.methodName in setOf(INSTANCE_INIT_METHOD_NAME, STATIC_INIT_METHOD_NAME) }
+        assertTrue(initializers.isNotEmpty())
+        assertTrue(initializers.all { it.directEntryFreshResidualCalls == null && it.predictedReturn == null })
 
         val choices = recorded.filter { it.methodName == "chooseTwice" }
         val completed = choices.filter {
