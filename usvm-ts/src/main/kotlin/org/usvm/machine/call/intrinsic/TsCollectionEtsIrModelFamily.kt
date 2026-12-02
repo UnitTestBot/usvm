@@ -21,6 +21,7 @@ import org.usvm.machine.call.TsUnknownCallModelSuccessor
 import org.usvm.machine.call.TsUnknownCallTarget
 import org.usvm.machine.call.hasBuiltinGlobalOwner
 import org.usvm.machine.call.loadBundledEtsIrUnknownCallModelArtifact
+import org.usvm.machine.call.nativeSetConstructorSignature
 import org.usvm.machine.expr.TsCollectionKind
 import org.usvm.machine.expr.newModeledCollection
 import org.usvm.machine.state.TsState
@@ -84,16 +85,26 @@ internal object TsCollectionEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
     private fun constructor(kind: TsCollectionKind, name: String): TsUnknownCallModel {
         val entry = if (kind == TsCollectionKind.MAP) "mapConstructor" else "setConstructor"
         val initialize = if (kind == TsCollectionKind.MAP) "initializeMap" else "initializeSet"
-        val signature = EtsClassSignature.UNKNOWN.copy(name = name)
+        val legacySignature = EtsClassSignature.UNKNOWN.copy(name = name)
         return TsEtsIrUnknownCallModel(
             id = "ts.${name.lowercase()}.constructor",
             target = TsUnknownCallTarget(methodName = CONSTRUCTOR_NAME, enclosingClassName = name),
             artifact = artifact(entry),
             inputAdapter = TsEtsIrUnknownCallModelInputAdapter { state, call ->
+                val signature = call.callee.enclosingClass
+                val verifiedSet = kind == TsCollectionKind.SET && signature == nativeSetConstructorSignature
+                val legacy = signature == legacySignature
+                if (!verifiedSet && !legacy) return@TsEtsIrUnknownCallModelInputAdapter null
+
+                // An unresolved legacy owner cannot distinguish native storage from a project declaration.
+                val ambiguousLegacySet = kind == TsCollectionKind.SET && legacy &&
+                    state.ctx.scene.projectClasses.any { it.name == name }
+                if (ambiguousLegacySet) return@TsEtsIrUnknownCallModelInputAdapter null
+
                 val receiver = call.receiver?.resolved as? UConcreteHeapRef
                     ?: return@TsEtsIrUnknownCallModelInputAdapter null
                 val runtimeType = state.memory.typeStreamOf(receiver).singleOrNull()
-                if (call.callee.enclosingClass != signature || runtimeType != EtsClassType(signature)) {
+                if (runtimeType != EtsClassType(signature)) {
                     return@TsEtsIrUnknownCallModelInputAdapter null
                 }
                 val arguments = call.arguments.map { it.resolved ?: return@TsEtsIrUnknownCallModelInputAdapter null }

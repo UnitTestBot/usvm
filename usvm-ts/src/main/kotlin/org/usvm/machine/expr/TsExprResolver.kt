@@ -1569,9 +1569,9 @@ class TsExprResolver(
             return@with allocateRegExpLiteral(checkNotNull(classType))
         }
 
-        // Try to resolve the concrete type if possible.
-        // Otherwise, create an object with UnclearRefType
-        val resolvedType = if (expr.type.isResolved()) {
+        // Standard-library and project Set allocations can have the same name but different owners.
+        val isSetAllocation = classType?.signature?.name == "Set"
+        val resolvedType = if (!isSetAllocation && expr.type.isResolved()) {
             scene.projectAndSdkClasses
                 .singleOrNull { it.name == expr.type.typeName }?.type
                 ?: expr.type

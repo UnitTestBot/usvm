@@ -3,6 +3,7 @@ package org.usvm.machine.call
 import org.jacodb.ets.model.EtsAnyType
 import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsClassSignature
+import org.jacodb.ets.model.EtsFileSignature
 import org.jacodb.ets.model.EtsFunctionType
 import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsMethodSignature
@@ -18,6 +19,12 @@ import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.machine.TsContext
 import org.usvm.util.EtsHierarchy
+
+/** Constructor binding emitted for a verified Set value from the bundled TypeScript library. */
+internal val nativeSetConstructorSignature = EtsClassSignature(
+    name = "Set",
+    file = EtsFileSignature(projectName = "", fileName = "lib.es2015.collection.d.ts"),
+)
 
 internal fun hasBuiltinGlobalOwner(
     owner: EtsValue,
