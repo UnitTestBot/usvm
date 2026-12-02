@@ -1,38 +1,50 @@
 package org.usvm.test
 
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.usvm.util.RealTimeStopwatch
-import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class RealTimeStopwatchTests {
+    private val timeSource = TestTimeSource()
+    private val stopwatch = RealTimeStopwatch(timeSource)
 
     @Test
-    fun smokeTest() {
-        val stopwatch = RealTimeStopwatch()
+    fun `reads elapsed time while running and ignores repeated start`() {
         stopwatch.start()
-        TimeUnit.MILLISECONDS.sleep(400)
-        stopwatch.stop()
-        assert(stopwatch.elapsed.inWholeMilliseconds in 300..500)
+        timeSource += 400.milliseconds
+        stopwatch.start()
+        timeSource += 200.milliseconds
+
+        assertEquals(600.milliseconds, stopwatch.elapsed)
     }
 
     @Test
-    fun elapsedWithoutStopTest() {
-        val stopwatch = RealTimeStopwatch()
+    fun `accumulates only running periods`() {
         stopwatch.start()
-        TimeUnit.MILLISECONDS.sleep(400)
-        assert(stopwatch.elapsed.inWholeMilliseconds in 300..1000)
+        timeSource += 400.milliseconds
+        stopwatch.stop()
+        timeSource += 500.milliseconds
+        stopwatch.stop()
+        stopwatch.start()
+        timeSource += 100.milliseconds
+        stopwatch.stop()
+
+        assertEquals(500.milliseconds, stopwatch.elapsed)
     }
 
     @Test
-    fun multiplePeriodsTest() {
-        val stopwatch = RealTimeStopwatch()
+    fun `reset discards elapsed time and stops a running watch`() {
         stopwatch.start()
-        TimeUnit.MILLISECONDS.sleep(400)
-        stopwatch.stop()
-        TimeUnit.MILLISECONDS.sleep(500)
-        stopwatch.start()
-        TimeUnit.MILLISECONDS.sleep(100)
-        stopwatch.stop()
-        assert(stopwatch.elapsed.inWholeMilliseconds in 450..600)
+        timeSource += 100.milliseconds
+
+        stopwatch.reset()
+        timeSource += 100.milliseconds
+
+        assertEquals(Duration.ZERO, stopwatch.elapsed)
+        assertFalse(stopwatch.isRunning)
     }
 }
