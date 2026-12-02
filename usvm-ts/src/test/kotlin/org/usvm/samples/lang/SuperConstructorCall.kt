@@ -50,6 +50,17 @@ class SuperConstructorCall : TsMethodTestRunner() {
     }
 
     @Test
+    fun `implicit constructors forward empty and populated rest parameters through the superclass chain`() {
+        val method = getMethod(methodName = "implicitRestSuper")
+
+        discoverProperties<TsTestValue.TsNumber>(
+            method = method,
+            { result -> result eq 326401 },
+            invariants = arrayOf({ result -> result eq 326401 }),
+        )
+    }
+
+    @Test
     fun `allocated receiver initializes every declared superclass in order`() {
         val method = getMethod(methodName = "nestedSuper")
 
