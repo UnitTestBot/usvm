@@ -110,15 +110,22 @@ class TsTestResolver(
     ): TsResolvedResidualInputs {
         prepareForResolve(state)
         val method = state.entrypoint
-        val scope = memoryScope(method = method, state = state, inputValues = inputValues, receiverValue = receiverValue)
+        val scope = memoryScope(
+            method = method,
+            state = state,
+            inputValues = inputValues,
+            receiverValue = receiverValue,
+        )
         val hasReceiver = !method.isStatic && method.name != "constructor"
         val inputs = scope.withMode(ResolveMode.MODEL) {
             resolveState(includeReceiver = hasReceiver, resolveEnvironment = resolveEnvironment)
         }
         val calls = runCatching {
             check(state.recordsFreshInputMethods) { "Input method recording was not enabled for the entry" }
-            check(state.freshResidualCallCount == state.freshResidualCalls.size) {
-                "Only ${state.freshResidualCalls.size} of ${state.freshResidualCallCount} fresh calls can supply input methods"
+            val totalCount = state.freshResidualCallCount
+            val recordedCount = state.freshResidualCalls.size
+            check(totalCount == recordedCount) {
+                "Only $recordedCount of $totalCount fresh calls can supply input methods"
             }
             scope.withMode(ResolveMode.CURRENT) {
                 state.freshResidualCalls.map { call ->
