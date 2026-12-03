@@ -25,6 +25,67 @@ test('joint array-index generator keeps index within the generated array', () =>
   assert.ok(samples.some(([values, index]) => Array.isArray(values) && values.length > 1 && index === 1));
 });
 
+test('related numeric input sampling preserves domain bounds and nondeterministic support', () => {
+  const manifest = {
+    propertyId: 'example.related-numbers',
+    predicate: { module: 'example.ts', exportName: 'property', executionKind: 'sync' as const },
+    inputs: [
+      { name: 'a', domain: { kind: 'integer', min: 100, max: 110 } },
+      { name: 'b', domain: { kind: 'integer', min: 101, max: 120 } },
+      { name: 'c', domain: { kind: 'integer', min: 101, max: 130 } },
+      { name: 'flag', domain: { kind: 'boolean' } },
+    ],
+  };
+  const arbitrary = buildPropertyArbitrary(manifest, 'related-numbers');
+  const sampling = { seed: 57, numRuns: 400 };
+
+  const samples = fc.sample(arbitrary, sampling);
+
+  assert.deepEqual(samples, fc.sample(arbitrary, sampling));
+  assert.ok(samples.every(([a, b, c, flag]) =>
+    boundedInteger(a, 100, 110) && boundedInteger(b, 101, 120)
+    && boundedInteger(c, 101, 130) && typeof flag === 'boolean'));
+  assert.ok(samples.some(([a, b, c]) => a === b && b === c));
+  assert.ok(samples.some(([a, b]) => typeof a === 'number' && b === a + 1));
+  assert.ok(samples.some(([a]) => a === 100));
+  assert.ok(samples.some(([, b]) => b === 120));
+  assert.ok(samples.some(([, , c]) => c === 130));
+  assert.ok(samples.some(([, , , flag]) => flag === false));
+  assert.ok(samples.some(([, , , flag]) => flag === true));
+});
+
+test('integer offsets respect fractional boundaries and preserve original floating-point values', () => {
+  const manifest = {
+    propertyId: 'example.related-fractional-bounds',
+    predicate: { module: 'example.ts', exportName: 'property', executionKind: 'sync' as const },
+    inputs: [
+      { name: 'a', domain: { kind: 'integer', min: -2, max: 2 } },
+      {
+        name: 'b',
+        domain: { kind: 'number', min: taggedNumber(Number.MIN_VALUE), max: taggedNumber(1), allowNaN: false },
+      },
+      {
+        name: 'c',
+        domain: {
+          kind: 'number', min: { value: 'negative-infinity' }, max: { value: 'positive-infinity' }, allowNaN: true,
+        },
+      },
+    ],
+  };
+
+  const samples = fc.sample(buildPropertyArbitrary(manifest, 'related-numbers'), { seed: 28, numRuns: 500 });
+
+  assert.ok(samples.every(([a, b]) =>
+    boundedInteger(a, -2, 2) && typeof b === 'number' && b >= Number.MIN_VALUE && b <= 1));
+  assert.ok(samples.some(([, b]) => typeof b === 'number' && b > 0 && b < 1));
+  assert.ok(samples.some(([, , c]) => Number.isNaN(c)));
+  assert.ok(samples.some(([, , c]) => Object.is(c, -0)));
+});
+
+function boundedInteger(value: unknown, min: number, max: number): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
 test('bounded integers use a real fast-check arbitrary', () => {
   const samples = sample({ kind: 'integer', min: -3, max: 7 });
 
