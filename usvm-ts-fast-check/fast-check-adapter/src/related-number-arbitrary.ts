@@ -14,6 +14,8 @@ interface NumericSlot extends NumericRange {
 
 const smallOffsets = [-1, 1, -2, 2];
 const commonAnchors = [0, 1, -1, 2, -2, 4, 8, 16];
+// Keep the original pair-selection stream for small signatures.
+const maxEagerNumericSlots = 16;
 
 /** Adds sampling bias without changing the underlying input support. */
 export function relatedNumberArbitrary(
@@ -35,23 +37,24 @@ export function relatedNumberArbitrary(
     }
   }
 
+  const enriched = fc.tuple(...enrichedSlots);
   const branches = [
     { weight: 2, arbitrary: independent },
-    { weight: 2, arbitrary: fc.tuple(...enrichedSlots) },
+    { weight: 2, arbitrary: enriched },
   ];
 
-  const pairs = numericSlots.flatMap((left, position) =>
-    numericSlots.slice(position + 1).flatMap((right) => relatedPair(left, right, enrichedSlots)));
-  if (pairs.length !== 0) {
-    branches.push({ weight: 4, arbitrary: fc.oneof(...pairs) });
+  const pairs = pairArbitrary(numericSlots, enriched);
+  if (pairs !== undefined) {
+    branches.push({ weight: 4, arbitrary: pairs });
   }
 
   if (numericSlots.length > 2) {
-    const repeated = sharedValue(intersection(numericSlots), numericSlots.flatMap(anchorsIn));
+    const preferred = numericSlots.length <= maxEagerNumericSlots ? numericSlots.flatMap(anchorsIn) : [];
+    const repeated = sharedValue(intersection(numericSlots), preferred);
     if (repeated !== undefined) {
       branches.push({
         weight: 2,
-        arbitrary: fc.tuple(fc.tuple(...enrichedSlots), repeated).map(([values, anchor]) => {
+        arbitrary: fc.tuple(enriched, repeated).map(([values, anchor]) => {
           const repeatedValues = [...values];
           for (const { index } of numericSlots) repeatedValues[index] = anchor;
           return repeatedValues;
@@ -63,11 +66,38 @@ export function relatedNumberArbitrary(
   return fc.oneof(...branches);
 }
 
+function pairArbitrary(
+  slots: NumericSlot[],
+  enriched: fc.Arbitrary<JsConcreteValue[]>,
+): fc.Arbitrary<JsConcreteValue[]> | undefined {
+  if (slots.length < 2) return undefined;
+
+  if (slots.length <= maxEagerNumericSlots) {
+    const pairs: fc.Arbitrary<JsConcreteValue[]>[] = [];
+    for (const [position, left] of slots.entries()) {
+      for (const right of slots.slice(position + 1)) {
+        const related = relatedPair(left, right, enriched);
+        if (related !== undefined) pairs.push(related);
+      }
+    }
+    return pairs.length === 0 ? undefined : fc.oneof(...pairs);
+  }
+
+  const firstIndex = fc.integer({ min: 0, max: slots.length - 1 });
+  const otherIndex = fc.integer({ min: 0, max: slots.length - 2 });
+  return fc.tuple(firstIndex, otherIndex).chain(([first, other]) => {
+    const second = other >= first ? other + 1 : other;
+    const left = slots[Math.min(first, second)]!;
+    const right = slots[Math.max(first, second)]!;
+    return relatedPair(left, right, enriched) ?? enriched;
+  });
+}
+
 function relatedPair(
   left: NumericSlot,
   right: NumericSlot,
-  slots: fc.Arbitrary<JsConcreteValue>[],
-): fc.Arbitrary<JsConcreteValue[]>[] {
+  enriched: fc.Arbitrary<JsConcreteValue[]>,
+): fc.Arbitrary<JsConcreteValue[]> | undefined {
   const pairs: fc.Arbitrary<[number, number]>[] = [];
   const anchors = [...anchorsIn(left), ...anchorsIn(right)];
   const equality = sharedValue(intersection([left, right]), anchors);
@@ -89,14 +119,14 @@ function relatedPair(
     }
   }
 
-  if (pairs.length === 0) return [];
+  if (pairs.length === 0) return undefined;
 
-  return [fc.tuple(fc.tuple(...slots), fc.oneof(...pairs)).map(([values, [first, second]]) => {
+  return fc.tuple(enriched, fc.oneof(...pairs)).map(([values, [first, second]]) => {
     const relatedValues = [...values];
     relatedValues[left.index] = first;
     relatedValues[right.index] = second;
     return relatedValues;
-  })];
+  });
 }
 
 function sharedValue(range: NumericRange, preferred: number[]): fc.Arbitrary<number> | undefined {
@@ -129,11 +159,11 @@ function contains(range: NumericRange, value: number): boolean {
 }
 
 function intersection(slots: NumericSlot[]): NumericRange {
-  return {
-    min: Math.max(...slots.map((slot) => slot.min)),
-    max: Math.min(...slots.map((slot) => slot.max)),
-    integer: slots.some((slot) => slot.integer),
-  };
+  return slots.reduce<NumericRange>((shared, slot) => ({
+    min: Math.max(shared.min, slot.min),
+    max: Math.min(shared.max, slot.max),
+    integer: shared.integer || slot.integer,
+  }), { min: Number.NEGATIVE_INFINITY, max: Number.POSITIVE_INFINITY, integer: false });
 }
 
 function numericRange(domain: unknown): NumericRange | undefined {

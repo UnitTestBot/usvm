@@ -54,6 +54,45 @@ test('related numeric input sampling preserves domain bounds and nondeterministi
   assert.ok(samples.some(([, , , flag]) => flag === true));
 });
 
+test('wide numeric signatures sample overlapping and disjoint domains within their bounds', () => {
+  const width = 256;
+  const manifest = {
+    propertyId: 'example.wide-related-numbers',
+    predicate: { module: 'example.ts', exportName: 'property', executionKind: 'sync' as const },
+    inputs: Array.from({ length: width }, (_, index) => ({
+      name: `value${index}`,
+      domain: index % 2 === 0
+        ? { kind: 'integer', min: 1000, max: 900_000_000 }
+        : { kind: 'integer', min: -900_000_000, max: -1000 },
+    })),
+  };
+  const arbitrary = buildPropertyArbitrary(manifest, 'related-numbers');
+  const options = { seed: 736, numRuns: 100 };
+  const samples = fc.sample(arbitrary, options);
+
+  assert.deepEqual(samples, fc.sample(arbitrary, options));
+  assert.ok(samples.every((sample) => sample.length === width && sample.every((value, index) => {
+    const { min, max } = manifest.inputs[index]!.domain;
+    return boundedInteger(value, min, max);
+  })));
+
+  const related = (values: unknown[]): boolean => {
+    const seen = new Set<number>();
+    for (const value of values) {
+      if (typeof value !== 'number') continue;
+      if (seen.has(value) && Math.abs(value) > 1_000_000 && Math.abs(value) < 899_999_990) return true;
+      seen.add(value);
+    }
+    return false;
+  };
+  const result = fc.check(fc.property(arbitrary, (values) => !related(values)), options);
+  assert.equal(result.failed, true);
+  const replay = fc.check(fc.property(arbitrary, (values) => !related(values)), {
+    seed: result.seed, path: result.counterexamplePath!, numRuns: options.numRuns,
+  });
+  assert.deepEqual(replay.counterexample, result.counterexample);
+});
+
 test('integer offsets respect fractional boundaries and preserve original floating-point values', () => {
   const manifest = {
     propertyId: 'example.related-fractional-bounds',
