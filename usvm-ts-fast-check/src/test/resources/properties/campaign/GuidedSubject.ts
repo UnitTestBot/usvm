@@ -17,3 +17,14 @@ export function nested(value: number): number {
         return 2;
     }
 }
+
+export class Severity {
+    public code(value: number): number {
+        switch (value) {
+            case 42:
+                return 3;
+            default:
+                return 1;
+        }
+    }
+}

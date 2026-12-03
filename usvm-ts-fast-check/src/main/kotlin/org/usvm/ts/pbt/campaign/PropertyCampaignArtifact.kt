@@ -27,6 +27,7 @@ data class PropertyCampaignArtifact(
     val pbtAllocationMillis: Long? = null,
     val shrinkWitness: Boolean = true,
     val completedInputLimit: Int = 0,
+    val statementCoverageFeedback: Boolean = false,
 ) {
     init {
         val resultProperties = listOfNotNull(

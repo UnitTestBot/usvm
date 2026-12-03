@@ -3,6 +3,7 @@ package org.usvm.ts.pbt.usvm
 import kotlinx.serialization.Serializable
 import org.usvm.ts.pbt.backend.PropertyCoverageArtifact
 import org.usvm.ts.pbt.backend.PropertyRunResult
+import org.usvm.ts.pbt.backend.SourceRange
 import org.usvm.ts.pbt.backend.WitnessNativeReplay
 import org.usvm.ts.pbt.model.JsConcreteValue
 
@@ -11,6 +12,8 @@ data class UsvmCoverageFeedback(
     val initialCoverage: PropertyCoverageArtifact?,
     val nativeReplay: ((inputs: List<JsConcreteValue>) -> WitnessNativeReplay?)? = null,
     val replay: (inputs: List<JsConcreteValue>) -> PropertyRunResult? = { null },
+    /** Also guide on exactly mapped source statement records with zero native hits. */
+    val includeStatements: Boolean = false,
 ) {
     constructor(
         initialCoverage: PropertyCoverageArtifact?,
@@ -38,6 +41,10 @@ data class UsvmCoverageEdge(
     val outcome: Boolean,
 )
 
+/** The exact native source record used to confirm a statement goal. */
+@Serializable
+data class UsvmCoverageStatement(val path: String, val range: SourceRange)
+
 /** A real queue decision made during the original predicate analysis. */
 @Serializable
 data class UsvmEdgeSelection(
@@ -49,6 +56,8 @@ data class UsvmEdgeSelection(
     val distance: Int?,
     val originalObjectiveTurn: Boolean,
     val traversedGoals: Set<UsvmCoverageEdge>,
+    val statementGoal: UsvmCoverageStatement? = null,
+    val traversedStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
 )
 
 /** Concrete confirmation outcomes; none except CONFIRMED can add edges. */
@@ -56,6 +65,7 @@ data class UsvmEdgeSelection(
 enum class UsvmEdgeReplayStatus {
     CONFIRMED,
     EDGE_MISMATCH,
+    STATEMENT_MISMATCH,
     REJECTED_OR_INCOMPATIBLE,
     NOT_RUN,
     REPLAY_FAILED,
@@ -69,6 +79,8 @@ data class UsvmEdgeReplay(
     val additions: Set<UsvmCoverageEdge>,
     val remainingGoals: Set<UsvmCoverageEdge>,
     val elapsedMillis: Long,
+    val statementAdditions: Set<UsvmCoverageStatement> = emptySet(),
+    val remainingStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
 )
 
 /** Bounded history; symbolic reachability never updates [confirmedCovered]. */
@@ -86,4 +98,9 @@ data class UsvmEdgeGuidanceTrace(
     val replays: List<UsvmEdgeReplay>,
     val diagnostics: List<String>,
     val elapsedMillis: Long,
+    val initialStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
+    /** Previously zero-hit source records confirmed by native replay. */
+    val confirmedStatements: Set<UsvmCoverageStatement> = emptySet(),
+    val remainingStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
+    val attemptedStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
 )

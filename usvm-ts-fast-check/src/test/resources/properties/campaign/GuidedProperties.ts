@@ -1,4 +1,4 @@
-import { branch, nested } from './GuidedSubject';
+import { branch, nested, Severity } from './GuidedSubject';
 
 export function branchHolds(value: number): boolean {
     return branch(value) > 0;
@@ -21,4 +21,8 @@ export function growthLimit(value: number): boolean {
     const array = [1];
     array[value] = 2;
     return array.length > 0;
+}
+
+export function severityHolds(value: number): boolean {
+    return new Severity().code(value) > 0;
 }

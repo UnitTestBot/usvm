@@ -61,6 +61,35 @@ class GuidedPropertyCampaignTest {
     }
 
     @Test
+    fun `native statement evidence directs a replay when the source switch supplies no exact edge`() {
+        val baseline = run(exportName = "severityHolds", examples = listOf(1))
+        val combined = run(
+            exportName = "severityHolds",
+            examples = listOf(1),
+            statementCoverageFeedback = true,
+        )
+
+        val baselineTrace = assertNotNull(baseline.result.symbolic?.edgeGuidance)
+        val combinedTrace = assertNotNull(combined.result.symbolic?.edgeGuidance)
+        assertTrue(baselineTrace.initialGoals.isEmpty())
+        assertTrue(baselineTrace.replays.isEmpty())
+        assertTrue(combinedTrace.initialGoals.isEmpty())
+        val rare = combinedTrace.initialStatementGoals.single { statement ->
+            val sourceLine = Files.readAllLines(root.resolve("GuidedSubject.ts"))[statement.range.start.line - 1]
+            sourceLine.trim() == "return 3;"
+        }
+        val selected = combinedTrace.selections.any { it.statementGoal == rare && !it.originalObjectiveTurn }
+        assertTrue(selected, combinedTrace.toString())
+        val replay = combinedTrace.replays.single { rare in it.statementAdditions }
+        assertEquals(UsvmEdgeReplayStatus.CONFIRMED, replay.status)
+        assertEquals(listOf(JsConcreteValue.number(42.0)), replay.inputs)
+        assertTrue(rare in combinedTrace.attemptedStatementGoals)
+        assertTrue(rare in combinedTrace.confirmedStatements)
+        assertTrue(rare !in combinedTrace.remainingStatementGoals)
+        assertEquals(UsvmPropertySearchStatus.NO_VIOLATION_REACHED, combined.result.symbolic?.status)
+    }
+
+    @Test
     fun `saturated coverage still finds and natively confirms an original defect and saves the full trace`() {
         val artifact = run(exportName = "branchDifferent", examples = listOf(-1, 3), shrinkWitness = false)
         val path = Files.createTempFile("guided-campaign-", ".json")
@@ -154,6 +183,7 @@ class GuidedPropertyCampaignTest {
         exportName: String,
         examples: List<Int>,
         shrinkWitness: Boolean = true,
+        statementCoverageFeedback: Boolean = false,
     ) = runner.runArtifact(
         property = property(exportName),
         mode = PropertyCampaignMode.COVERAGE_FEEDBACK,
@@ -164,6 +194,7 @@ class GuidedPropertyCampaignTest {
         ),
         pbtAllocationMillis = 15_000,
         shrinkWitness = shrinkWitness,
+        statementCoverageFeedback = statementCoverageFeedback,
     )
 
     private fun property(exportName: String) = PropertyDefinition(

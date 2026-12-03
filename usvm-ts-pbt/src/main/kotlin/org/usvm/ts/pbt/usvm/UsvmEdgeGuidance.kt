@@ -20,7 +20,6 @@ import org.usvm.ts.pbt.backend.WitnessNativeReplay
 import org.usvm.ts.pbt.backend.WitnessOracleOutcome
 import org.usvm.ts.pbt.coverage.captureCoverageIdentity
 import org.usvm.ts.pbt.manifest.PropertyManifest
-import org.usvm.ts.pbt.mapping.EtsBranchArmTarget
 import org.usvm.ts.pbt.mapping.EtsCoverageMapping
 import org.usvm.ts.pbt.mapping.EtsMappingStatus
 import org.usvm.ts.pbt.mapping.PropertyEtsMapper
@@ -31,7 +30,7 @@ import java.util.concurrent.CancellationException
 import kotlin.random.Random
 import kotlin.time.TimeSource
 
-/** Owns only exact concrete edge evidence and a seeded NURS scheduling hint, never path constraints. */
+/** Schedules goals derived from concrete coverage without adding path constraints. */
 internal class UsvmEdgeGuidance(
     private val scene: EtsScene,
     private val manifest: PropertyManifest,
@@ -43,10 +42,11 @@ internal class UsvmEdgeGuidance(
     private val roots = mapping.provenance.sourceRoots.map(Path::of)
     private val started = TimeSource.Monotonic.markNow()
     private val identity = captureCoverageIdentity(manifest, roots)
-    private val targets = linkedMapOf<UsvmCoverageEdge, EtsBranchArmTarget>()
-    private val covered = linkedSetOf<UsvmCoverageEdge>()
-    private val attempted = linkedSetOf<UsvmCoverageEdge>()
-    private val attemptsByGoal = hashMapOf<UsvmCoverageEdge, Int>()
+    private val targets = linkedMapOf<Goal, GoalTarget>()
+    private val goalsBySite = hashMapOf<EtsStmt, MutableSet<Goal>>()
+    private val covered = linkedSetOf<Goal>()
+    private val attempted = linkedSetOf<Goal>()
+    private val attemptsByGoal = hashMapOf<Goal, Int>()
     private val replayedInputs = hashSetOf<List<JsConcreteValue>>()
     private val selections = mutableListOf<UsvmEdgeSelection>()
     private val replays = mutableListOf<UsvmEdgeReplay>()
@@ -54,18 +54,24 @@ internal class UsvmEdgeGuidance(
     private var revision = 0
     private var omittedSelections = 0
     private val evidenceStatus: UsvmCoverageEvidenceStatus
-    private val initialCovered: Set<UsvmCoverageEdge>
-    private val initialGoals: Set<UsvmCoverageEdge>
+    private val initialCovered: Set<Goal>
+    private val initialGoals: Set<Goal>
 
     init {
         val evidence = evaluateEvidence(feedback.initialCoverage)
         evidenceStatus = evidence.status
-        evidence.edges.forEach { (edge, target, hits) ->
-            targets[edge] = target
-            if (hits > 0) covered += edge
+        evidence.observations.forEach { (goal, target, hits) ->
+            addTarget(goal, target)
+            if (hits > 0) covered += goal
         }
         initialCovered = covered.toSet()
         initialGoals = pendingGoals()
+    }
+
+    private fun addTarget(goal: Goal, target: GoalTarget) {
+        if (targets.putIfAbsent(goal, target) != null) return
+
+        target.sites.forEach { site -> goalsBySite.getOrPut(site) { linkedSetOf() } += goal }
     }
 
     private fun evaluateEvidence(coverage: PropertyCoverageArtifact?): CoverageEvidence {
@@ -89,7 +95,7 @@ internal class UsvmEdgeGuidance(
         }
 
         val mapped = mapper().map(manifest, coverage).coverage
-        val exact = exactEdges(mapped)
+        val exact = observations(mapped)
         val mappingDiagnostics = mapped.diagnostics + mapped.branches.flatMap { branch ->
             branch.mapping.diagnostics + branch.arms.flatMap { it.mapping.diagnostics }
         }
@@ -97,17 +103,36 @@ internal class UsvmEdgeGuidance(
         if (exact.isEmpty()) return CoverageEvidence(status = UsvmCoverageEvidenceStatus.UNSUPPORTED)
 
         val unknownBranches = mapped.branches.any { it.mapping.status != EtsMappingStatus.EXACT }
-        val status = if (unknownBranches || mapped.diagnostics.isNotEmpty()) {
+        val unknownStatements = feedback.includeStatements && mapped.statements.any {
+            it.mapping.status != EtsMappingStatus.EXACT
+        }
+        val status = if (unknownBranches || unknownStatements || mapped.diagnostics.isNotEmpty()) {
             UsvmCoverageEvidenceStatus.PARTIAL
         } else {
             UsvmCoverageEvidenceStatus.EXACT
         }
-        return CoverageEvidence(status = status, edges = exact)
+        return CoverageEvidence(status = status, observations = exact)
     }
 
     private fun mapper() = PropertyEtsMapper(scene = scene, sourceRoots = roots)
 
-    private fun exactEdges(mapped: EtsCoverageMapping): List<ObservedEdge> {
+    private fun observations(mapped: EtsCoverageMapping): List<Observation> {
+        val edges = exactEdges(mapped)
+        if (!feedback.includeStatements) return edges
+
+        val statements = mapped.statements.mapNotNull { statement ->
+            val sourcePath = statement.location?.path ?: return@mapNotNull null
+            if (sourcePath !in identity.sourceSha256) return@mapNotNull null
+            if (statement.mapping.status != EtsMappingStatus.EXACT) return@mapNotNull null
+
+            val id = UsvmCoverageStatement(path = sourcePath, range = statement.coverage.location)
+            val sites = statement.mapping.targets.mapTo(linkedSetOf()) { it.statement }
+            Observation(goal = Goal.Statement(id), target = GoalTarget(sites), hits = statement.coverage.hits)
+        }
+        return edges + statements
+    }
+
+    private fun exactEdges(mapped: EtsCoverageMapping): List<Observation> {
         return mapped.branches.flatMap { branch ->
             val sourcePath = branch.location?.path
             if (sourcePath !in identity.sourceSha256) return@flatMap emptyList()
@@ -126,7 +151,12 @@ internal class UsvmEdgeGuidance(
                         successorIndex = method.cfg.stmts.indexOf(target.successor),
                         outcome = target.outcome,
                     )
-                    ObservedEdge(edge = edge, target = target, hits = arm.coverage.hits)
+                    val edgeTarget = GoalTarget(sites = setOf(target.condition), successor = target.successor)
+                    Observation(
+                        goal = Goal.Edge(edge),
+                        target = edgeTarget,
+                        hits = arm.coverage.hits,
+                    )
                 }
             }
         }
@@ -150,8 +180,10 @@ internal class UsvmEdgeGuidance(
         replays += UsvmEdgeReplay(
             inputs = inputs,
             status = decision.status,
-            additions = decision.additions,
-            remainingGoals = pendingGoals(),
+            additions = decision.additions.edges(),
+            remainingGoals = pendingGoals().edges(),
+            statementAdditions = decision.additions.statements(),
+            remainingStatementGoals = pendingGoals().statements(),
             elapsedMillis = replayStarted.elapsedNow().inWholeMilliseconds,
         )
     }
@@ -161,7 +193,7 @@ internal class UsvmEdgeGuidance(
     @Suppress("TooGenericExceptionCaught")
     private fun replay(
         inputs: List<JsConcreteValue>,
-        claimed: Set<UsvmCoverageEdge>,
+        claimed: Set<Goal>,
         expectsViolation: Boolean,
     ): ReplayDecision = try {
         val nativeReplay = feedback.nativeReplay
@@ -195,7 +227,7 @@ internal class UsvmEdgeGuidance(
     private fun confirmReplay(
         result: PropertyRunResult,
         inputs: List<JsConcreteValue>,
-        claimed: Set<UsvmCoverageEdge>,
+        claimed: Set<Goal>,
         expectsViolation: Boolean,
     ): ReplayDecision {
         val coverage = result.coverage
@@ -210,7 +242,7 @@ internal class UsvmEdgeGuidance(
 
     private fun confirmNativeReplay(
         result: WitnessNativeReplay,
-        claimed: Set<UsvmCoverageEdge>,
+        claimed: Set<Goal>,
         expectsViolation: Boolean,
     ): ReplayDecision {
         result.diagnostic?.let { diagnostics += "Native replay: $it" }
@@ -229,14 +261,27 @@ internal class UsvmEdgeGuidance(
 
     private fun confirmCoverage(
         coverage: PropertyCoverageArtifact,
-        claimed: Set<UsvmCoverageEdge>,
+        claimed: Set<Goal>,
     ): ReplayDecision {
         val mapped = mapper().map(manifest, coverage).coverage
-        val observed = exactEdges(mapped)
-        val confirmed = observed.filter { it.hits > 0 }.mapTo(hashSetOf()) { it.edge }
-        if (!confirmed.containsAll(claimed)) return ReplayDecision(status = UsvmEdgeReplayStatus.EDGE_MISMATCH)
+        val observed = observations(mapped)
+        val confirmed = observed.filter { observation ->
+            // Native replay can discover new edges. Statement goals are frozen by the PBT report.
+            observation.hits > 0 && (observation.goal is Goal.Edge || observation.goal in targets)
+        }.mapTo(hashSetOf()) { it.goal }
+        val unmatched = claimed - confirmed
+        if (unmatched.isNotEmpty()) {
+            val status = if (unmatched.any { it is Goal.Edge }) {
+                UsvmEdgeReplayStatus.EDGE_MISMATCH
+            } else {
+                UsvmEdgeReplayStatus.STATEMENT_MISMATCH
+            }
+            return ReplayDecision(status = status)
+        }
 
-        observed.forEach { targets.putIfAbsent(it.edge, it.target) }
+        observed.forEach { observation ->
+            if (observation.goal is Goal.Edge) addTarget(observation.goal, observation.target)
+        }
         val additions = confirmed - covered
         covered += additions
         if (additions.isNotEmpty()) revision += 1
@@ -265,51 +310,68 @@ internal class UsvmEdgeGuidance(
         return sameBackend && fresh && sameRuntime
     }
 
-    private fun pendingGoals(): Set<UsvmCoverageEdge> = targets.keys - covered
+    private fun pendingGoals(): Set<Goal> = targets.keys - covered
 
     // Failed attempts remain uncovered. Try at most two distinct concrete inputs
-    // per edge; property exploration retains half of all scheduling turns.
-    private fun availableGoals(): Set<UsvmCoverageEdge> = pendingGoals().filterTo(linkedSetOf()) {
+    // per goal; property exploration retains half of all scheduling turns.
+    private fun availableGoals(): Set<Goal> = pendingGoals().filterTo(linkedSetOf()) {
         (attemptsByGoal[it] ?: 0) < MAX_REPLAY_ATTEMPTS_PER_GOAL
     }
 
-    private fun traversedGoals(state: TsState): Set<UsvmCoverageEdge> {
-        if (state.entryPointGuardActive) return emptySet()
+    private fun traversedGoals(state: TsState, available: Set<Goal> = availableGoals()): Set<Goal> {
+        if (state.entryPointGuardActive || available.isEmpty()) return emptySet()
 
         val path = state.pathNode.allStatements.takeWhile { it !is TsEntryPointGuardResultStmt }
-        return availableGoals().filterTo(linkedSetOf()) { edge ->
-            val target = targets.getValue(edge)
-            path.zipWithNext().any { (successor, condition) ->
-                condition == target.condition && successor == target.successor
+        return available.filterTo(linkedSetOf()) { goal ->
+            val target = targets.getValue(goal)
+            val successor = target.successor
+            if (successor == null) {
+                path.any { it in target.sites }
+            } else {
+                path.zipWithNext().any { (next, previous) -> previous in target.sites && next == successor }
             }
         }
     }
 
     fun snapshot() = UsvmEdgeGuidanceTrace(
         evidenceStatus = evidenceStatus,
-        initialCovered = initialCovered,
-        initialGoals = initialGoals,
-        confirmedCovered = covered.toSet(),
-        remainingGoals = pendingGoals(),
-        attemptedGoals = attempted.toSet(),
+        initialCovered = initialCovered.edges(),
+        initialGoals = initialGoals.edges(),
+        confirmedCovered = covered.edges(),
+        remainingGoals = pendingGoals().edges(),
+        attemptedGoals = attempted.edges(),
         attemptLimitPerGoal = MAX_REPLAY_ATTEMPTS_PER_GOAL,
         selections = selections.toList(),
         omittedSelections = omittedSelections,
         replays = replays.toList(),
         diagnostics = diagnostics.toList(),
+        initialStatementGoals = initialGoals.statements(),
+        confirmedStatements = (covered - initialCovered).statements(),
+        remainingStatementGoals = pendingGoals().statements(),
+        attemptedStatementGoals = attempted.statements(),
         elapsedMillis = started.elapsedNow().inWholeMilliseconds,
     )
 
     private data class CoverageEvidence(
         val status: UsvmCoverageEvidenceStatus,
-        val edges: List<ObservedEdge> = emptyList(),
+        val observations: List<Observation> = emptyList(),
     )
 
-    private data class ObservedEdge(val edge: UsvmCoverageEdge, val target: EtsBranchArmTarget, val hits: Long)
-    private data class GoalDistance(val goal: UsvmCoverageEdge, val distance: Int)
+    private sealed interface Goal {
+        data class Edge(val id: UsvmCoverageEdge) : Goal
+        data class Statement(val id: UsvmCoverageStatement) : Goal
+    }
+
+    private data class GoalTarget(val sites: Set<EtsStmt>, val successor: EtsStmt? = null)
+    private data class Observation(val goal: Goal, val target: GoalTarget, val hits: Long)
+    private data class GoalDistance(val goal: Goal, val distance: Int)
+
+    private fun Set<Goal>.edges() = filterIsInstance<Goal.Edge>().mapTo(linkedSetOf()) { it.id }
+    private fun Set<Goal>.statements() = filterIsInstance<Goal.Statement>().mapTo(linkedSetOf()) { it.id }
+
     private data class ReplayDecision(
         val status: UsvmEdgeReplayStatus,
-        val additions: Set<UsvmCoverageEdge> = emptySet(),
+        val additions: Set<Goal> = emptySet(),
     )
 
     private inner class EdgePathSelector(
@@ -359,15 +421,18 @@ internal class UsvmEdgeGuidance(
             turn += 1
 
             if (selections.size < MAX_RECORDED_SELECTIONS) {
+                val traversed = traversedGoals(state)
                 selections += UsvmEdgeSelection(
                     evidenceRevision = revision,
                     stateId = state.id,
                     statement = state.currentStatement.toString(),
                     pendingStates = states.size,
-                    goal = goal?.goal,
+                    goal = (goal?.goal as? Goal.Edge)?.id,
+                    statementGoal = (goal?.goal as? Goal.Statement)?.id,
                     distance = goal?.distance,
                     originalObjectiveTurn = originalTurn || goal == null,
-                    traversedGoals = traversedGoals(state),
+                    traversedGoals = traversed.edges(),
+                    traversedStatementGoals = traversed.statements(),
                 )
             } else {
                 omittedSelections += 1
@@ -377,9 +442,10 @@ internal class UsvmEdgeGuidance(
 
         private fun nearestGoal(state: TsState): GoalDistance? {
             val pending = availableGoals()
-            val crossed = traversedGoals(state).firstOrNull { it in pending }
-            if (crossed != null) return GoalDistance(goal = crossed, distance = 0)
             if (pending.isEmpty()) return null
+
+            val crossed = traversedGoals(state, pending).firstOrNull()
+            if (crossed != null) return GoalDistance(goal = crossed, distance = 0)
 
             val queue = ArrayDeque<Pair<EtsStmt, Int>>()
             val visited = hashSetOf<EtsStmt>()
@@ -397,7 +463,7 @@ internal class UsvmEdgeGuidance(
                     continue
                 }
 
-                val goal = pending.firstOrNull { targets.getValue(it).condition == statement }
+                val goal = goalsBySite[statement]?.firstOrNull { it in pending }
                 if (goal != null) return GoalDistance(goal = goal, distance = distance + 1)
 
                 graph.successors(statement).forEach { queue += it to distance + 1 }
