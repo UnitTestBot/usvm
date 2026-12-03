@@ -131,26 +131,36 @@ internal class FastCheckCoverageSession private constructor(
             } else {
                 convertBranches()
             }
-            val branches = when (branchReport) {
-                is FastCheckOperationResult.Completed -> branchReport.value
-                is FastCheckOperationResult.TimedOut -> return branchReport
-            }
-
+            val branchTimeout = branchReport as? FastCheckOperationResult.TimedOut
             val admittedInvocations = if (coverageRequest.admittedOnly) {
-                Files.readString(workspace.rawDirectory.resolve("admitted-count.txt")).trim().toInt()
+                val count = try {
+                    Files.readString(workspace.rawDirectory.resolve("admitted-count.txt")).trim()
+                } catch (error: IOException) {
+                    if (branchTimeout != null) return branchTimeout
+                    throw error
+                }
+                val admittedCount = count.toIntOrNull()
+                if (branchTimeout != null && (admittedCount == null || admittedCount < 0)) return branchTimeout
+                admittedCount ?: count.toInt()
             } else {
                 null
             }
 
-            FastCheckOperationResult.Completed(
-                value = appendExactBranches(
-                    artifact = finalArtifact.copy(
-                        diagnostics = diagnostics,
-                        admittedInvocations = admittedInvocations,
-                    ),
-                    report = branches,
-                ),
+            val artifact = finalArtifact.copy(
+                diagnostics = diagnostics,
+                admittedInvocations = admittedInvocations,
             )
+            val withBranches = when (branchReport) {
+                is FastCheckOperationResult.Completed -> appendExactBranches(artifact, branchReport.value)
+                is FastCheckOperationResult.TimedOut -> artifact.copy(
+                    files = artifact.files.map { file -> file.copy(branches = emptyList()) },
+                    diagnostics = diagnostics + CoverageDiagnostic(
+                        code = FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT,
+                        message = "Exact TypeScript branch coverage unavailable: ${branchReport.message}",
+                    ),
+                )
+            }
+            FastCheckOperationResult.Completed(value = withBranches)
         } catch (error: CoverageArtifactException) {
             fail(
                 code = error.diagnostic.code,
