@@ -32,13 +32,19 @@ import org.jacodb.ets.model.EtsInstanceCallExpr
 import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsMethodImpl
 import org.jacodb.ets.model.EtsMethodSignature
+import org.jacodb.ets.model.EtsPtrCallExpr
 import org.jacodb.ets.model.EtsReturnStmt
 import org.jacodb.ets.model.EtsScene
+import org.jacodb.ets.model.EtsStaticCallExpr
 import org.jacodb.ets.model.EtsStmtLocation
 import org.jacodb.ets.model.EtsStringType
 import org.jacodb.ets.model.EtsThis
 import org.jacodb.ets.model.EtsVoidType
 import org.jacodb.ets.utils.CONSTRUCTOR_NAME
+import org.jacodb.ets.utils.EtsIrProvider
+import org.jacodb.ets.utils.callExpr
+import org.jacodb.ets.utils.loadEtsFileAutoConvert
+import org.usvm.dataflow.ts.getResourcePath
 import org.usvm.dataflow.ts.graph.EtsApplicationGraphImpl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -181,5 +187,28 @@ class EtsSceneTest {
             .filterIsInstance<EtsCallStmt>()
             .first()
         assertEquals(methodMeow, graph.callees(callStmt).first())
+    }
+
+    @Test
+    fun `static and pointer calls with identical signatures have independent target caches`() {
+        val file = loadEtsFileAutoConvert(
+            getResourcePath("/ts/StaticInstanceCallTargets.ts"),
+            provider = EtsIrProvider.TS_FRONTEND,
+        )
+        val scene = EtsScene(listOf(file))
+        val graph = EtsApplicationGraphImpl(scene)
+        val calls = scene.projectClasses.flatMap { it.methods }.single { it.name == "callBoth" }
+            .cfg.stmts.filter { it.callExpr?.callee?.name == "choose" }
+
+        val staticCall = calls.single { it.callExpr is EtsStaticCallExpr }
+        val pointerCall = calls.single { it.callExpr is EtsPtrCallExpr }
+        assertEquals(staticCall.callExpr?.callee, pointerCall.callExpr?.callee)
+
+        val staticTarget = graph.callees(staticCall).single()
+        val pointerTargets = graph.callees(pointerCall).toList()
+
+        assertEquals(true, staticTarget.isStatic)
+        assertEquals(setOf(false, true), pointerTargets.map { it.isStatic }.toSet())
+        assertEquals(staticTarget, graph.callees(staticCall).single())
     }
 }
