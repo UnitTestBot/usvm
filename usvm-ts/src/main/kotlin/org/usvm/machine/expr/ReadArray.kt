@@ -56,6 +56,12 @@ internal fun TsExprResolver.handleArrayAccess(
 
     // Resolve the index.
     val resolvedIndex = resolve(value.index) ?: return null
+    when (val access = tryReadByteElement(scope, ref = array, index = resolvedIndex)) {
+        is TsIntrinsicFieldResult.Handled -> return access.value
+        TsIntrinsicFieldResult.Stopped -> return null
+        TsIntrinsicFieldResult.NotApplicable -> {}
+    }
+
     val storageType = scope.calcOnState { arrayStorageType(array, value.array.type) }
     if (storageType == EtsStringType) {
         return readStringIndex(receiver = array, index = resolvedIndex)

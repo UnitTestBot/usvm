@@ -205,6 +205,16 @@ class TsUnknownCallModelCatalogTest {
             TsArrayShiftIntrinsicModel.MODEL_ID,
             "ts.array.slice",
             "ts.array.unshift",
+            "ts.arrayBuffer.constructor",
+            "ts.dataView.constructor",
+            "ts.dataView.getUint16",
+            "ts.dataView.getUint32",
+            "ts.dataView.getUint8",
+            "ts.dataView.setFloat32",
+            "ts.dataView.setFloat64",
+            "ts.dataView.setUint16",
+            "ts.dataView.setUint32",
+            "ts.dataView.setUint8",
             TsErrorEtsIrModelFamily.CONSTRUCTOR_ID,
             TsNumericIntrinsicModelFamily.MATH_ABS_ID,
             TsNumericIntrinsicModelFamily.MATH_CEIL_ID,
@@ -245,6 +255,8 @@ class TsUnknownCallModelCatalogTest {
             "ts.string.trimEnd",
             "ts.string.trimStart",
             "ts.typeError.constructor",
+            "ts.uint8Array.constructor",
+            "ts.uint8Array.subarray",
         )
 
         assertEquals(expectedModelIds, catalog.modelIds.filterNot { it.startsWith("ts.date.") })
