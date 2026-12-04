@@ -14,3 +14,11 @@ export function faulty(value: number): boolean {
 export function positive(value: number): boolean {
     return value > 0;
 }
+
+export function integerCoercion(left: number, right: number): boolean {
+    if ((left | 0) === (right | 0)) {
+        return left === right;
+    }
+
+    return left !== right;
+}
