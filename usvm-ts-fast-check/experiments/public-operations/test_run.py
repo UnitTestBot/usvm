@@ -37,6 +37,21 @@ class MeasurementStatusTest(unittest.TestCase):
         self.assertEqual(run.measurement_status(passing, empty), "PREFIX_INCOMPLETE")
         self.assertEqual(run.measurement_status(empty, passing), "INCOMPLETE")
 
+    def test_original_hybrid_keeps_empty_failed_phase_and_a_native_concrete_stop_distinct(self):
+        complete = {"verified": 1, "offered": 1, "failed": 0, "omitted": 0, "ids": ["covered"]}
+        empty = {"verified": 0, "offered": 0, "failed": 0, "omitted": 0, "ids": []}
+        cell = {"mode": "SEQUENTIAL", "status": "ARTIFACT", "process": {"exitCode": 0},
+                "batches": {"pbt": complete, "symbolic": empty}}
+
+        unsupported = run.original_cell(dict(cell, symbolicStatus="UNSUPPORTED"))
+        self.assertFalse(unsupported["replayComplete"])
+        self.assertEqual(unsupported["coveredCount"], 1)
+        unverified_fault = run.original_cell(dict(cell, concreteViolation=True))
+        self.assertFalse(unverified_fault["replayComplete"])
+        cell["batches"]["pbt"]["verifiedViolations"] = 1
+        complete_fault = run.original_cell(dict(cell, concreteViolation=True))
+        self.assertTrue(complete_fault["replayComplete"])
+
     def test_unsupported_captured_record_is_counted_only_once(self):
         sources = {"property.ts": "a" * 64}
         concrete = {"inputExport": {"verifiedSources": [{"module": "property.ts", "sha256": "a" * 64}],

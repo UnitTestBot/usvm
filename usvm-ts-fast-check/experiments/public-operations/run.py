@@ -17,6 +17,7 @@ SCRIPTS = HERE.parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from pbt_experiment import replay_inputs, verify_sources
 
+ORIGINAL_MODES = {"pbt": "PBT_ONLY", "sequential": "SEQUENTIAL", "guided": "COVERAGE_FEEDBACK"}
 OUTCOMES = {"holds": "HOLDS", "false": "FALSE", "threw": "THREW"}
 STATEMENT_FIELDS = ("memberName", "kind", "startOffset", "endOffset", "startLine", "startColumn", "endLine", "endColumn")
 
@@ -122,6 +123,7 @@ def replay(options, case, prepared, batch, folder):
     records = batch["inputs"]
     credited = set()
     verified_count = 0
+    verified_violations = 0
     failed = 0
     for start in range(0, len(records), 1024):
         chunk = records[start:start + 1024]
@@ -138,13 +140,15 @@ def replay(options, case, prepared, batch, folder):
         if len(received) != len(chunk):
             failed += len(chunk)
             continue
-        for row in received:
+        for offered, row in zip(chunk, received):
             if row["verified"]:
                 verified_count += 1
+                verified_violations += offered["outcome"] in ("FALSE", "THREW")
                 credited.update(row["creditedStatementIds"])
             else:
                 failed += 1
-    return {"ids": sorted(credited), "verified": verified_count, "offered": len(records), "failed": failed}
+    return {"ids": sorted(credited), "verified": verified_count, "offered": len(records),
+            "failed": failed, "verifiedViolations": verified_violations}
 
 
 def captured_pbt(concrete, expected_sources):
@@ -175,7 +179,7 @@ def captured_pbt(concrete, expected_sources):
     return inputs, missing
 
 
-def campaign(options, case, prepared, folder, mode, seed, budget):
+def campaign(options, case, prepared, folder, mode, seed, budget, *, replay_symbolic=True):
     folder.mkdir()
     request = folder / "request.json"
     output = folder / "campaign.json"
@@ -188,8 +192,9 @@ def campaign(options, case, prepared, folder, mode, seed, budget):
                "configuration": configuration, "validationReserveMillis": 4_000, "publicationReserveMillis": 2_000,
                "completedInputLimit": 0 if mode == "PBT_ONLY" else 256,
                "nodeExecutable": options.node, "shrinkWitness": False}
-    if mode == "COVERAGE_FEEDBACK":
+    if mode in ("SEQUENTIAL", "COVERAGE_FEEDBACK"):
         command["pbtAllocationMillis"] = 5_000
+    if mode == "COVERAGE_FEEDBACK":
         command["statementCoverageFeedback"] = True
     save(request, command)
 
@@ -214,12 +219,12 @@ def campaign(options, case, prepared, folder, mode, seed, budget):
         pbt = replay(options, case, prepared, {"id": "pbt", "inputs": inputs}, folder)
         pbt["omitted"] = missing
         cell["batches"]["pbt"] = pbt
-    if mode == "SYMBOLIC_ONLY":
+    if mode != "PBT_ONLY" and replay_symbolic:
         batches, omissions = replay_inputs(artifact)
         symbolic = next((batch for batch in batches if batch["id"] == "symbolic"), None)
         if symbolic is not None:
             verified = replay(options, case, prepared, symbolic, folder)
-            verified["omitted"] = sum(omissions.values())
+            verified["omitted"] = sum(value for key, value in omissions.items() if key.startswith("symbolic"))
             cell["batches"]["symbolic"] = verified
     save(folder / "cell.json", cell)
     return cell
@@ -297,7 +302,8 @@ def measure(options, specimen, recipe, seeds):
     original = prepare(case, recipe)
     sequence = [("baseline", "PBT_ONLY"), ("prefix", "COVERAGE_FEEDBACK")]
     random.Random(f"{specimen['id']}/{seeds['original']}").shuffle(sequence)
-    initial = {arm: campaign(options, case, original, folder / arm, mode, seeds["original"], 24_000)
+    initial = {arm: campaign(options, case, original, folder / arm, mode, seeds["original"], 24_000,
+                             replay_symbolic=False)
                for arm, mode in sequence}
     baseline = initial["baseline"]["batches"].get("pbt")
     shared = initial["prefix"]["batches"].get("pbt")
@@ -338,6 +344,81 @@ def measure(options, specimen, recipe, seeds):
     return dict(summary, status=measurement_status(baseline, shared, summary["continuations"]))
 
 
+
+def original_cell(cell):
+    observed = cell["batches"]
+    confirmed = set().union(*(set(batch["ids"]) for batch in observed.values()))
+    status = cell.get("symbolicStatus")
+    pbt = observed.get("pbt") or {}
+    pbt_fault = cell.get("concreteViolation") and status is None and pbt.get("verifiedViolations", 0) > 0
+    no_continuation_needed = cell["mode"] == "PBT_ONLY" or pbt_fault
+    full = cell["status"] == "ARTIFACT" and complete_pbt(observed.get("pbt")) and (
+        no_continuation_needed or complete_symbolic(observed.get("symbolic"), status)
+    )
+    return {"status": cell["status"], "stop": cell.get("stop"), "symbolicStatus": cell.get("symbolicStatus"),
+            "replayComplete": full, "coveredCount": len(confirmed), "coveredIds": sorted(confirmed),
+            "batches": observed, "process": cell["process"]}
+
+
+def run_original_panel(options, manifest, recipes, cases):
+    order = load(HERE / "original-order.json")
+    ordered = [(job["case"], job["arm"]) for job in order]
+    expected = {(slug, arm) for slug in manifest["cases"] for arm in ORIGINAL_MODES}
+    if len(ordered) != len(expected) or set(ordered) != expected:
+        raise ValueError("The original schedule must contain each case and mode exactly once")
+
+    seed = manifest["seeds"]["original"]
+    cache = options.output / "source-cache"
+    cache.mkdir()
+    state = {}
+    results = {}
+    for slug, arm in ordered:
+        if slug not in cases:
+            continue
+        folder = options.output / slug
+        if slug not in state:
+            folder.mkdir()
+            try:
+                case = original_sources(manifest["cases"][slug], folder / "source", cache)
+                counted = prepare(case, recipes[slug])
+            except (OSError, ValueError, KeyError) as error:
+                results[slug] = {"status": "HARNESS_ERROR", "diagnostic": str(error), "arms": {}}
+                state[slug] = None
+            else:
+                results[slug] = {"status": "MEASURED", "statements": len(counted["universe"]["statements"]), "arms": {}}
+                state[slug] = case, counted
+        if state[slug] is None:
+            continue
+
+        case, counted = state[slug]
+        try:
+            cell = campaign(options, case, counted, folder / arm, ORIGINAL_MODES[arm], seed, 24_000)
+            results[slug]["arms"][arm] = original_cell(cell)
+        except (OSError, ValueError, KeyError) as error:
+            results[slug]["arms"][arm] = {"status": "HARNESS_ERROR", "diagnostic": str(error), "replayComplete": False}
+        print(slug, arm, results[slug]["arms"][arm]["status"], flush=True)
+
+    compared = {"sequential": [], "guided": []}
+    for result in results.values():
+        arms = result["arms"]
+        if result["status"] == "MEASURED" and not all(
+            arms.get(arm, {}).get("replayComplete") for arm in ORIGINAL_MODES
+        ):
+            result["status"] = "INCOMPLETE"
+        baseline = arms.get("pbt") or {}
+        for arm, deltas in compared.items():
+            experiment = arms.get(arm) or {}
+            if baseline.get("replayComplete") and experiment.get("replayComplete"):
+                delta = 100 * (experiment["coveredCount"] - baseline["coveredCount"]) / result["statements"]
+                experiment["deltaAgainstOriginalPbtPp"] = delta
+                deltas.append(delta)
+    save(options.output / "summary.json", {
+        "seed": seed, "subjects": results,
+        "fullyReplayedPairs": {arm: len(values) for arm, values in compared.items()},
+        "macroDeltaPp": {arm: sum(values) / len(values) if values else None for arm, values in compared.items()},
+    })
+    return results
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distribution", required=True, type=Path, help="Compatible installed campaign CLI")
@@ -346,6 +427,7 @@ def main():
     parser.add_argument("--java", default="java")
     parser.add_argument("--adapter", type=Path, help="Override the distribution's bundled FastCheck adapter")
     parser.add_argument("--case", action="append", help="Optional subject slug, repeatable")
+    parser.add_argument("--panel", choices=("operations", "original"), default="operations")
     options = parser.parse_args()
     options.distribution = options.distribution.resolve()
     options.adapter = (options.adapter or options.distribution / "lib/fast-check-adapter").resolve()
@@ -357,8 +439,17 @@ def main():
     options.output.mkdir(parents=True)
     manifest = load(HERE / "manifest.json")
     recipes = load(HERE / "class-recipes.json")
+    cases = options.case or sorted(manifest["cases"])
+    if not set(cases).issubset(manifest["cases"]):
+        parser.error("Unknown case slug")
+    if options.panel == "original":
+        results = run_original_panel(options, manifest, recipes, cases)
+        if any(row["status"] != "MEASURED" for row in results.values()):
+            sys.exit(1)
+        return
+
     results = {}
-    for slug in options.case or sorted(manifest["cases"]):
+    for slug in cases:
         try:
             results[slug] = measure(options, manifest["cases"][slug], recipes[slug], manifest["seeds"])
         except (OSError, ValueError, KeyError) as error:

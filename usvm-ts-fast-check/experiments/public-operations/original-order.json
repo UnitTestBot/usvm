@@ -1,0 +1,146 @@
+[
+  {
+    "case": "loiane-circular-linked-list-unicode-remove",
+    "arm": "pbt"
+  },
+  {
+    "case": "loiane-circular-linked-list-unicode-remove",
+    "arm": "sequential"
+  },
+  {
+    "case": "loiane-circular-linked-list-unicode-remove",
+    "arm": "guided"
+  },
+  {
+    "case": "real-mailbox-fifo",
+    "arm": "guided"
+  },
+  {
+    "case": "real-mailbox-fifo",
+    "arm": "sequential"
+  },
+  {
+    "case": "real-mailbox-fifo",
+    "arm": "pbt"
+  },
+  {
+    "case": "multi-algorithms-singly-list",
+    "arm": "guided"
+  },
+  {
+    "case": "multi-algorithms-singly-list",
+    "arm": "sequential"
+  },
+  {
+    "case": "multi-algorithms-singly-list",
+    "arm": "pbt"
+  },
+  {
+    "case": "vscode-range-same-line-intersection",
+    "arm": "sequential"
+  },
+  {
+    "case": "vscode-range-same-line-intersection",
+    "arm": "pbt"
+  },
+  {
+    "case": "vscode-range-same-line-intersection",
+    "arm": "guided"
+  },
+  {
+    "case": "loiane-linked-list-unicode-remove",
+    "arm": "guided"
+  },
+  {
+    "case": "loiane-linked-list-unicode-remove",
+    "arm": "pbt"
+  },
+  {
+    "case": "loiane-linked-list-unicode-remove",
+    "arm": "sequential"
+  },
+  {
+    "case": "mathjax-bbox",
+    "arm": "sequential"
+  },
+  {
+    "case": "mathjax-bbox",
+    "arm": "guided"
+  },
+  {
+    "case": "mathjax-bbox",
+    "arm": "pbt"
+  },
+  {
+    "case": "sup-flatqueue-three-priorities",
+    "arm": "pbt"
+  },
+  {
+    "case": "sup-flatqueue-three-priorities",
+    "arm": "guided"
+  },
+  {
+    "case": "sup-flatqueue-three-priorities",
+    "arm": "sequential"
+  },
+  {
+    "case": "multi-algorithms-circular-queue",
+    "arm": "sequential"
+  },
+  {
+    "case": "multi-algorithms-circular-queue",
+    "arm": "guided"
+  },
+  {
+    "case": "multi-algorithms-circular-queue",
+    "arm": "pbt"
+  },
+  {
+    "case": "multi-algorithms-doubly-list",
+    "arm": "guided"
+  },
+  {
+    "case": "multi-algorithms-doubly-list",
+    "arm": "pbt"
+  },
+  {
+    "case": "multi-algorithms-doubly-list",
+    "arm": "sequential"
+  },
+  {
+    "case": "algorithms-bst-unicode-zero",
+    "arm": "guided"
+  },
+  {
+    "case": "algorithms-bst-unicode-zero",
+    "arm": "pbt"
+  },
+  {
+    "case": "algorithms-bst-unicode-zero",
+    "arm": "sequential"
+  },
+  {
+    "case": "vscode-position-order-update",
+    "arm": "sequential"
+  },
+  {
+    "case": "vscode-position-order-update",
+    "arm": "guided"
+  },
+  {
+    "case": "vscode-position-order-update",
+    "arm": "pbt"
+  },
+  {
+    "case": "loiane-doubly-linked-list-unicode-remove",
+    "arm": "pbt"
+  },
+  {
+    "case": "loiane-doubly-linked-list-unicode-remove",
+    "arm": "guided"
+  },
+  {
+    "case": "loiane-doubly-linked-list-unicode-remove",
+    "arm": "sequential"
+  }
+]
