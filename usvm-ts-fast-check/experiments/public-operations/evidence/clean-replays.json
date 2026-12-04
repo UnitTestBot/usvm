@@ -1,0 +1,341 @@
+{
+  "driver": "3d24a9de1ae61927f5ca17d0ff1efd4a16ec0272",
+  "runtime": "6173fb5e4b5a245a25829c2a65a3c8fd48eb26dc",
+  "seed": -1207645150,
+  "campaignMillis": 24000,
+  "selectedPositiveClass": {
+    "case": "loiane-linked-list-unicode-remove",
+    "seed": -1207645150,
+    "runtime": "6173fb5e4b5a245a25829c2a65a3c8fd48eb26dc",
+    "driver": "3d24a9de1ae61927f5ca17d0ff1efd4a16ec0272",
+    "statementCount": 82,
+    "status": "MEASURED",
+    "fullyReplayedPairs": {
+      "sequential": 1,
+      "guided": 1
+    },
+    "macroDeltaPp": {
+      "sequential": 18.29268292682927,
+      "guided": 18.29268292682927
+    },
+    "cells": {
+      "guided": {
+        "coveredCount": 37,
+        "coveredIds": [
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2102:2190:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:215:219:PropertyInitializer",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2195:2245:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2250:2296:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2301:2651:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2329:2380:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:238:239:PropertyInitializer",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2400:2542:ForStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2457:2476:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2485:2534:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2549:2645:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2582:2637:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2656:2668:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2673:2729:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2734:2757:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2815:2860:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3138:3174:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3179:3223:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3205:3217:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3228:3256:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3522:3546:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3551:3565:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3570:3709:WhileStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3594:3658:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3637:3650:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3665:3673:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3680:3703:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3714:3724:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:410:457:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:4214:4231:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:462:649:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:486:503:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:523:547:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:554:616:WhileStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:585:608:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:623:643:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:654:666:ExpressionStatement"
+        ],
+        "process": {
+          "exitCode": 2
+        },
+        "replayComplete": true,
+        "stop": "COMPLETED",
+        "symbolicStatus": "NO_VIOLATION_REACHED",
+        "verifiedBatches": {
+          "pbt": {
+            "verified": 2567,
+            "offered": 2567,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 6,
+            "offered": 6,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicDiagnostics": [],
+        "diagnostic": "PBT allocation ended with incomplete evidence; symbolic search uses the remainder",
+        "elapsedMillis": 15926,
+        "timeoutMillis": 24000
+      },
+      "pbt": {
+        "coveredCount": 22,
+        "coveredIds": [
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:215:219:PropertyInitializer",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:238:239:PropertyInitializer",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3138:3174:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3179:3223:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3205:3217:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3522:3546:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3551:3565:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3570:3709:WhileStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3594:3658:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3637:3650:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3665:3673:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3680:3703:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3714:3724:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:410:457:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:4214:4231:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:462:649:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:486:503:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:523:547:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:554:616:WhileStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:585:608:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:623:643:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:654:666:ExpressionStatement"
+        ],
+        "process": {
+          "exitCode": 2
+        },
+        "replayComplete": true,
+        "stop": "DEADLINE",
+        "symbolicStatus": null,
+        "verifiedBatches": {
+          "pbt": {
+            "verified": 19807,
+            "offered": 19807,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicDiagnostics": null,
+        "diagnostic": null,
+        "elapsedMillis": 23310,
+        "timeoutMillis": 24000
+      },
+      "sequential": {
+        "coveredCount": 37,
+        "coveredIds": [
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2102:2190:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:215:219:PropertyInitializer",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2195:2245:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2250:2296:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2301:2651:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2329:2380:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:238:239:PropertyInitializer",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2400:2542:ForStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2457:2476:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2485:2534:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2549:2645:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2582:2637:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2656:2668:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2673:2729:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2734:2757:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:2815:2860:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3138:3174:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3179:3223:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3205:3217:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3228:3256:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3522:3546:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3551:3565:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3570:3709:WhileStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3594:3658:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3637:3650:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3665:3673:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3680:3703:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:3714:3724:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:410:457:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:4214:4231:ReturnStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:462:649:IfStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:486:503:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:523:547:FirstStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:554:616:WhileStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:585:608:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:623:643:ExpressionStatement",
+          "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072:654:666:ExpressionStatement"
+        ],
+        "process": {
+          "exitCode": 2
+        },
+        "replayComplete": true,
+        "stop": "COMPLETED",
+        "symbolicStatus": "NO_VIOLATION_REACHED",
+        "verifiedBatches": {
+          "pbt": {
+            "verified": 2587,
+            "offered": 2587,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 6,
+            "offered": 6,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicDiagnostics": [],
+        "diagnostic": "PBT allocation ended with incomplete evidence; symbolic search uses the remainder",
+        "elapsedMillis": 13590,
+        "timeoutMillis": 24000
+      }
+    },
+    "sourceSha256": {
+      "property.ts": "f630a15cea7dd3ce53d07c53f705fd715a7bdf491f6e429716db060c26424b18"
+    }
+  },
+  "otherChecks": [
+    {
+      "subject": "multi-algorithms-singly-list",
+      "status": "MEASURED",
+      "totalStatements": 87,
+      "runs": {
+        "guided": {
+          "status": "ARTIFACT",
+          "stop": "COMPLETED",
+          "symbolicStatus": null,
+          "replayComplete": true,
+          "covered": 75,
+          "replays": {
+            "pbt": {
+              "verified": 67,
+              "offered": 67,
+              "failed": 0,
+              "verifiedViolations": 5,
+              "omitted": 0
+            }
+          },
+          "diagnostic": null
+        },
+        "sequential": {
+          "status": "ARTIFACT",
+          "stop": "COMPLETED",
+          "symbolicStatus": null,
+          "replayComplete": true,
+          "covered": 75,
+          "replays": {
+            "pbt": {
+              "verified": 67,
+              "offered": 67,
+              "failed": 0,
+              "verifiedViolations": 5,
+              "omitted": 0
+            }
+          },
+          "diagnostic": null
+        },
+        "pbt": {
+          "status": "ARTIFACT",
+          "stop": "COMPLETED",
+          "symbolicStatus": null,
+          "replayComplete": true,
+          "covered": 75,
+          "replays": {
+            "pbt": {
+              "verified": 67,
+              "offered": 67,
+              "failed": 0,
+              "verifiedViolations": 5,
+              "omitted": 0
+            }
+          },
+          "diagnostic": null
+        }
+      }
+    },
+    {
+      "subject": "real-mailbox-fifo",
+      "status": "INCOMPLETE",
+      "totalStatements": 22,
+      "runs": {
+        "guided": {
+          "status": "ARTIFACT",
+          "stop": "DEADLINE",
+          "symbolicStatus": "TIMEOUT",
+          "replayComplete": false,
+          "covered": null,
+          "replays": {
+            "pbt": {
+              "verified": 0,
+              "offered": 0,
+              "failed": 0,
+              "verifiedViolations": 0,
+              "omitted": 1
+            },
+            "symbolic": {
+              "verified": 0,
+              "offered": 0,
+              "failed": 0,
+              "verifiedViolations": 0,
+              "omitted": 0
+            }
+          },
+          "diagnostic": "PBT allocation expired: fast-check adapter exceeded the 5000 ms timeout"
+        },
+        "sequential": {
+          "status": "ARTIFACT",
+          "stop": "DEADLINE",
+          "symbolicStatus": "TIMEOUT",
+          "replayComplete": false,
+          "covered": null,
+          "replays": {
+            "pbt": {
+              "verified": 0,
+              "offered": 0,
+              "failed": 0,
+              "verifiedViolations": 0,
+              "omitted": 1
+            },
+            "symbolic": {
+              "verified": 0,
+              "offered": 0,
+              "failed": 0,
+              "verifiedViolations": 0,
+              "omitted": 0
+            }
+          },
+          "diagnostic": "PBT allocation expired: fast-check adapter exceeded the 5000 ms timeout"
+        },
+        "pbt": {
+          "status": "ARTIFACT",
+          "stop": "DEADLINE",
+          "symbolicStatus": null,
+          "replayComplete": false,
+          "covered": null,
+          "replays": {
+            "pbt": {
+              "verified": 0,
+              "offered": 0,
+              "failed": 0,
+              "verifiedViolations": 0,
+              "omitted": 1
+            }
+          },
+          "diagnostic": "backend.process.timeout: fast-check adapter exceeded the 24000 ms timeout"
+        }
+      }
+    }
+  ]
+}
