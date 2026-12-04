@@ -1,0 +1,69 @@
+{
+  "usvm": {
+    "remote": "https://github.com/UnitTestBot/usvm.git",
+    "commit": "6173fb5e4b5a245a25829c2a65a3c8fd48eb26dc",
+    "tree": "bf08c2d594e9eabb975de7642482e00095d96984",
+    "bundle": "usvm-experiment.bundle",
+    "sha256": "bb71d5a8cdbc092a3bd75cdba51e494370ee72e50dbccd9a060bb4781feeb659",
+    "publicParents": {
+      "refs/pull/595/head": "371a4659321831999ecacb4835c90785b0a23af6",
+      "refs/pull/597/head": "b09a010f842b13197075402ecbc8292b099410c9",
+      "refs/pull/599/head": "85abcfc960a733b5a275205a849b2f538c1ea89a",
+      "refs/pull/601/head": "236c72b078d5b5639f01b663c70f6cb8d5e3ee81",
+      "refs/pull/603/head": "44a3f85a57ac8a90ea1caf1a390ff09b27def60b",
+      "refs/pull/607/head": "deebfbbbc84adb9461bafa69463605f44d54b441",
+      "refs/pull/608/head": "0e418f5800ffe86b9963965203ffab158d4e357a",
+      "refs/pull/610/head": "f2c97a664f31cde9167fdb1ca04fe8e12f04ad1a",
+      "refs/pull/611/head": "ec2a4dc5a8f52781fb3cdbcc8aa56cb3ab63a994",
+      "refs/pull/636/head": "4e8b97cfba87309982bdbe14d1641f731441f44c",
+      "refs/pull/637/head": "8e390c51435f117f3bd9594e6cc4fa456ce12b5e",
+      "refs/pull/638/head": "b4e30506bce7d59345d88fca13f00abddc506d25",
+      "refs/pull/639/head": "35e3220c1978842b921380f4b356ac82f27fb3ad",
+      "refs/pull/640/head": "8582afbdb3504ed17a0faceda10171fc228e780a",
+      "refs/pull/642/head": "c70d6303526c0ca0b85d4e89027f20678365269f",
+      "refs/pull/644/head": "d0ce553ab65eb0011c94f0bfe408b480a509fffc",
+      "refs/pull/645/head": "94b880c888337905e2c936f27e0426498735d2e8",
+      "refs/pull/646/head": "01a0c82249380d6c1c41a97ca4bcd5fc752d81bc",
+      "refs/pull/649/head": "dfc6179f5cddf67b79a8454c4e45fbb26ed4c071",
+      "refs/pull/650/head": "8e86b0f38b5aa3cd6e6e4eae79b351fc1701293a",
+      "refs/pull/651/head": "b2ab0284353f73e10b0ee19d8b1d68c492190fe7",
+      "refs/pull/652/head": "ac31b0314748dde0b073b3bda38da50926e72617",
+      "refs/pull/653/head": "b3a31c20d1719c01be573830b6a3509b326561ee",
+      "refs/pull/654/head": "ea1445f32761be9f6e53035892f3a4334ff0b8f8",
+      "refs/pull/655/head": "23f322036ceab8973645313a46d19e2e9ce698d2",
+      "refs/pull/656/head": "b10656a29b7879107fdadbbaa4b5dd3ba72e547d",
+      "refs/pull/657/head": "fa595145e6f190ced6bb4cec85627dece8468344",
+      "refs/pull/658/head": "b0a176347e6e932ea152c5a6fe9d99a0a7883363",
+      "refs/pull/659/head": "bd069cb05bf8400d47516048fec6659921690a3c",
+      "refs/pull/660/head": "4492e18e8aad6f7b336c67a72f1e90cfd51e1384"
+    }
+  },
+  "jacodb": {
+    "remote": "https://github.com/UnitTestBot/jacodb.git",
+    "commit": "ee31f0825838fafefea5570dd7db419fea5c74b8",
+    "tree": "a3c270eef8a47cdaf68151ce2004feb5ea8ce6ce",
+    "bundle": "jacodb-experiment.bundle",
+    "sha256": "d196278f6a1789d454da9313843827a8603ea1b0481d6b519f9d013cbd1c3d38",
+    "publicParents": {
+      "refs/pull/452/head": "de25a05e46166c6e2a80ecd6cf3846667531d225",
+      "refs/pull/453/head": "5fb86717448619a40ddc6a865237a3f37704df77",
+      "refs/pull/454/head": "a797c89047e88392d4d5bf6063480a7d09cfe843",
+      "refs/pull/455/head": "1332879057bac99911599c6ab27299da5e88a48b",
+      "refs/pull/456/head": "6127cd5370ed42886ca49ab9addb62ed72dd1a57"
+    }
+  },
+  "operationContinuation": {
+    "repository": "usvm",
+    "commit": "06879a5c66311e9d266854fce0d0c5aa7278594c",
+    "tree": "64ae219dffd3b887ee30fd73c1639dd353e72795",
+    "parent": "c7e144893d016e2d1fa437680e5624d8ddd57df3",
+    "bundle": "usvm-operation-runtime.bundle",
+    "sha256": "33c595989635a31d1ac4df037d8fe86cfa8031b5eea9fc84578373d8be446eb9"
+  },
+  "fiveClassConfirmation": {
+    "repository": "usvm",
+    "commit": "c7e144893d016e2d1fa437680e5624d8ddd57df3",
+    "tree": "e39a05a4fe70dab9cd4f4b6160ffc7dea328c45e",
+    "includedIn": "usvm-experiment.bundle"
+  }
+}
