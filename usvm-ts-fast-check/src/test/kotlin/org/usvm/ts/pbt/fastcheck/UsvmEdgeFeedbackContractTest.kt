@@ -107,6 +107,55 @@ class UsvmEdgeFeedbackContractTest {
     }
 
     @Test
+    fun `native replay confirms a crossed edge even when symbolic search never completes the predicate`() {
+        val property = property().copy(
+            predicate = TypeScriptEntryPoint(module = "guidance-property.ts", exportName = "delayed"),
+        )
+        val initial = backend.run(property, configuration)
+        val manifest = property.toManifest()
+        val mapping = PropertyEtsMapper(scene = scene, sourceRoots = roots).map(manifest, initial.coverage)
+        val sources = listOf("guidance-property.ts", "edge-guidance.ts").map { module ->
+            PropertyObservationSource(module = module, sha256 = campaignSourceSha256(roots.single().resolve(module)))
+        }
+        val searcher = UsvmPropertySearcher(
+            scene = scene,
+            machineOptions = UMachineOptions(solverType = SolverType.YICES, timeout = 10.seconds, stepLimit = 150u),
+        )
+
+        val result = searcher.search(
+            manifest = manifest,
+            mapping = mapping,
+            concreteCapability = ProjectionCapability(level = ProjectionLevel.EXACT),
+            completedInputLimit = 16,
+            coverageFeedback = UsvmCoverageFeedback(
+                initialCoverage = initial.coverage,
+                nativeReplay = { error("No completed state should need confirmation") },
+                crossingInputLimit = 16,
+                nativeCrossingReplay = { inputs, _ ->
+                    val candidate = property.captureWitness(
+                        inputs = inputs,
+                        target = WitnessTarget(id = property.predicate.exportName),
+                        sources = sources,
+                        provenance = "native-crossed-coverage-test",
+                    )
+                    backend.replayInput(
+                        property = property,
+                        candidate = candidate,
+                        coverageRequest = requireNotNull(configuration.coverageRequest),
+                        deadline = WitnessReplayDeadline(timeoutMillis = 30_000),
+                    )
+                },
+            ),
+        )
+
+        val trace = assertNotNull(result.edgeGuidance)
+        val replay = trace.replays.single { it.crossedBeforeCompletion }
+        assertEquals(UsvmEdgeReplayStatus.CONFIRMED, replay.status)
+        assertTrue(replay.additions.isNotEmpty())
+        assertTrue(result.completedInputs.none { it.inputs == replay.inputs })
+    }
+
+    @Test
     fun `a stale native source receipt is retained and cannot remove an edge goal`() {
         val property = property()
         val initial = backend.run(property, configuration)
