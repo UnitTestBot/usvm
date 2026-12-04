@@ -73,5 +73,13 @@
     "parent": "6173fb5e4b5a245a25829c2a65a3c8fd48eb26dc",
     "bundle": "usvm-post-crossing.bundle",
     "sha256": "1da772a4086b17ce6f17ec75bafd0f4398f77bbb3c79657ab7d1f4ae826e336a"
+  },
+  "startupDeadlinePanel": {
+    "repository": "usvm",
+    "commit": "26c7ada8d4b44b44fb5e143075de2c35d616e6fc",
+    "tree": "b3d4d32957276081d12ba7ba3c84002056eea501",
+    "parent": "cc768b690b37973de190feaca654f0bb68a89077",
+    "bundle": "usvm-startup-deadline.bundle",
+    "sha256": "075b4608d4baa38040a074317e2149d004dd765544128261bc48975f7428c4cd"
   }
 }
