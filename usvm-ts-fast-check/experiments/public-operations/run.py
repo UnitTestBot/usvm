@@ -123,6 +123,7 @@ def replay(options, case, prepared, batch, folder):
     records = batch["inputs"]
     credited = set()
     verified_count = 0
+    verified_violations = 0
     failed = 0
     for start in range(0, len(records), 1024):
         chunk = records[start:start + 1024]
@@ -139,13 +140,15 @@ def replay(options, case, prepared, batch, folder):
         if len(received) != len(chunk):
             failed += len(chunk)
             continue
-        for row in received:
+        for offered, row in zip(chunk, received):
             if row["verified"]:
                 verified_count += 1
+                verified_violations += offered["outcome"] in ("FALSE", "THREW")
                 credited.update(row["creditedStatementIds"])
             else:
                 failed += 1
-    return {"ids": sorted(credited), "verified": verified_count, "offered": len(records), "failed": failed}
+    return {"ids": sorted(credited), "verified": verified_count, "offered": len(records),
+            "failed": failed, "verifiedViolations": verified_violations}
 
 
 def captured_pbt(concrete, expected_sources):
@@ -346,7 +349,8 @@ def original_cell(cell):
     observed = cell["batches"]
     confirmed = set().union(*(set(batch["ids"]) for batch in observed.values()))
     status = cell.get("symbolicStatus")
-    pbt_fault = cell.get("concreteViolation") and status is None
+    pbt = observed.get("pbt") or {}
+    pbt_fault = cell.get("concreteViolation") and status is None and pbt.get("verifiedViolations", 0) > 0
     no_continuation_needed = cell["mode"] == "PBT_ONLY" or pbt_fault
     full = cell["status"] == "ARTIFACT" and complete_pbt(observed.get("pbt")) and (
         no_continuation_needed or complete_symbolic(observed.get("symbolic"), status)

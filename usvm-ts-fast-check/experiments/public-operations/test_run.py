@@ -46,6 +46,9 @@ class MeasurementStatusTest(unittest.TestCase):
         unsupported = run.original_cell(dict(cell, symbolicStatus="UNSUPPORTED"))
         self.assertFalse(unsupported["replayComplete"])
         self.assertEqual(unsupported["coveredCount"], 1)
+        unverified_fault = run.original_cell(dict(cell, concreteViolation=True))
+        self.assertFalse(unverified_fault["replayComplete"])
+        cell["batches"]["pbt"]["verifiedViolations"] = 1
         complete_fault = run.original_cell(dict(cell, concreteViolation=True))
         self.assertTrue(complete_fault["replayComplete"])
 
