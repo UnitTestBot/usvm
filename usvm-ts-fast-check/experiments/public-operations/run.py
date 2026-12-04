@@ -343,10 +343,14 @@ def measure(options, specimen, recipe, seeds):
 
 
 def original_cell(cell):
-    expected = ("pbt",) if cell["mode"] == "PBT_ONLY" else ("pbt", "symbolic")
     observed = cell["batches"]
     confirmed = set().union(*(set(batch["ids"]) for batch in observed.values()))
-    full = cell["status"] == "ARTIFACT" and all(complete(observed.get(key)) for key in expected)
+    status = cell.get("symbolicStatus")
+    pbt_fault = cell.get("concreteViolation") and status is None
+    no_continuation_needed = cell["mode"] == "PBT_ONLY" or pbt_fault
+    full = cell["status"] == "ARTIFACT" and complete_pbt(observed.get("pbt")) and (
+        no_continuation_needed or complete_symbolic(observed.get("symbolic"), status)
+    )
     return {"status": cell["status"], "stop": cell.get("stop"), "symbolicStatus": cell.get("symbolicStatus"),
             "replayComplete": full, "coveredCount": len(confirmed), "coveredIds": sorted(confirmed),
             "batches": observed, "process": cell["process"]}
