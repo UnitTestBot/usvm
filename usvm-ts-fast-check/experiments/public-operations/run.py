@@ -206,7 +206,8 @@ def campaign(options, case, prepared, folder, mode, seed, budget):
 
     artifact = load(output)
     result = artifact["result"]
-    cell.update(status="ARTIFACT", stop=result.get("stop"),
+    concrete_failure = (result.get("concrete") or {}).get("failure") or {}
+    cell.update(status="ARTIFACT", stop=result.get("stop"), concreteViolation=concrete_failure.get("kind") == "property",
                 symbolicStatus=(result.get("symbolic") or {}).get("status"))
     if mode != "SYMBOLIC_ONLY":
         inputs, missing = captured_pbt(result.get("concrete") or {}, case["sourceSha256"])
@@ -228,14 +229,30 @@ def complete(batch):
     return bool(batch) and batch["verified"] == batch["offered"] and not batch["failed"] and not batch["omitted"]
 
 
+def complete_pbt(batch):
+    return complete(batch) and batch["verified"] > 0
+
+
+def complete_symbolic(batch, status):
+    if not complete(batch):
+        return False
+    if status in ("NO_VIOLATION_REACHED", "PRECONDITION_REJECTED"):
+        return True
+    return status in ("VIOLATION_REACHED", "TIMEOUT") and batch["verified"] > 0
+
+
 def measurement_status(baseline, shared, continuations=None):
-    if not complete(shared):
+    if not complete_pbt(shared):
         return "PREFIX_INCOMPLETE"
-    if not complete(baseline):
+    if not complete_pbt(baseline):
         return "INCOMPLETE"
     if continuations is None:
         return "NO_UNVISITED_CONTRACT"
-    return "MEASURED" if all(complete(continuations.get(arm)) for arm in ("pbt", "usvm")) else "INCOMPLETE"
+
+    pbt = continuations.get("pbt") or {}
+    usvm = continuations.get("usvm") or {}
+    both_complete = complete_pbt(pbt.get("batch")) and complete_symbolic(usvm.get("batch"), usvm.get("symbolicStatus"))
+    return "MEASURED" if both_complete else "INCOMPLETE"
 
 
 def select_operations(specimen, universe, hits):
@@ -285,7 +302,7 @@ def measure(options, specimen, recipe, seeds):
     baseline = initial["baseline"]["batches"].get("pbt")
     shared = initial["prefix"]["batches"].get("pbt")
     summary = {"statements": len(original["universe"]["statements"]), "baseline": baseline, "sharedPrefix": shared}
-    if not complete(shared):
+    if not complete_pbt(shared):
         return dict(summary, status="PREFIX_INCOMPLETE")
     hits = set(shared["ids"])
     selected = select_operations(specimen, original["universe"], hits)
@@ -301,24 +318,24 @@ def measure(options, specimen, recipe, seeds):
     arms = [("pbt", "PBT_ONLY", "pbt"), ("usvm", "SYMBOLIC_ONLY", "symbolic")]
     random.Random(f"{specimen['id']}/{seeds['continuation']}").shuffle(arms)
     summary["continuations"] = {}
-    full_baseline = set(baseline["ids"]) if complete(baseline) else None
+    full_baseline = set(baseline["ids"]) if complete_pbt(baseline) else None
     for label, mode, batch_id in arms:
         cell = campaign(options, expanded, counted, folder / label, mode, seeds["continuation"], 19_000)
         batch = cell["batches"].get(batch_id)
         combined = hits | set(batch["ids"]) if batch is not None else None
         added = sorted(combined - full_baseline) if full_baseline is not None and combined is not None else None
+        phase_complete = complete_pbt(batch) if label == "pbt" else complete_symbolic(batch, cell.get("symbolicStatus"))
         difference = (100 * (len(combined) - len(full_baseline)) / summary["statements"]
-                      if full_baseline is not None and combined is not None and complete(batch) else None)
+                      if full_baseline is not None and combined is not None and phase_complete else None)
         summary["continuations"][label] = {"status": cell["status"], "stop": cell.get("stop"),
                                             "symbolicStatus": cell.get("symbolicStatus"), "batch": batch,
                                             "union": sorted(combined) if combined is not None else None,
                                             "newAgainstOriginalPbt": added, "deltaAgainstOriginalPbtPp": difference}
     pbt = summary["continuations"]["pbt"]
     usvm = summary["continuations"]["usvm"]
-    if complete(pbt["batch"]) and complete(usvm["batch"]):
+    if complete_pbt(pbt["batch"]) and complete_symbolic(usvm["batch"], usvm["symbolicStatus"]):
         summary["usvmAgainstExpandedPbtPp"] = 100 * (len(usvm["union"]) - len(pbt["union"])) / summary["statements"]
-    comparison_batches = {arm: result["batch"] for arm, result in summary["continuations"].items()}
-    return dict(summary, status=measurement_status(baseline, shared, comparison_batches))
+    return dict(summary, status=measurement_status(baseline, shared, summary["continuations"]))
 
 
 def main():
