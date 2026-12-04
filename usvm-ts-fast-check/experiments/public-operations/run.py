@@ -1,5 +1,6 @@
 """Acquire and replay the frozen public-class operation continuation experiment."""
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -8,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -16,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from pbt_experiment import replay_inputs, verify_sources
+from crossed_replay import crossed_inputs
 
 ORIGINAL_MODES = {"pbt": "PBT_ONLY", "sequential": "SEQUENTIAL", "guided": "COVERAGE_FEEDBACK"}
 OUTCOMES = {"holds": "HOLDS", "false": "FALSE", "threw": "THREW"}
@@ -110,13 +113,30 @@ def prepare(case, recipe):
     }
 
 
-def run_process(command, folder, name, timeout, *, cwd=None):
-    with (folder / f"{name}.stdout").open("wb") as stdout, (folder / f"{name}.stderr").open("wb") as stderr:
+def archive(path):
+    if path.exists() and path.stat().st_size:
+        zipped = path.with_name(f"{path.name}.gz")
+        with path.open("rb") as source, gzip.open(zipped, "wb", compresslevel=3) as destination:
+            shutil.copyfileobj(source, destination)
+        path.unlink()
+
+
+def run_process(command, folder, name, timeout, *, cwd=None, compress=False):
+    started = time.monotonic()
+    stdout_path = folder / f"{name}.stdout"
+    stderr_path = folder / f"{name}.stderr"
+    with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
         try:
             completed = subprocess.run(command, cwd=cwd or folder, timeout=timeout, stdout=stdout, stderr=stderr)
-            return {"exitCode": completed.returncode}
+            result = {"exitCode": completed.returncode}
         except subprocess.TimeoutExpired:
-            return {"timeoutSeconds": timeout}
+            result = {"timeoutSeconds": timeout}
+
+    result["elapsedMillis"] = round(1000 * (time.monotonic() - started))
+    if compress:
+        archive(stdout_path)
+        archive(stderr_path)
+    return result
 
 
 def replay(options, case, prepared, batch, folder):
@@ -132,11 +152,11 @@ def replay(options, case, prepared, batch, folder):
         output = folder / f"{receipt}-response.json"
         save(request, dict(case, prepared=prepared, inputs=chunk, isolateInputs=batch.get("isolateInputs", False)))
         process = run_process([options.node, SCRIPTS / "class-coverage-replay.mjs", "replay", options.adapter,
-                               request, output], folder, receipt, 60)
-        if process.get("exitCode") != 0 or not output.exists():
-            failed += len(chunk)
-            continue
-        received = load(output)["records"]
+                               request, output], folder, receipt, 60, compress=options.compress)
+        received = load(output)["records"] if process.get("exitCode") == 0 and output.exists() else []
+        if options.compress:
+            archive(request)
+            archive(output)
         if len(received) != len(chunk):
             failed += len(chunk)
             continue
@@ -202,7 +222,7 @@ def campaign(options, case, prepared, folder, mode, seed, budget, *, replay_symb
     launcher = [options.java, f"-Dorg.usvm.ts.pbt.fastcheck.runtime={options.adapter}",
                 "-cp", str(library / "*"), "org.usvm.ts.pbt.cli.FastCheckCliKt"]
     process = run_process([*launcher, "campaign-file", request, output], folder, "campaign",
-                          budget / 1000 + 10, cwd=options.distribution)
+                          budget / 1000 + 10, cwd=options.distribution, compress=options.compress)
     cell = {"process": process, "mode": mode, "universeSha256": prepared["universe"]["sha256"], "batches": {}}
     if not output.exists():
         cell["status"] = "NO_CAMPAIGN"
@@ -210,10 +230,14 @@ def campaign(options, case, prepared, folder, mode, seed, budget, *, replay_symb
         return cell
 
     artifact = load(output)
+    if options.compress:
+        archive(output)
     result = artifact["result"]
     concrete_failure = (result.get("concrete") or {}).get("failure") or {}
-    cell.update(status="ARTIFACT", stop=result.get("stop"), concreteViolation=concrete_failure.get("kind") == "property",
-                symbolicStatus=(result.get("symbolic") or {}).get("status"))
+    cell.update(status="ARTIFACT", stop=result.get("stop"), campaignElapsedMillis=result.get("elapsedMillis"),
+                diagnostic=result.get("diagnostic"), concreteViolation=concrete_failure.get("kind") == "property",
+                symbolicStatus=(result.get("symbolic") or {}).get("status"),
+                symbolicDiagnostics=(result.get("symbolic") or {}).get("diagnostics", []))
     if mode != "SYMBOLIC_ONLY":
         inputs, missing = captured_pbt(result.get("concrete") or {}, case["sourceSha256"])
         pbt = replay(options, case, prepared, {"id": "pbt", "inputs": inputs}, folder)
@@ -226,6 +250,13 @@ def campaign(options, case, prepared, folder, mode, seed, budget, *, replay_symb
             verified = replay(options, case, prepared, symbolic, folder)
             verified["omitted"] = sum(value for key, value in omissions.items() if key.startswith("symbolic"))
             cell["batches"]["symbolic"] = verified
+            crossings, counts = crossed_inputs(result, case, symbolic["inputs"])
+            cell["crossings"] = counts
+            if counts["confirmed"] or counts["receipts"]:
+                batch = {"id": "crossed", "inputs": crossings, "isolateInputs": True}
+                verified = replay(options, case, prepared, batch, folder)
+                verified["omitted"] = counts["omitted"]
+                cell["batches"]["crossed"] = verified
     save(folder / "cell.json", cell)
     return cell
 
@@ -345,6 +376,18 @@ def measure(options, specimen, recipe, seeds):
 
 
 
+def complete_symbolic_evidence(batches, status):
+    completed = batches.get("symbolic")
+    crossed = batches.get("crossed")
+    if crossed is None:
+        return complete_symbolic(completed, status)
+    if not (complete(completed) and complete(crossed)):
+        return False
+
+    verified = sum(batch["verified"] for batch in (completed, crossed))
+    return complete_symbolic(dict(completed, offered=verified, verified=verified), status)
+
+
 def original_cell(cell):
     observed = cell["batches"]
     confirmed = set().union(*(set(batch["ids"]) for batch in observed.values()))
@@ -353,11 +396,13 @@ def original_cell(cell):
     pbt_fault = cell.get("concreteViolation") and status is None and pbt.get("verifiedViolations", 0) > 0
     no_continuation_needed = cell["mode"] == "PBT_ONLY" or pbt_fault
     full = cell["status"] == "ARTIFACT" and complete_pbt(observed.get("pbt")) and (
-        no_continuation_needed or complete_symbolic(observed.get("symbolic"), status)
+        no_continuation_needed or complete_symbolic_evidence(observed, status)
     )
     return {"status": cell["status"], "stop": cell.get("stop"), "symbolicStatus": cell.get("symbolicStatus"),
             "replayComplete": full, "coveredCount": len(confirmed), "coveredIds": sorted(confirmed),
-            "batches": observed, "process": cell["process"]}
+            "batches": observed, "process": cell["process"], "crossings": cell.get("crossings"),
+            "campaignElapsedMillis": cell.get("campaignElapsedMillis"), "diagnostic": cell.get("diagnostic"),
+            "symbolicDiagnostics": cell.get("symbolicDiagnostics", [])}
 
 
 def run_original_panel(options, manifest, recipes, cases):
@@ -428,6 +473,7 @@ def main():
     parser.add_argument("--adapter", type=Path, help="Override the distribution's bundled FastCheck adapter")
     parser.add_argument("--case", action="append", help="Optional subject slug, repeatable")
     parser.add_argument("--panel", choices=("operations", "original"), default="operations")
+    parser.add_argument("--compress", action="store_true", help="Compress raw campaign and replay files after reading")
     options = parser.parse_args()
     options.distribution = options.distribution.resolve()
     options.adapter = (options.adapter or options.distribution / "lib/fast-check-adapter").resolve()
