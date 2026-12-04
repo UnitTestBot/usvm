@@ -65,5 +65,13 @@
     "commit": "c7e144893d016e2d1fa437680e5624d8ddd57df3",
     "tree": "e39a05a4fe70dab9cd4f4b6160ffc7dea328c45e",
     "includedIn": "usvm-experiment.bundle"
+  },
+  "postCrossingPanel": {
+    "repository": "usvm",
+    "commit": "cc768b690b37973de190feaca654f0bb68a89077",
+    "tree": "e1be241ae3f7ebb3da1e611f4aee5fcae677621e",
+    "parent": "6173fb5e4b5a245a25829c2a65a3c8fd48eb26dc",
+    "bundle": "usvm-post-crossing.bundle",
+    "sha256": "1da772a4086b17ce6f17ec75bafd0f4398f77bbb3c79657ab7d1f4ae826e336a"
   }
 }
