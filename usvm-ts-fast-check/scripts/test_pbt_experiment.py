@@ -210,6 +210,38 @@ class ExperimentTest(unittest.TestCase):
         self.assertTrue(driver.full_budget_eligible(row))
 
 
+    def test_relation_cells_preserve_runtime_modes_and_verify_requested_controls(self):
+        original = auxiliary_artifact()
+        pair = original["relationGuidanceControls"]["pairs"][0]
+        sources = original["metadata"]["sources"]
+        guidance = {"pairs": [pair], "allowUnknownRelevance": True}
+        request = {"mode": "SEQUENTIAL", "configuration": {"inputExportRequest": {"sources": sources}}}
+
+        self.assertEqual(driver.campaign_cells({}), list(driver.MODES))
+        self.assertEqual(driver.campaign_cells({"entryRelationGuidance": guidance}),
+                         [*driver.MODES, "SEQUENTIAL_WITH_RELATIONS", "COVERAGE_FEEDBACK_WITH_RELATIONS"])
+        driver.apply_relation_controls(request, guidance)
+
+        observation = {"points": [pair["left"], pair["right"]], "sources": sources}
+        self.assertEqual(request["mode"], "SEQUENTIAL")
+        self.assertEqual(request["configuration"]["observationRequest"], observation)
+        artifact = {
+            "relationGuidanceControls": {"allowUnknownRelevance": True, "pairs": [pair], "maxCandidates": 16,
+                                         "maxRelationMillis": 5_000, "originalReserveMillis": 5_000,
+                                         "compilerRetained": False},
+            "configuration": {"observationRequest": {"maxInvocations": 64, "maxPointsPerInvocation": 8,
+                                                     "maxArrayElements": 16, "maxBytes": 65_536, **observation}},
+            "result": {"concrete": {"observations": {"verifiedSources": sources}}},
+        }
+        driver.verify_relation_controls(request, artifact)
+
+        artifact["result"]["concrete"]["observations"]["verifiedSources"] = []
+        with self.assertRaisesRegex(ValueError, "observations do not match"):
+            driver.verify_relation_controls(request, artifact)
+        artifact["relationGuidanceControls"]["allowUnknownRelevance"] = False
+        with self.assertRaisesRegex(ValueError, "relation controls differ"):
+            driver.verify_relation_controls(request, artifact)
+
     def test_confirmed_auxiliary_refutation_with_passing_original_retains_its_original_input(self):
         artifact = auxiliary_artifact()
 

@@ -14,6 +14,7 @@ import time
 
 
 MODES = ("PBT_ONLY", "SYMBOLIC_ONLY", "SEQUENTIAL", "COVERAGE_FEEDBACK")
+RELATION_CELLS = {"SEQUENTIAL_WITH_RELATIONS": "SEQUENTIAL", "COVERAGE_FEEDBACK_WITH_RELATIONS": "COVERAGE_FEEDBACK"}
 STOP_CRITERION = "first original fault, PBT successful-run quota, symbolic exhaustion, or deadline"
 SCRIPT_ROOT = Path(__file__).resolve().parent
 
@@ -418,8 +419,51 @@ def _relation_summary(result):
             "relationDroppedPoints": inference.get("droppedPoints", 0)}
 
 
-def run_cell(frozen, case, seed, mode, output):
-    directory = output / case["id"] / str(seed) / mode
+def campaign_cells(case):
+    return [*MODES, *RELATION_CELLS] if case.get("entryRelationGuidance") is not None else list(MODES)
+
+
+def apply_relation_controls(request, guidance):
+    points = []
+    for pair in guidance["pairs"]:
+        for point in (pair["left"], pair["right"]):
+            if point not in points:
+                points.append(point)
+    configuration = request["configuration"]
+    configuration["observationRequest"] = {
+        "sources": configuration["inputExportRequest"]["sources"], "points": points,
+    }
+    request["entryRelationGuidance"] = guidance
+
+
+def verify_relation_controls(request, artifact):
+    supplied = request.get("entryRelationGuidance")
+    expected = None if supplied is None else {
+        "allowUnknownRelevance": False, "maxCandidates": 16, "maxRelationMillis": 5_000,
+        "originalReserveMillis": 5_000, **supplied, "compilerRetained": False,
+    }
+    if artifact.get("relationGuidanceControls") != expected:
+        raise ValueError("Campaign artifact relation controls differ from the request")
+
+    if supplied is None:
+        return
+
+    observation = request["configuration"]["observationRequest"]
+    expected_observation = {"maxInvocations": 64, "maxPointsPerInvocation": 8,
+                            "maxArrayElements": 16, "maxBytes": 65_536, **observation}
+    received = artifact.get("configuration", {}).get("observationRequest")
+    if received != expected_observation:
+        raise ValueError("Campaign artifact observation controls differ from the request")
+    concrete = artifact["result"].get("concrete")
+    if concrete is not None:
+        recorded = (concrete.get("observations") or {}).get("verifiedSources")
+        if recorded != observation["sources"]:
+            raise ValueError("Campaign observations do not match the requested sources")
+
+
+def run_cell(frozen, case, seed, mode, output, *, with_relations=False):
+    cell = f"{mode}_WITH_RELATIONS" if with_relations else mode
+    directory = output / case["id"] / str(seed) / cell
     directory.mkdir(parents=True)
     started = time.monotonic()
     preparation_cost = case["preparation"]["elapsedMillis"]
@@ -427,7 +471,7 @@ def run_cell(frozen, case, seed, mode, output):
     deadline = started + remaining_budget / 1000
     runner_budget = remaining_budget - frozen["classReplayReserveMillis"]
     summary = {"caseId": case["id"], "project": case["project"], "population": case["population"],
-               "seed": seed, "mode": mode, "stopCriterion": STOP_CRITERION, "preparationChargedMillis": preparation_cost,
+               "seed": seed, "mode": mode, "cell": cell, "stopCriterion": STOP_CRITERION, "preparationChargedMillis": preparation_cost,
                "comparisonKind": frozen["comparisonKind"],
                "declaredTotalBudgetMillis": frozen["totalBudgetMillis"], "pbtRunQuota": frozen["numRuns"],
                "totalStatements": case.get("totalStatements"), "universeSha256": case.get("universeSha256"),
@@ -450,6 +494,8 @@ def run_cell(frozen, case, seed, mode, output):
                    "nodeExecutable": frozen["nodeCommand"], "shrinkWitness": False}
         if mode in ("SEQUENTIAL", "COVERAGE_FEEDBACK"):
             request["pbtAllocationMillis"] = frozen["pbtAllocationMillis"]
+        if with_relations:
+            apply_relation_controls(request, case["entryRelationGuidance"])
         write_json(directory / "request.json", request)
         summary["runnerProcess"] = run_process(
             [Path(frozen["distribution"]) / "bin/usvm-ts-fast-check", "campaign-file",
@@ -459,6 +505,7 @@ def run_cell(frozen, case, seed, mode, output):
         if not (directory / "campaign.json").exists():
             raise ValueError("Runner produced no completed artifact; raw process output is retained")
         artifact = read_json(directory / "campaign.json")
+        verify_relation_controls(request, artifact)
         result = artifact["result"]
         summary["campaignElapsedMillis"] = result["elapsedMillis"]
         summary.update(_relation_summary(result))
@@ -549,10 +596,11 @@ def summarize(output):
     rows = []
     for case in frozen["cases"]:
         for seed in frozen["seeds"]:
-            for mode in MODES:
-                file = output / case["id"] / str(seed) / mode / "cell.json"
+            for cell in campaign_cells(case):
+                mode = RELATION_CELLS.get(cell, cell)
+                file = output / case["id"] / str(seed) / cell / "cell.json"
                 if not file.exists():
-                    rows.append({"caseId": case["id"], "seed": seed, "mode": mode, "diagnostic": "MISSING_CELL"})
+                    rows.append({"caseId": case["id"], "seed": seed, "mode": mode, "cell": cell, "diagnostic": "MISSING_CELL"})
                     continue
                 row = read_json(file)
                 universe_file = output / case["id"] / "prepared.json"
@@ -606,11 +654,13 @@ def main():
                     options.adapter.resolve(), options.node)
     for case in frozen["cases"]:
         for seed in frozen["seeds"]:
-            modes = list(MODES)
-            random.Random(seed).shuffle(modes)
-            for mode in modes:
-                result = run_cell(frozen, case, seed, mode, options.output.resolve())
-                print(case["id"], seed, mode, result.get("symbolicStatus"), len(result["coveredStatementIds"]), flush=True)
+            cells = campaign_cells(case)
+            random.Random(seed).shuffle(cells)
+            for cell in cells:
+                mode = RELATION_CELLS.get(cell, cell)
+                result = run_cell(frozen, case, seed, mode, options.output.resolve(),
+                                  with_relations=cell in RELATION_CELLS)
+                print(case["id"], seed, cell, result.get("symbolicStatus"), len(result["coveredStatementIds"]), flush=True)
     summarize(options.output.resolve())
 
 
