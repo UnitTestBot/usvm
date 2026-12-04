@@ -1,0 +1,882 @@
+{
+  "seeds": {
+    "original": -1207645150,
+    "continuation": 969191145
+  },
+  "cases": {
+    "algorithms-bst-unicode-zero": {
+      "id": "algorithms-bst-unicode-zero",
+      "project": "TheAlgorithms/TypeScript",
+      "revision": "19b4ced86c99815f142d4a46a028f55487b8038a",
+      "license": "MIT",
+      "classSource": "binary_search_tree.ts",
+      "className": "BinarySearchTree",
+      "property": {
+        "id": "expanded.algorithms-bst-unicode-zero",
+        "predicate": {
+          "module": "property.ts",
+          "exportName": "property"
+        },
+        "inputs": [
+          {
+            "name": "codePoint",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 1114111
+            }
+          }
+        ]
+      },
+      "sourceSha256": {
+        "binary_search_tree.ts": "c015bc624a6090ff6b3173a0417647b543c64d203e98f78f579468b48cbb3781",
+        "property.ts": "44731f8f448933eacdd601ab0591afd65d9890ceb906dc6d380b9be483400699"
+      },
+      "remoteSources": {
+        "binary_search_tree.ts": {
+          "url": "https://raw.githubusercontent.com/TheAlgorithms/TypeScript/19b4ced86c99815f142d4a46a028f55487b8038a/data_structures/tree/binary_search_tree.ts"
+        }
+      },
+      "contracts": {
+        "isEmpty": [
+          "codePoint"
+        ],
+        "findMin": [
+          "codePoint"
+        ],
+        "findMax": [
+          "codePoint"
+        ],
+        "inOrderTraversal": [
+          "codePoint"
+        ]
+      },
+      "contractSha256": "e109d0724136cb9f459713a37f57131325052c6cd94f4407195c8611b1decafc"
+    },
+    "loiane-circular-linked-list-unicode-remove": {
+      "id": "loiane-circular-linked-list-unicode-remove",
+      "project": "loiane/javascript-datastructures-algorithms",
+      "revision": "31b1abf2d5ec8550fc6e241a4357457d9c58f269",
+      "license": "MIT",
+      "classSource": "src/06-linked-list/circular-linked-list.ts",
+      "className": "CircularLinkedList",
+      "property": {
+        "id": "expanded.loiane-circular-linked-list-unicode-remove",
+        "predicate": {
+          "module": "property.ts",
+          "exportName": "property"
+        },
+        "inputs": [
+          {
+            "name": "codePoint",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 1114111
+            }
+          }
+        ]
+      },
+      "sourceSha256": {
+        "property.ts": "ec259b14d07a17ecf26568b6dd8ecfee8d2c2c22856d4f5ace7af1ef77316468",
+        "src/06-linked-list/circular-linked-list.ts": "63e36cba087f6c59062d435260dd111838bb661a6cd5d8026d0fee4a0a7af781"
+      },
+      "remoteSources": {
+        "src/06-linked-list/circular-linked-list.ts": {
+          "url": "https://raw.githubusercontent.com/loiane/javascript-datastructures-algorithms/31b1abf2d5ec8550fc6e241a4357457d9c58f269/src/06-linked-list/circular-linked-list.ts"
+        }
+      },
+      "contracts": {
+        "prepend": [
+          "codePoint"
+        ],
+        "clear": [
+          "codePoint"
+        ],
+        "insert": [
+          "codePoint"
+        ],
+        "reverse": [
+          "codePoint"
+        ]
+      },
+      "contractSha256": "d9920797df85d4641ab4311cee9677c4ae8878d91eb59f59ef5e202b4bb97037"
+    },
+    "loiane-doubly-linked-list-unicode-remove": {
+      "id": "loiane-doubly-linked-list-unicode-remove",
+      "project": "loiane/javascript-datastructures-algorithms",
+      "revision": "31b1abf2d5ec8550fc6e241a4357457d9c58f269",
+      "license": "MIT",
+      "classSource": "src/06-linked-list/doubly-linked-list.ts",
+      "className": "DoublyLinkedList",
+      "property": {
+        "id": "expanded.loiane-doubly-linked-list-unicode-remove",
+        "predicate": {
+          "module": "property.ts",
+          "exportName": "property"
+        },
+        "inputs": [
+          {
+            "name": "codePoint",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 1114111
+            }
+          }
+        ]
+      },
+      "sourceSha256": {
+        "property.ts": "63eff2d2f198dedbb31dece678fb84ee65079f7c9ab57494dcacbd91e77afbc7",
+        "src/06-linked-list/doubly-linked-list.ts": "b3870b91c419b8f2f49d02a2a55a01a448e1f2125f90db972aa8a5819d8b3061"
+      },
+      "remoteSources": {
+        "src/06-linked-list/doubly-linked-list.ts": {
+          "url": "https://raw.githubusercontent.com/loiane/javascript-datastructures-algorithms/31b1abf2d5ec8550fc6e241a4357457d9c58f269/src/06-linked-list/doubly-linked-list.ts"
+        }
+      },
+      "contracts": {
+        "prepend": [
+          "codePoint"
+        ],
+        "clear": [
+          "codePoint"
+        ],
+        "insert": [
+          "codePoint"
+        ],
+        "reverse": [
+          "codePoint"
+        ]
+      },
+      "contractSha256": "ac93666702e8a9ab374812c8ddcec7cc3da5c80bfee537da6c0c61bb9d90328d"
+    },
+    "loiane-linked-list-unicode-remove": {
+      "id": "loiane-linked-list-unicode-remove",
+      "project": "loiane/javascript-datastructures-algorithms",
+      "revision": "31b1abf2d5ec8550fc6e241a4357457d9c58f269",
+      "license": "MIT",
+      "classSource": "src/06-linked-list/linked-list.ts",
+      "className": "LinkedList",
+      "property": {
+        "id": "expanded.loiane-linked-list-unicode-remove",
+        "predicate": {
+          "module": "property.ts",
+          "exportName": "property"
+        },
+        "inputs": [
+          {
+            "name": "codePoint",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 1114111
+            }
+          }
+        ]
+      },
+      "sourceSha256": {
+        "property.ts": "f630a15cea7dd3ce53d07c53f705fd715a7bdf491f6e429716db060c26424b18",
+        "src/06-linked-list/linked-list.ts": "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072"
+      },
+      "remoteSources": {
+        "src/06-linked-list/linked-list.ts": {
+          "url": "https://raw.githubusercontent.com/loiane/javascript-datastructures-algorithms/31b1abf2d5ec8550fc6e241a4357457d9c58f269/src/06-linked-list/linked-list.ts"
+        }
+      },
+      "contracts": {
+        "prepend": [
+          "codePoint"
+        ],
+        "clear": [
+          "codePoint"
+        ],
+        "insert": [
+          "codePoint"
+        ],
+        "reverse": [
+          "codePoint"
+        ]
+      },
+      "contractSha256": "ad051842de2278b3962197442cc767d73441d5af42300f5e2d4bc56de3094961"
+    },
+    "mathjax-bbox": {
+      "id": "mathjax-bbox",
+      "project": "mathjax/MathJax-src",
+      "revision": "npm:mathjax-full@3.2.2",
+      "license": "Apache-2.0",
+      "classSource": "util/BBox.ts",
+      "className": "BBox",
+      "property": {
+        "id": "expanded.mathjax-bbox",
+        "predicate": {
+          "module": "property.ts",
+          "exportName": "property"
+        },
+        "inputs": [
+          {
+            "name": "width",
+            "domain": {
+              "kind": "integer",
+              "min": -2000000,
+              "max": 2000000
+            }
+          },
+          {
+            "name": "height",
+            "domain": {
+              "kind": "integer",
+              "min": -2000000,
+              "max": 2000000
+            }
+          },
+          {
+            "name": "depth",
+            "domain": {
+              "kind": "integer",
+              "min": -2000000,
+              "max": 2000000
+            }
+          }
+        ]
+      },
+      "sourceSha256": {
+        "property.ts": "b723c69928949b05101b0a588506d0e546f19eae6dfd8913dc705d88dbf430dd",
+        "util/BBox.ts": "5b151c4138f5239ba1e1cf05bc5a86552c687b99caeec519cda1c06eefed8acc",
+        "util/lengths.ts": "f8b82dd3cb602ddf8a11ad6c67de5e27a98fab0a417857d1d19109d717cd2d0c"
+      },
+      "remoteSources": {
+        "util/BBox.ts": {
+          "archive": "https://registry.npmjs.org/mathjax-full/-/mathjax-full-3.2.2.tgz",
+          "archiveSha256": "d8f080d2e4bdfb75284aac34d5eff155002eca47798b1d4e4bde31453e653f87",
+          "member": "package/ts/util/BBox.ts"
+        },
+        "util/lengths.ts": {
+          "archive": "https://registry.npmjs.org/mathjax-full/-/mathjax-full-3.2.2.tgz",
+          "archiveSha256": "d8f080d2e4bdfb75284aac34d5eff155002eca47798b1d4e4bde31453e653f87",
+          "member": "package/ts/util/lengths.ts"
+        }
+      },
+      "contracts": {
+        "rescale": [
+          "width",
+          "height",
+          "depth"
+        ],
+        "append": [
+          "width",
+          "height",
+          "depth"
+        ],
+        "combine": [
+          "width",
+          "height",
+          "depth"
+        ],
+        "updateFrom": [
+          "width",
+          "height",
+          "depth"
+        ]
+      },
+      "contractSha256": "9237fde32d148ed1ffbe4e0b5676ea5f750139b9c9028933e2393eeeb8ac8c8f"
+    },
+    "multi-algorithms-circular-queue": {
+      "id": "multi-algorithms-circular-queue",
+      "project": "TheAlgorithms/TypeScript",
+      "revision": "19b4ced86c99815f142d4a46a028f55487b8038a",
+      "license": "MIT",
+      "classSource": "Subject.ts",
+      "className": "CircularQueue",
+      "property": {
+        "id": "supplement.multi-algorithms-circular-queue",
+        "inputs": [
+          {
+            "name": "a",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "b",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "value",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "op0",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 3
+            }
+          },
+          {
+            "name": "op1",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 3
+            }
+          },
+          {
+            "name": "op2",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 3
+            }
+          },
+          {
+            "name": "op3",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 3
+            }
+          }
+        ],
+        "predicate": {
+          "module": "Properties.ts",
+          "exportName": "check"
+        }
+      },
+      "diagnosticScenario": {
+        "module": "Properties.ts",
+        "exportName": "scenario"
+      },
+      "sourceSha256": {
+        "Properties.ts": "921c8e250abbc64817360b367e2ffc319586bf9ba001134c24f70f54154b218d",
+        "Subject.ts": "3747338a616e2b3b2abe83482e767f7cb9040c3aa8759d025785fb07c07b5799"
+      },
+      "remoteSources": {
+        "Subject.ts": {
+          "url": "https://raw.githubusercontent.com/TheAlgorithms/TypeScript/19b4ced86c99815f142d4a46a028f55487b8038a/data_structures/queue/circular_queue.ts"
+        }
+      },
+      "contracts": {}
+    },
+    "multi-algorithms-doubly-list": {
+      "id": "multi-algorithms-doubly-list",
+      "project": "TheAlgorithms/TypeScript",
+      "revision": "19b4ced86c99815f142d4a46a028f55487b8038a",
+      "license": "MIT",
+      "classSource": "Subject.ts",
+      "className": "DoublyLinkedList",
+      "property": {
+        "id": "supplement.multi-algorithms-doubly-list",
+        "inputs": [
+          {
+            "name": "a",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "b",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "c",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "op0",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 6
+            }
+          },
+          {
+            "name": "op1",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 6
+            }
+          },
+          {
+            "name": "op2",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 6
+            }
+          },
+          {
+            "name": "index",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 5
+            }
+          },
+          {
+            "name": "value",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          }
+        ],
+        "predicate": {
+          "module": "Properties.ts",
+          "exportName": "check"
+        }
+      },
+      "diagnosticScenario": {
+        "module": "Properties.ts",
+        "exportName": "scenario"
+      },
+      "sourceSha256": {
+        "Properties.ts": "0132b41f4c1eff87f141f81af316af9c6aa151e3003a603e0fbc17f46085275e",
+        "Subject.ts": "b1bc86df6acf129336804cdf768ccd8c36633f77d29ca1924d36b0ea213968c7",
+        "linked_list.ts": "6e41143ff8c9294f75a1536524d736717aead52d0562225cccf8049ab0cec7f9"
+      },
+      "remoteSources": {
+        "Subject.ts": {
+          "url": "https://raw.githubusercontent.com/TheAlgorithms/TypeScript/19b4ced86c99815f142d4a46a028f55487b8038a/data_structures/list/doubly_linked_list.ts"
+        },
+        "linked_list.ts": {
+          "url": "https://raw.githubusercontent.com/TheAlgorithms/TypeScript/19b4ced86c99815f142d4a46a028f55487b8038a/data_structures/list/linked_list.ts"
+        }
+      },
+      "contracts": {
+        "reverse": [
+          "a",
+          "b",
+          "c"
+        ],
+        "toArray": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "contractSha256": "1f6fadeb1dc133e58df2e152e0ae16e89fb2777d1d0bf2db8eb24df309f5f7c0"
+    },
+    "multi-algorithms-singly-list": {
+      "id": "multi-algorithms-singly-list",
+      "project": "TheAlgorithms/TypeScript",
+      "revision": "19b4ced86c99815f142d4a46a028f55487b8038a",
+      "license": "MIT",
+      "classSource": "Subject.ts",
+      "className": "SinglyLinkedList",
+      "property": {
+        "id": "supplement.multi-algorithms-singly-list",
+        "inputs": [
+          {
+            "name": "a",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "b",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "c",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "op0",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 6
+            }
+          },
+          {
+            "name": "op1",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 6
+            }
+          },
+          {
+            "name": "op2",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 6
+            }
+          },
+          {
+            "name": "index",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 5
+            }
+          },
+          {
+            "name": "value",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          }
+        ],
+        "predicate": {
+          "module": "Properties.ts",
+          "exportName": "check"
+        }
+      },
+      "diagnosticScenario": {
+        "module": "Properties.ts",
+        "exportName": "scenario"
+      },
+      "sourceSha256": {
+        "Properties.ts": "68f433d65b8981bd99c4fe27faadb88877654ec04f38cb4e5be4c58608c9db3e",
+        "Subject.ts": "518df4d7f155def5c9227c960b2cdc5da735a819949c2a4710348fc171768ed2",
+        "linked_list.ts": "6e41143ff8c9294f75a1536524d736717aead52d0562225cccf8049ab0cec7f9"
+      },
+      "remoteSources": {
+        "Subject.ts": {
+          "url": "https://raw.githubusercontent.com/TheAlgorithms/TypeScript/19b4ced86c99815f142d4a46a028f55487b8038a/data_structures/list/singly_linked_list.ts"
+        },
+        "linked_list.ts": {
+          "url": "https://raw.githubusercontent.com/TheAlgorithms/TypeScript/19b4ced86c99815f142d4a46a028f55487b8038a/data_structures/list/linked_list.ts"
+        }
+      },
+      "contracts": {
+        "toArray": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "contractSha256": "175245241197c3e0c6c00f8ef000287f7f7b5056bc60b2cbfa320416d1ab1f07"
+    },
+    "real-mailbox-fifo": {
+      "id": "real-mailbox-fifo",
+      "project": "statelyai/xstate",
+      "revision": "fbee62e7c1586315ed478c2fedf530d7e0ff5a3e",
+      "license": "MIT",
+      "classSource": "Subject.ts",
+      "className": "Mailbox",
+      "property": {
+        "id": "corpus.real-mailbox-fifo",
+        "inputs": [
+          {
+            "name": "values",
+            "domain": {
+              "kind": "array",
+              "element": {
+                "kind": "integer",
+                "min": -10000,
+                "max": 10000
+              },
+              "minLength": 6,
+              "maxLength": 6
+            }
+          }
+        ],
+        "predicate": {
+          "module": "Properties.ts",
+          "exportName": "check"
+        }
+      },
+      "diagnosticScenario": {
+        "module": "Properties.ts",
+        "exportName": "scenario"
+      },
+      "sourceSha256": {
+        "Properties.ts": "33c3092bf654d250ebbbb01446360672cf05c8b196bc811397fce7b283695fb4",
+        "Subject.ts": "8e5e644a10bdd3eba7f452ef8220679d0ef716a74a27ee2f40ec2ebde675f489"
+      },
+      "remoteSources": {
+        "Subject.ts": {
+          "url": "https://raw.githubusercontent.com/statelyai/xstate/fbee62e7c1586315ed478c2fedf530d7e0ff5a3e/packages/core/src/Mailbox.ts"
+        }
+      },
+      "contracts": {
+        "clear": [
+          "values"
+        ]
+      },
+      "contractSha256": "70a42c15df29c3dc8d1a0086c331cb67c5f8af970e167820c89d8d248ad4dc36"
+    },
+    "sup-flatqueue-three-priorities": {
+      "id": "sup-flatqueue-three-priorities",
+      "project": "mourner/flatqueue",
+      "revision": "1683ea103106974e56a5bd470bc23faf529405c9",
+      "license": "ISC",
+      "classSource": "Subject.ts",
+      "className": "FlatQueue",
+      "property": {
+        "id": "supplement.flatqueue-three-priorities",
+        "inputs": [
+          {
+            "name": "a",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "b",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          },
+          {
+            "name": "c",
+            "domain": {
+              "kind": "integer",
+              "min": -31,
+              "max": 31
+            }
+          }
+        ],
+        "predicate": {
+          "module": "Properties.ts",
+          "exportName": "check"
+        }
+      },
+      "diagnosticScenario": {
+        "module": "Properties.ts",
+        "exportName": "scenario"
+      },
+      "sourceSha256": {
+        "Properties.ts": "146b59b3535a89c6c5f6f95a54db6415f15155f05299a47f9efa4bcdbecd2ea8",
+        "Subject.ts": "6c04ebf1f1ebbc48ad5306cf77b9fb8828dee415ac3dc29918e2d93e0d24a266"
+      },
+      "remoteSources": {
+        "Subject.ts": {
+          "url": "https://raw.githubusercontent.com/mourner/flatqueue/1683ea103106974e56a5bd470bc23faf529405c9/index.js"
+        }
+      },
+      "contracts": {
+        "clear": [
+          "a",
+          "b",
+          "c"
+        ],
+        "peek": [
+          "a",
+          "b",
+          "c"
+        ],
+        "peekValue": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "contractSha256": "48759670edc56446e22beafdae7e912dc63d849285c6b6ac214c26677f56d96d"
+    },
+    "vscode-position-order-update": {
+      "id": "vscode-position-order-update",
+      "project": "microsoft/vscode",
+      "revision": "1.96.0",
+      "license": "MIT",
+      "classSource": "src/vs/editor/common/core/position.ts",
+      "className": "Position",
+      "property": {
+        "id": "expanded.vscode-position-order-update",
+        "predicate": {
+          "module": "property.ts",
+          "exportName": "property"
+        },
+        "inputs": [
+          {
+            "name": "lineA",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 10000
+            }
+          },
+          {
+            "name": "columnA",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 160
+            }
+          },
+          {
+            "name": "lineB",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 10000
+            }
+          },
+          {
+            "name": "columnB",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 160
+            }
+          }
+        ]
+      },
+      "sourceSha256": {
+        "src/vs/editor/common/core/position.ts": "291fe5934d857cc2e72e7a1efb38eaf12c6859e00057d03ce3e4c2dd86ff4814",
+        "property.ts": "8b21745e471caa66355586a17d662b4f45cfaae724ee865b38a757c42043302a"
+      },
+      "remoteSources": {
+        "src/vs/editor/common/core/position.ts": {
+          "url": "https://raw.githubusercontent.com/microsoft/vscode/1.96.0/src/vs/editor/common/core/position.ts"
+        }
+      },
+      "contracts": {
+        "delta": [
+          "lineA",
+          "columnA",
+          "lineB",
+          "columnB"
+        ],
+        "clone": [
+          "lineA",
+          "columnA"
+        ]
+      },
+      "contractSha256": "fa2908b3750d9929d89c09eaa8e05ba0be54fabe003a395dc5c1d824fc8987a6"
+    },
+    "vscode-range-same-line-intersection": {
+      "id": "vscode-range-same-line-intersection",
+      "project": "microsoft/vscode",
+      "revision": "1.96.0",
+      "license": "MIT",
+      "classSource": "src/vs/editor/common/core/range.ts",
+      "className": "Range",
+      "property": {
+        "id": "expanded.vscode-range-same-line-intersection",
+        "predicate": {
+          "module": "property.ts",
+          "exportName": "property"
+        },
+        "inputs": [
+          {
+            "name": "lineA",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 10000
+            }
+          },
+          {
+            "name": "columnA",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 2000
+            }
+          },
+          {
+            "name": "lengthA",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 80
+            }
+          },
+          {
+            "name": "lineB",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 10000
+            }
+          },
+          {
+            "name": "columnB",
+            "domain": {
+              "kind": "integer",
+              "min": 1,
+              "max": 2000
+            }
+          },
+          {
+            "name": "lengthB",
+            "domain": {
+              "kind": "integer",
+              "min": 0,
+              "max": 80
+            }
+          }
+        ]
+      },
+      "sourceSha256": {
+        "src/vs/editor/common/core/range.ts": "b4cc9442d256d445ce9e50e8b01221dd086e9aba49068b674a1edbf694841ed8",
+        "src/vs/editor/common/core/position.ts": "291fe5934d857cc2e72e7a1efb38eaf12c6859e00057d03ce3e4c2dd86ff4814",
+        "property.ts": "ec1b8c48dd0ee0f24f60286f8cf919b55337cb42760407c92e94c62c799a5ee7"
+      },
+      "remoteSources": {
+        "src/vs/editor/common/core/range.ts": {
+          "url": "https://raw.githubusercontent.com/microsoft/vscode/1.96.0/src/vs/editor/common/core/range.ts"
+        },
+        "src/vs/editor/common/core/position.ts": {
+          "url": "https://raw.githubusercontent.com/microsoft/vscode/1.96.0/src/vs/editor/common/core/position.ts"
+        }
+      },
+      "contracts": {
+        "plusRange": [
+          "lineA",
+          "columnA",
+          "lengthA",
+          "lineB",
+          "columnB",
+          "lengthB"
+        ],
+        "containsPosition": [
+          "lineA",
+          "columnA",
+          "lengthA",
+          "lineB",
+          "columnB"
+        ],
+        "collapseToEnd": [
+          "lineA",
+          "columnA",
+          "lengthA"
+        ]
+      },
+      "contractSha256": "9322b10e0820b38d012086e484e720c2f77980b9fe66cf6ad5f01933e67f26e3"
+    }
+  }
+}
