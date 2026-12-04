@@ -7,9 +7,12 @@ import org.usvm.UMachineOptions
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.campaign.PropertyCampaignMode
 import org.usvm.ts.pbt.campaign.PropertyCampaignRunner
+import org.usvm.ts.pbt.campaign.PropertyRelationGuidance
+import org.usvm.ts.pbt.inference.ScalarObservationPair
 import org.usvm.ts.pbt.manifest.PropertyManifestJson
 import org.usvm.ts.pbt.model.PropertyDefinition
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
+import org.usvm.ts.pbt.observation.ObservationPointKind
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -26,7 +29,58 @@ internal data class CampaignFileRequest(
     val completedInputLimit: Int = 0,
     val shrinkWitness: Boolean = false,
     val nodeExecutable: String = "node",
+    val entryRelationGuidance: EntryRelationGuidanceRequest? = null,
 )
+
+/** Selects adapter-captured original inputs. Compiler-owned locals require the typed campaign API. */
+@Serializable
+internal data class EntryRelationGuidanceRequest(
+    val pairs: List<ScalarObservationPair>,
+    val allowUnknownRelevance: Boolean = false,
+    val maxCandidates: Int = 16,
+    val maxRelationMillis: Long = 5_000,
+    val originalReserveMillis: Long = 5_000,
+) {
+    fun toGuidance(request: CampaignFileRequest): PropertyRelationGuidance {
+        val property = request.property
+        val points = pairs.flatMap { listOf(it.left, it.right) }.distinct()
+        val validEntryPoints = points.all { point ->
+            point.kind == ObservationPointKind.ENTRY_ARGUMENT && point.compilerLocal == null &&
+                point.inputIndex in property.inputs.indices && point.source.module == property.predicate.module &&
+                point.callSite.module == property.predicate.module
+        }
+        require(validEntryPoints) { "Relation guidance accepts only original predicate entry arguments" }
+
+        val validPairs = pairs.all { pair ->
+            pair.left.inputIndex != pair.right.inputIndex && pair.left.assertionId == pair.right.assertionId &&
+                pair.left.operandId != pair.right.operandId
+        }
+        require(validPairs) { "Each relation pair must select distinct inputs and operands of one assertion" }
+        require(points.distinctBy { point -> point.id }.size == points.size) {
+            "Entry relation observation IDs must be unique"
+        }
+
+        val declaredPoints = points.all { point ->
+            val assertion = property.assertions.singleOrNull { it.id == point.assertionId }
+            val operand = assertion?.operands?.singleOrNull { it.id == point.operandId }
+            assertion?.testedCall == point.callSite && operand?.source == point.source
+        }
+        require(declaredPoints) { "Entry relation points must match declared assertion operands and call sites" }
+
+        val configuredPoints = request.configuration.observationRequest?.points
+        val matchesSelection = configuredPoints == null ||
+            configuredPoints.size == points.size && configuredPoints.toSet() == points.toSet()
+        require(matchesSelection) { "Observation request must capture the selected entry relation points" }
+
+        return PropertyRelationGuidance(
+            pairs = pairs,
+            allowUnknownRelevance = allowUnknownRelevance,
+            maxCandidates = maxCandidates,
+            maxRelationMillis = maxRelationMillis,
+            originalReserveMillis = originalReserveMillis,
+        )
+    }
+}
 
 internal fun runCampaignFile(
     args: Array<String>,
@@ -52,6 +106,7 @@ internal fun runCampaignFile(
         pbtAllocationMillis = request.pbtAllocationMillis,
         shrinkWitness = request.shrinkWitness,
         completedInputLimit = request.completedInputLimit,
+        relationGuidance = request.entryRelationGuidance?.toGuidance(request),
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)
