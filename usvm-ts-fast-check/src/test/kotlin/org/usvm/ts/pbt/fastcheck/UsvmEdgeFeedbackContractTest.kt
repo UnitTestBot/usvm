@@ -108,14 +108,16 @@ class UsvmEdgeFeedbackContractTest {
 
     @Test
     fun `native replay confirms a crossed edge even when symbolic search never completes the predicate`() {
-        val property = property().copy(
-            predicate = TypeScriptEntryPoint(module = "guidance-property.ts", exportName = "delayed"),
-        )
+        val root = testResourcesRoot().resolve("properties/crossed-goals")
+        val roots = listOf(root)
+        val backend = FastCheckBackend(sourceRoots = roots)
+        val scene = loadEtsProjectAutoConvert(root, provider = EtsIrProvider.TS_FRONTEND)
+        val property = property().copy(predicate = TypeScriptEntryPoint(module = "predicate.ts", exportName = "property"))
         val initial = backend.run(property, configuration)
         val manifest = property.toManifest()
         val mapping = PropertyEtsMapper(scene = scene, sourceRoots = roots).map(manifest, initial.coverage)
-        val sources = listOf("guidance-property.ts", "edge-guidance.ts").map { module ->
-            PropertyObservationSource(module = module, sha256 = campaignSourceSha256(roots.single().resolve(module)))
+        val sources = listOf("predicate.ts", "target.ts").map { module ->
+            PropertyObservationSource(module = module, sha256 = campaignSourceSha256(root.resolve(module)))
         }
         val searcher = UsvmPropertySearcher(
             scene = scene,
