@@ -1,0 +1,90 @@
+{
+  "classes": [
+    {
+      "subject": "algorithms-bst-unicode-zero",
+      "representatives": 11,
+      "pbt": 24,
+      "cap": 25,
+      "total": 68
+    },
+    {
+      "subject": "loiane-circular-linked-list-unicode-remove",
+      "representatives": 6,
+      "pbt": 26,
+      "cap": 47,
+      "total": 98
+    },
+    {
+      "subject": "loiane-doubly-linked-list-unicode-remove",
+      "representatives": 6,
+      "pbt": 24,
+      "cap": 52,
+      "total": 119
+    },
+    {
+      "subject": "loiane-linked-list-unicode-remove",
+      "representatives": 6,
+      "pbt": 22,
+      "cap": 37,
+      "total": 82
+    },
+    {
+      "subject": "mathjax-bbox",
+      "representatives": 27,
+      "pbt": 9,
+      "cap": 12,
+      "total": 41
+    },
+    {
+      "subject": "multi-algorithms-circular-queue",
+      "representatives": 0,
+      "pbt": 32,
+      "cap": 34,
+      "total": 34
+    },
+    {
+      "subject": "multi-algorithms-doubly-list",
+      "representatives": 0,
+      "pbt": 74,
+      "cap": 78,
+      "total": 99
+    },
+    {
+      "subject": "multi-algorithms-singly-list",
+      "representatives": 0,
+      "pbt": 75,
+      "cap": 87,
+      "total": 87
+    },
+    {
+      "subject": "real-mailbox-fifo",
+      "representatives": 0,
+      "pbt": 18,
+      "cap": 19,
+      "total": 22
+    },
+    {
+      "subject": "sup-flatqueue-three-priorities",
+      "representatives": 0,
+      "pbt": 37,
+      "cap": 41,
+      "total": 49
+    },
+    {
+      "subject": "vscode-position-order-update",
+      "representatives": 0,
+      "pbt": 24,
+      "cap": 24,
+      "total": 34
+    },
+    {
+      "subject": "vscode-range-same-line-intersection",
+      "representatives": 0,
+      "pbt": 29,
+      "cap": 33,
+      "total": 147
+    }
+  ],
+  "meanBoundFraction": "10901953625/1176639156",
+  "meanBoundPp": 9.265333020244993
+}

@@ -1,0 +1,25 @@
+{
+  "frozenJvmEntrySha256": {
+    "org/usvm/ts/pbt/fastcheck/FastCheckProcessClient.class": "1d0cecdd76226c08daf9f84e56b08e0ff56055f88f51bcef0f2d7e30489d9336",
+    "org/usvm/ts/pbt/fastcheck/FastCheckExecutionRequest.class": "1b1536c7259791907c4cf0a3940bce4de909c068f55c3ff7b567d6386a6d6b84",
+    "org/usvm/ts/pbt/fastcheck/FastCheckExecutionRequest$$serializer.class": "8e9f2ceeb3feac5168e3bd17a493021c1e8b2bb23de1d35da27b4bd764a0af6c"
+  },
+  "adapterSha256": {
+    "class-coverage-source.js": "4a2a222bd61a6ef38760f2571e8c1414ca4948aad9d39205e3d9e10a5afba075",
+    "module-initialization.js": "f1b770e56f0d4dd480240729c0b73fb327bd8b796a2a98b1f1077c5b9ce78c02",
+    "execute-property.js": "cfb6255dae83029efb12b439224cfab525c474955cb2755f03fa3b791ad42bbe",
+    "admitted-statement-lines.js": "fb0306b3be050074b306c4da71f6a56c5a9510715d750c10952007ada711c35c",
+    "admitted-statement-converter.js": "55f473d1687a55445a3e743cba987903ebf7ccf6498275f70df7dc8212df8568",
+    "execution-coverage-worker.js": "bd9e8d208466f931944f7fb89be81a6294d5b67260fafb286eb79a4789a4e3f2",
+    "execution-coverage.js": "04e8cf869592bdd1383bde212fd5eed3d9cde9a38e0547860868e92c20d1a6b4"
+  },
+  "jarsSha256": {
+    "usvm-ts-fast-check.jar": "2ddf5e4650c1aa588e1a6a624c9c13039f74d9ba0869238209c579ad4153bde9",
+    "usvm-dataflow.jar": "18bde2538fe5676d6087a704e00fc64b1d7c3c1a5e32eeea2c57e5e6d8b5a6c1",
+    "usvm-ts.jar": "33cbc502aeb71dc962c78dacabe6f5648c3fadd09ccb8a762bf83d4f11eaf83c",
+    "usvm-util.jar": "6ce6750f2c09ce231aab7234994f6a5d05ae7f29bd65a00fab3cb615b23f27fe",
+    "usvm-ts-dataflow.jar": "af9bea5ef17494b8c467cf7dcf8c02c52500e6f4c38e2aefcfe0b784a12178dd",
+    "usvm-core.jar": "0771cc848f357863d10aeedf441763390e6956bdcceaa823c01598988ed4b3a4",
+    "usvm-ts-pbt.jar": "d98359926159bd4c0025dfb54225be61c0bfbd5525107f3f106d5d6a5091cbd1"
+  }
+}

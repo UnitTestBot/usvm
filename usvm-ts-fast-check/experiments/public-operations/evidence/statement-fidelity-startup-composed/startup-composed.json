@@ -1,0 +1,1473 @@
+{
+  "runtime": "9627b15ae251967edcb6e7209e796eb841e578ef",
+  "historicalRuntime": "26c7ada8d4b44b44fb5e143075de2c35d616e6fc",
+  "seed": -1207645150,
+  "timeoutMillis": 24000,
+  "subjects": {
+    "algorithms-bst-unicode-zero": {
+      "sourceSha256": {
+        "binary_search_tree.ts": "c015bc624a6090ff6b3173a0417647b543c64d203e98f78f579468b48cbb3781",
+        "property.ts": "44731f8f448933eacdd601ab0591afd65d9890ceb906dc6d380b9be483400699"
+      },
+      "statements": 68,
+      "historicalPbt": {
+        "covered": 24,
+        "coveredIdsSha256": "e15aa1401d628507d326d4afa1295d17b2698e0eeabbce723975b1cdff0c3ab7",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23141,
+        "processMillis": 23471,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 11664,
+            "offered": 11664,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 25,
+        "coveredIdsSha256": "937b1971726ba1f2f5925139c33139f0e397803144a0977b7bd117187bb52ba5",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 21370,
+        "processMillis": 21645,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 929,
+            "offered": 929,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 5,
+            "offered": 5,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20604,
+        "processMillis": 20899,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 1131,
+            "verified": 1131,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 8,
+            "verified": 8,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 25,
+        "coveredIdsSha256": "937b1971726ba1f2f5925139c33139f0e397803144a0977b7bd117187bb52ba5",
+        "pbtIdsSha256": "e15aa1401d628507d326d4afa1295d17b2698e0eeabbce723975b1cdff0c3ab7",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 0,
+          "initialStatementGoals": 23,
+          "attemptedGoals": 0,
+          "attemptedStatementGoals": 1,
+          "confirmedStatements": 1
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 1.4705882352941178,
+        "sameSets": false,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "loiane-circular-linked-list-unicode-remove": {
+      "sourceSha256": {
+        "property.ts": "ec259b14d07a17ecf26568b6dd8ecfee8d2c2c22856d4f5ace7af1ef77316468",
+        "src/06-linked-list/circular-linked-list.ts": "63e36cba087f6c59062d435260dd111838bb661a6cd5d8026d0fee4a0a7af781"
+      },
+      "statements": 98,
+      "historicalPbt": {
+        "covered": 26,
+        "coveredIdsSha256": "e5acb013f94f2b1a916893f636e2a8fcc29c7629561b44fc350729fa34659d51",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 22822,
+        "processMillis": 23208,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 18287,
+            "offered": 18287,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 47,
+        "coveredIdsSha256": "71cd373f5074c4e5bd439e5284d568110e7d401d73a844ebb19b23e8cfb5d6ca",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20173,
+        "processMillis": 20419,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 1319,
+            "offered": 1319,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 5,
+            "offered": 5,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20948,
+        "processMillis": 21203,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 2153,
+            "verified": 2153,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 4,
+            "verified": 4,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 47,
+        "coveredIdsSha256": "71cd373f5074c4e5bd439e5284d568110e7d401d73a844ebb19b23e8cfb5d6ca",
+        "pbtIdsSha256": "e5acb013f94f2b1a916893f636e2a8fcc29c7629561b44fc350729fa34659d51",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 1,
+          "initialStatementGoals": 52,
+          "attemptedGoals": 2,
+          "attemptedStatementGoals": 13,
+          "confirmedStatements": 13
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 21.428571428571427,
+        "sameSets": false,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "loiane-doubly-linked-list-unicode-remove": {
+      "sourceSha256": {
+        "property.ts": "63eff2d2f198dedbb31dece678fb84ee65079f7c9ab57494dcacbd91e77afbc7",
+        "src/06-linked-list/doubly-linked-list.ts": "b3870b91c419b8f2f49d02a2a55a01a448e1f2125f90db972aa8a5819d8b3061"
+      },
+      "statements": 119,
+      "historicalPbt": {
+        "covered": 24,
+        "coveredIdsSha256": "fb5f6cfad0941af6409517ca17226e52414297c7d9b5e23a0fcfb29be8411a56",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23457,
+        "processMillis": 24338,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 11086,
+            "offered": 11086,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 52,
+        "coveredIdsSha256": "6dd1262f1a6ed3dfd6e7c10538d84f4e04f7eeefd9f6f02d510b3ff8d21b35d4",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20989,
+        "processMillis": 21291,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 1676,
+            "offered": 1676,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 4,
+            "offered": 4,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20004,
+        "processMillis": 20312,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 1770,
+            "verified": 1770,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 4,
+            "verified": 4,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 52,
+        "coveredIdsSha256": "6dd1262f1a6ed3dfd6e7c10538d84f4e04f7eeefd9f6f02d510b3ff8d21b35d4",
+        "pbtIdsSha256": "fb5f6cfad0941af6409517ca17226e52414297c7d9b5e23a0fcfb29be8411a56",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 2,
+          "initialStatementGoals": 69,
+          "attemptedGoals": 2,
+          "attemptedStatementGoals": 21,
+          "confirmedStatements": 21
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 23.529411764705884,
+        "sameSets": false,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "loiane-linked-list-unicode-remove": {
+      "sourceSha256": {
+        "property.ts": "f630a15cea7dd3ce53d07c53f705fd715a7bdf491f6e429716db060c26424b18",
+        "src/06-linked-list/linked-list.ts": "1e295d8420508f767c05c3e512451d17e80a84e72a59ba67f456b242d9fec072"
+      },
+      "statements": 82,
+      "historicalPbt": {
+        "covered": 22,
+        "coveredIdsSha256": "0ca9f30f5dd660f90b74c969b9d88f272b58237629911acc432446f0528902a7",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23520,
+        "processMillis": 24483,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 8574,
+            "offered": 8574,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 32,
+        "coveredIdsSha256": "883728b1636e87f1a42bdcb70f7227f9537cd10ecf26e6db036028faf46b58f4",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 21648,
+        "processMillis": 22306,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 233,
+            "offered": 233,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 2,
+            "offered": 2,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20345,
+        "processMillis": 20757,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 1461,
+            "verified": 1461,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 4,
+            "verified": 4,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 37,
+        "coveredIdsSha256": "aa995ca92c96513df1012f93dd7b33a75753f65086014b11219213a6014b463f",
+        "pbtIdsSha256": "0ca9f30f5dd660f90b74c969b9d88f272b58237629911acc432446f0528902a7",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 1,
+          "initialStatementGoals": 42,
+          "attemptedGoals": 2,
+          "attemptedStatementGoals": 8,
+          "confirmedStatements": 8
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 18.29268292682927,
+        "sameSets": false,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 6.097560975609756,
+        "sameSets": false,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "mathjax-bbox": {
+      "sourceSha256": {
+        "property.ts": "b723c69928949b05101b0a588506d0e546f19eae6dfd8913dc705d88dbf430dd",
+        "util/BBox.ts": "5b151c4138f5239ba1e1cf05bc5a86552c687b99caeec519cda1c06eefed8acc",
+        "util/lengths.ts": "f8b82dd3cb602ddf8a11ad6c67de5e27a98fab0a417857d1d19109d717cd2d0c"
+      },
+      "statements": 41,
+      "historicalPbt": {
+        "covered": 9,
+        "coveredIdsSha256": "65506e46cde70163a63bc9b6642f21be974bae87bca157a772e130649071d22b",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23510,
+        "processMillis": 23911,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 12139,
+            "offered": 12139,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 12,
+        "coveredIdsSha256": "923ef3e4410b9e8fe066235e21521e0e62b2425d99ce8c0d5420f2897fafe6bb",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20142,
+        "processMillis": 20428,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 1557,
+            "offered": 1557,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 7,
+            "offered": 7,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 21883,
+        "processMillis": 22226,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 1578,
+            "verified": 1578,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 7,
+            "verified": 7,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 12,
+        "coveredIdsSha256": "923ef3e4410b9e8fe066235e21521e0e62b2425d99ce8c0d5420f2897fafe6bb",
+        "pbtIdsSha256": "65506e46cde70163a63bc9b6642f21be974bae87bca157a772e130649071d22b",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 2,
+          "initialStatementGoals": 24,
+          "attemptedGoals": 2,
+          "attemptedStatementGoals": 0,
+          "confirmedStatements": 0
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 7.317073170731708,
+        "sameSets": false,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "multi-algorithms-circular-queue": {
+      "sourceSha256": {
+        "Properties.ts": "921c8e250abbc64817360b367e2ffc319586bf9ba001134c24f70f54154b218d",
+        "Subject.ts": "3747338a616e2b3b2abe83482e767f7cb9040c3aa8759d025785fb07c07b5799"
+      },
+      "statements": 34,
+      "historicalPbt": {
+        "covered": 32,
+        "coveredIdsSha256": "ae4daca4c25bcf59107be50bb1aeb497d63d90ca4fec43ff8a5380bc6b4d0ad7",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23500,
+        "processMillis": 24030,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 8588,
+            "offered": 8588,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 32,
+        "coveredIdsSha256": "ae4daca4c25bcf59107be50bb1aeb497d63d90ca4fec43ff8a5380bc6b4d0ad7",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 21550,
+        "processMillis": 22025,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 1395,
+            "offered": 1395,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 5,
+            "offered": 5,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20135,
+        "processMillis": 20509,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 1050,
+            "verified": 1050,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 3,
+            "verified": 3,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 32,
+        "coveredIdsSha256": "ae4daca4c25bcf59107be50bb1aeb497d63d90ca4fec43ff8a5380bc6b4d0ad7",
+        "pbtIdsSha256": "ae4daca4c25bcf59107be50bb1aeb497d63d90ca4fec43ff8a5380bc6b4d0ad7",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 0,
+          "initialStatementGoals": 0,
+          "attemptedGoals": 0,
+          "attemptedStatementGoals": 0,
+          "confirmedStatements": 0
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "multi-algorithms-doubly-list": {
+      "sourceSha256": {
+        "Properties.ts": "0132b41f4c1eff87f141f81af316af9c6aa151e3003a603e0fbc17f46085275e",
+        "Subject.ts": "b1bc86df6acf129336804cdf768ccd8c36633f77d29ca1924d36b0ea213968c7",
+        "linked_list.ts": "6e41143ff8c9294f75a1536524d736717aead52d0562225cccf8049ab0cec7f9"
+      },
+      "statements": 99,
+      "historicalPbt": {
+        "covered": 74,
+        "coveredIdsSha256": "56a582b80b70b2d2c2f63486a3e1867daa7612b44bedaafd0c2199d6e72bd084",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23501,
+        "processMillis": 24108,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 12418,
+            "offered": 12418,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 74,
+        "coveredIdsSha256": "56a582b80b70b2d2c2f63486a3e1867daa7612b44bedaafd0c2199d6e72bd084",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20303,
+        "processMillis": 20579,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 955,
+            "offered": 955,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 2,
+            "offered": 2,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": false,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20006,
+        "processMillis": 20432,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 793,
+            "verified": 793,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 0,
+            "verified": 0,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 74,
+        "coveredIdsSha256": "56a582b80b70b2d2c2f63486a3e1867daa7612b44bedaafd0c2199d6e72bd084",
+        "pbtIdsSha256": "56a582b80b70b2d2c2f63486a3e1867daa7612b44bedaafd0c2199d6e72bd084",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 0,
+          "initialStatementGoals": 19,
+          "attemptedGoals": 0,
+          "attemptedStatementGoals": 0,
+          "confirmedStatements": 0
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": null,
+      "fixedVsHistoricalGuided": null
+    },
+    "multi-algorithms-singly-list": {
+      "sourceSha256": {
+        "Properties.ts": "68f433d65b8981bd99c4fe27faadb88877654ec04f38cb4e5be4c58608c9db3e",
+        "Subject.ts": "518df4d7f155def5c9227c960b2cdc5da735a819949c2a4710348fc171768ed2",
+        "linked_list.ts": "6e41143ff8c9294f75a1536524d736717aead52d0562225cccf8049ab0cec7f9"
+      },
+      "statements": 87,
+      "historicalPbt": {
+        "covered": 75,
+        "coveredIdsSha256": "689afe78783f090b95c8ca5d2bcfc2dae6fc0ac0cf441ea534f500165bc62899",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 3343,
+        "processMillis": 3878,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 67,
+            "offered": 67,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 5
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "COMPLETED"
+      },
+      "historicalGuided": {
+        "covered": 75,
+        "coveredIdsSha256": "689afe78783f090b95c8ca5d2bcfc2dae6fc0ac0cf441ea534f500165bc62899",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 4404,
+        "processMillis": 5395,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 67,
+            "offered": 67,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 5
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "COMPLETED"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "COMPLETED",
+        "symbolicStatus": null,
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 1464,
+        "processMillis": 1681,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 67,
+            "verified": 67,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 75,
+        "coveredIdsSha256": "689afe78783f090b95c8ca5d2bcfc2dae6fc0ac0cf441ea534f500165bc62899",
+        "pbtIdsSha256": "689afe78783f090b95c8ca5d2bcfc2dae6fc0ac0cf441ea534f500165bc62899",
+        "guidanceEvidence": null,
+        "guidance": {
+          "initialGoals": null,
+          "initialStatementGoals": null,
+          "attemptedGoals": null,
+          "attemptedStatementGoals": null,
+          "confirmedStatements": null
+        },
+        "crossing": null
+      },
+      "fixedVsPbt": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "real-mailbox-fifo": {
+      "sourceSha256": {
+        "Properties.ts": "33c3092bf654d250ebbbb01446360672cf05c8b196bc811397fce7b283695fb4",
+        "Subject.ts": "8e5e644a10bdd3eba7f452ef8220679d0ef716a74a27ee2f40ec2ebde675f489"
+      },
+      "statements": 22,
+      "historicalPbt": {
+        "covered": 18,
+        "coveredIdsSha256": "7652abaf64563c149e1aa1114d711c4a42fbf5c8b24088be7e73fc707ab4686f",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23499,
+        "processMillis": 24155,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 11480,
+            "offered": 11480,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 18,
+        "coveredIdsSha256": "7652abaf64563c149e1aa1114d711c4a42fbf5c8b24088be7e73fc707ab4686f",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 12226,
+        "processMillis": 12610,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 1094,
+            "offered": 1094,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 1,
+            "offered": 1,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "NO_VIOLATION_REACHED",
+        "stop": "COMPLETED"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "COMPLETED",
+        "symbolicStatus": "NO_VIOLATION_REACHED",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 9203,
+        "processMillis": 9443,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 2315,
+            "verified": 2315,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 1,
+            "verified": 1,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 18,
+        "coveredIdsSha256": "7652abaf64563c149e1aa1114d711c4a42fbf5c8b24088be7e73fc707ab4686f",
+        "pbtIdsSha256": "7652abaf64563c149e1aa1114d711c4a42fbf5c8b24088be7e73fc707ab4686f",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 0,
+          "initialStatementGoals": 3,
+          "attemptedGoals": 0,
+          "attemptedStatementGoals": 0,
+          "confirmedStatements": 0
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "sup-flatqueue-three-priorities": {
+      "sourceSha256": {
+        "Properties.ts": "146b59b3535a89c6c5f6f95a54db6415f15155f05299a47f9efa4bcdbecd2ea8",
+        "Subject.ts": "6c04ebf1f1ebbc48ad5306cf77b9fb8828dee415ac3dc29918e2d93e0d24a266"
+      },
+      "statements": 49,
+      "historicalPbt": {
+        "covered": 37,
+        "coveredIdsSha256": "bb51f7eeaa542ebc252a2b24d63f8f24e6b8cd8ddffc61cef74a2a1d27c8d898",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23495,
+        "processMillis": 23873,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 13056,
+            "offered": 13056,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 37,
+        "coveredIdsSha256": "bb51f7eeaa542ebc252a2b24d63f8f24e6b8cd8ddffc61cef74a2a1d27c8d898",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 21115,
+        "processMillis": 21436,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 1261,
+            "offered": 1261,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 7,
+            "offered": 7,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20734,
+        "processMillis": 21063,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 716,
+            "verified": 716,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 4,
+            "verified": 4,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 37,
+        "coveredIdsSha256": "bb51f7eeaa542ebc252a2b24d63f8f24e6b8cd8ddffc61cef74a2a1d27c8d898",
+        "pbtIdsSha256": "bb51f7eeaa542ebc252a2b24d63f8f24e6b8cd8ddffc61cef74a2a1d27c8d898",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 0,
+          "initialStatementGoals": 3,
+          "attemptedGoals": 0,
+          "attemptedStatementGoals": 0,
+          "confirmedStatements": 0
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    },
+    "vscode-position-order-update": {
+      "sourceSha256": {
+        "src/vs/editor/common/core/position.ts": "291fe5934d857cc2e72e7a1efb38eaf12c6859e00057d03ce3e4c2dd86ff4814",
+        "property.ts": "8b21745e471caa66355586a17d662b4f45cfaae724ee865b38a757c42043302a"
+      },
+      "statements": 34,
+      "historicalPbt": {
+        "covered": 24,
+        "coveredIdsSha256": "140dc2e3845035e49ee48850bf8bc4adacf982f7d6d76fbe93a134ebd139a1b7",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23510,
+        "processMillis": 24186,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 10749,
+            "offered": 10749,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 24,
+        "coveredIdsSha256": "140dc2e3845035e49ee48850bf8bc4adacf982f7d6d76fbe93a134ebd139a1b7",
+        "full": false,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20417,
+        "processMillis": 20673,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 1513,
+            "offered": 1513,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 0,
+            "offered": 0,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20032,
+        "processMillis": 20286,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 1981,
+            "verified": 1981,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 2,
+            "verified": 2,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 24,
+        "coveredIdsSha256": "140dc2e3845035e49ee48850bf8bc4adacf982f7d6d76fbe93a134ebd139a1b7",
+        "pbtIdsSha256": "140dc2e3845035e49ee48850bf8bc4adacf982f7d6d76fbe93a134ebd139a1b7",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 0,
+          "initialStatementGoals": 3,
+          "attemptedGoals": 0,
+          "attemptedStatementGoals": 0,
+          "confirmedStatements": 0
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": null
+    },
+    "vscode-range-same-line-intersection": {
+      "sourceSha256": {
+        "src/vs/editor/common/core/range.ts": "b4cc9442d256d445ce9e50e8b01221dd086e9aba49068b674a1edbf694841ed8",
+        "src/vs/editor/common/core/position.ts": "291fe5934d857cc2e72e7a1efb38eaf12c6859e00057d03ce3e4c2dd86ff4814",
+        "property.ts": "ec1b8c48dd0ee0f24f60286f8cf919b55337cb42760407c92e94c62c799a5ee7"
+      },
+      "statements": 147,
+      "historicalPbt": {
+        "covered": 29,
+        "coveredIdsSha256": "b9018ccf9e6eb043149effaa1ca3404334fe5a2d99a3e4ea2f894d3697698616",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23519,
+        "processMillis": 24377,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 4593,
+            "offered": 4593,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": null,
+        "stop": "DEADLINE"
+      },
+      "historicalGuided": {
+        "covered": 29,
+        "coveredIdsSha256": "b9018ccf9e6eb043149effaa1ca3404334fe5a2d99a3e4ea2f894d3697698616",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 23712,
+        "processMillis": 24791,
+        "phaseInputs": {
+          "pbt": {
+            "verified": 151,
+            "offered": 151,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          },
+          "symbolic": {
+            "verified": 1,
+            "offered": 1,
+            "omitted": 0,
+            "failed": 0,
+            "verifiedViolations": 0
+          }
+        },
+        "symbolicStatus": "TIMEOUT",
+        "stop": "DEADLINE"
+      },
+      "fixed": {
+        "status": "ARTIFACT",
+        "stop": "DEADLINE",
+        "symbolicStatus": "TIMEOUT",
+        "full": true,
+        "withinCampaignBudget": true,
+        "campaignMillis": 20144,
+        "processMillis": 20391,
+        "phaseInputs": {
+          "pbt": {
+            "offered": 2249,
+            "verified": 2249,
+            "failed": 0,
+            "omitted": 0
+          },
+          "symbolic": {
+            "offered": 7,
+            "verified": 7,
+            "failed": 0,
+            "omitted": 0
+          }
+        },
+        "fixedInputSequenceVerified": null,
+        "covered": 29,
+        "coveredIdsSha256": "b9018ccf9e6eb043149effaa1ca3404334fe5a2d99a3e4ea2f894d3697698616",
+        "pbtIdsSha256": "b9018ccf9e6eb043149effaa1ca3404334fe5a2d99a3e4ea2f894d3697698616",
+        "guidanceEvidence": "PARTIAL",
+        "guidance": {
+          "initialGoals": 0,
+          "initialStatementGoals": 67,
+          "attemptedGoals": 0,
+          "attemptedStatementGoals": 0,
+          "confirmedStatements": 0
+        },
+        "crossing": {
+          "confirmed": 0,
+          "receipts": 0,
+          "duplicates": 0,
+          "alreadyCompleted": 0,
+          "omitted": 0
+        }
+      },
+      "fixedVsPbt": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      },
+      "fixedVsHistoricalGuided": {
+        "deltaPp": 0.0,
+        "sameSets": true,
+        "bothWithinCampaignBudget": true
+      }
+    }
+  },
+  "contemporaneousLinkedList": {
+    "control": {
+      "status": "ARTIFACT",
+      "stop": "COMPLETED",
+      "symbolicStatus": "NO_VIOLATION_REACHED",
+      "full": true,
+      "withinCampaignBudget": true,
+      "campaignMillis": 17457,
+      "processMillis": 17768,
+      "phaseInputs": {
+        "pbt": {
+          "offered": 1345,
+          "verified": 1345,
+          "failed": 0,
+          "omitted": 0
+        },
+        "symbolic": {
+          "offered": 6,
+          "verified": 6,
+          "failed": 0,
+          "omitted": 0
+        }
+      },
+      "fixedInputSequenceVerified": null,
+      "covered": 37,
+      "coveredIdsSha256": "aa995ca92c96513df1012f93dd7b33a75753f65086014b11219213a6014b463f",
+      "pbtIdsSha256": "0ca9f30f5dd660f90b74c969b9d88f272b58237629911acc432446f0528902a7",
+      "guidanceEvidence": "PARTIAL",
+      "guidance": {
+        "initialGoals": 1,
+        "initialStatementGoals": 0,
+        "attemptedGoals": 2,
+        "attemptedStatementGoals": 0,
+        "confirmedStatements": 0
+      },
+      "crossing": {
+        "confirmed": 0,
+        "receipts": 0,
+        "duplicates": 0,
+        "alreadyCompleted": 0,
+        "omitted": 0
+      },
+      "methods": {
+        "clear": {
+          "adapterPositiveLines": [
+            153,
+            154
+          ],
+          "adapterReportedMaxHits": 1345,
+          "nativeExactStatementCount": 0
+        },
+        "toString": {
+          "adapterPositiveLines": [
+            189,
+            190,
+            191,
+            192,
+            193,
+            194,
+            195,
+            196,
+            197,
+            198
+          ],
+          "adapterReportedMaxHits": 1345,
+          "nativeExactStatementCount": 0
+        },
+        "append": {
+          "adapterPositiveLines": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28
+          ],
+          "adapterReportedMaxHits": 8070,
+          "nativeExactStatementCount": 8
+        }
+      }
+    },
+    "fixed": {
+      "status": "ARTIFACT",
+      "stop": "DEADLINE",
+      "symbolicStatus": "TIMEOUT",
+      "full": true,
+      "withinCampaignBudget": true,
+      "campaignMillis": 20345,
+      "processMillis": 20757,
+      "phaseInputs": {
+        "pbt": {
+          "offered": 1461,
+          "verified": 1461,
+          "failed": 0,
+          "omitted": 0
+        },
+        "symbolic": {
+          "offered": 4,
+          "verified": 4,
+          "failed": 0,
+          "omitted": 0
+        }
+      },
+      "fixedInputSequenceVerified": null,
+      "covered": 37,
+      "coveredIdsSha256": "aa995ca92c96513df1012f93dd7b33a75753f65086014b11219213a6014b463f",
+      "pbtIdsSha256": "0ca9f30f5dd660f90b74c969b9d88f272b58237629911acc432446f0528902a7",
+      "guidanceEvidence": "PARTIAL",
+      "guidance": {
+        "initialGoals": 1,
+        "initialStatementGoals": 42,
+        "attemptedGoals": 2,
+        "attemptedStatementGoals": 8,
+        "confirmedStatements": 8
+      },
+      "crossing": {
+        "confirmed": 0,
+        "receipts": 0,
+        "duplicates": 0,
+        "alreadyCompleted": 0,
+        "omitted": 0
+      },
+      "methods": {
+        "clear": {
+          "adapterPositiveLines": [],
+          "adapterReportedMaxHits": 0,
+          "nativeExactStatementCount": 0
+        },
+        "toString": {
+          "adapterPositiveLines": [],
+          "adapterReportedMaxHits": 0,
+          "nativeExactStatementCount": 0
+        },
+        "append": {
+          "adapterPositiveLines": [
+            18,
+            19,
+            20,
+            22,
+            23,
+            24,
+            26,
+            28
+          ],
+          "adapterReportedMaxHits": 8766,
+          "nativeExactStatementCount": 8
+        }
+      }
+    },
+    "comparison": {
+      "deltaPp": 0.0,
+      "sameSets": true,
+      "bothWithinCampaignBudget": true
+    }
+  },
+  "totals": {
+    "artifacts": 12,
+    "usableConcreteExport": 12,
+    "fullReplay": 11,
+    "fullWithinInternalLimit": 11,
+    "fixedGuidance": {
+      "initialStatementGoals": 305,
+      "attemptedStatementGoals": 43,
+      "confirmedStatements": 43
+    },
+    "verifiedCrossings": 0
+  },
+  "comparisons": {
+    "fixedVsPbt": {
+      "fullReplay": {
+        "subjects": [
+          "algorithms-bst-unicode-zero",
+          "loiane-circular-linked-list-unicode-remove",
+          "loiane-doubly-linked-list-unicode-remove",
+          "loiane-linked-list-unicode-remove",
+          "mathjax-bbox",
+          "multi-algorithms-circular-queue",
+          "multi-algorithms-singly-list",
+          "real-mailbox-fifo",
+          "sup-flatqueue-three-priorities",
+          "vscode-position-order-update",
+          "vscode-range-same-line-intersection"
+        ],
+        "macroDeltaPp": 6.548938866012037,
+        "sameSets": 6
+      },
+      "fullReplayWithinInternalLimit": {
+        "subjects": [
+          "algorithms-bst-unicode-zero",
+          "loiane-circular-linked-list-unicode-remove",
+          "loiane-doubly-linked-list-unicode-remove",
+          "loiane-linked-list-unicode-remove",
+          "mathjax-bbox",
+          "multi-algorithms-circular-queue",
+          "multi-algorithms-singly-list",
+          "real-mailbox-fifo",
+          "sup-flatqueue-three-priorities",
+          "vscode-position-order-update",
+          "vscode-range-same-line-intersection"
+        ],
+        "macroDeltaPp": 6.548938866012037,
+        "sameSets": 6
+      }
+    },
+    "fixedVsHistoricalGuided": {
+      "fullReplay": {
+        "subjects": [
+          "algorithms-bst-unicode-zero",
+          "loiane-circular-linked-list-unicode-remove",
+          "loiane-doubly-linked-list-unicode-remove",
+          "loiane-linked-list-unicode-remove",
+          "mathjax-bbox",
+          "multi-algorithms-circular-queue",
+          "multi-algorithms-singly-list",
+          "real-mailbox-fifo",
+          "sup-flatqueue-three-priorities",
+          "vscode-range-same-line-intersection"
+        ],
+        "macroDeltaPp": 0.6097560975609756,
+        "sameSets": 9
+      },
+      "fullReplayWithinInternalLimit": {
+        "subjects": [
+          "algorithms-bst-unicode-zero",
+          "loiane-circular-linked-list-unicode-remove",
+          "loiane-doubly-linked-list-unicode-remove",
+          "loiane-linked-list-unicode-remove",
+          "mathjax-bbox",
+          "multi-algorithms-circular-queue",
+          "multi-algorithms-singly-list",
+          "real-mailbox-fifo",
+          "sup-flatqueue-three-priorities",
+          "vscode-range-same-line-intersection"
+        ],
+        "macroDeltaPp": 0.6097560975609756,
+        "sameSets": 9
+      }
+    }
+  }
+}

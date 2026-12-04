@@ -1,0 +1,55 @@
+{
+  "old": {
+    "FastCheckProcessClient.class": "5a0766b15724b5777f8d655b12a00b6e643a240ab32c2bc932688c1c76fe935c",
+    "FastCheckExecutionRequest.class": "6fcdd3d2a41a8edb563d1931cf17111c19990ea1f1942acfdc48e1339672f1fa",
+    "FastCheckExecutionRequest$$serializer.class": "484a038baebd2ec47ae206cc71dc3aff57f40759913bfbd2b9b644269cdaffad",
+    "execute-property.js": "cfb6255dae83029efb12b439224cfab525c474955cb2755f03fa3b791ad42bbe"
+  },
+  "new": {
+    "FastCheckProcessClient.class": "5a0766b15724b5777f8d655b12a00b6e643a240ab32c2bc932688c1c76fe935c",
+    "FastCheckExecutionRequest.class": "6fcdd3d2a41a8edb563d1931cf17111c19990ea1f1942acfdc48e1339672f1fa",
+    "FastCheckExecutionRequest$$serializer.class": "484a038baebd2ec47ae206cc71dc3aff57f40759913bfbd2b9b644269cdaffad",
+    "execute-property.js": "cfb6255dae83029efb12b439224cfab525c474955cb2755f03fa3b791ad42bbe"
+  },
+  "startup": {
+    "FastCheckProcessClient.class": "1d0cecdd76226c08daf9f84e56b08e0ff56055f88f51bcef0f2d7e30489d9336",
+    "FastCheckExecutionRequest.class": "1b1536c7259791907c4cf0a3940bce4de909c068f55c3ff7b567d6386a6d6b84",
+    "FastCheckExecutionRequest$$serializer.class": "8e9f2ceeb3feac5168e3bd17a493021c1e8b2bb23de1d35da27b4bd764a0af6c",
+    "execute-property.js": "cfb6255dae83029efb12b439224cfab525c474955cb2755f03fa3b791ad42bbe"
+  },
+  "oldVsStartupJarEntries": [
+    "org/usvm/ts/pbt/fastcheck/BackendErrorKind$Companion.class",
+    "org/usvm/ts/pbt/fastcheck/BackendErrorKind.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckBackend.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckExecutionRequest$$serializer.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckExecutionRequest.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckExecutionWireResponse$$serializer.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckExecutionWireResponse$Companion.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckExecutionWireResponse.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckProcessClient$Companion.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckProcessClient.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckProcessClientKt.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckWitnessCoordinator.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckWitnessOperation$$serializer.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckWitnessOperation$Companion.class",
+    "org/usvm/ts/pbt/fastcheck/FastCheckWitnessOperation.class",
+    "org/usvm/ts/pbt/fastcheck/PbtBackendException.class"
+  ],
+  "missingExports": [
+    {
+      "arm": "old",
+      "reason": "PBT allocation expired: fast-check adapter exceeded the 5000 ms timeout",
+      "count": 10
+    },
+    {
+      "arm": "new",
+      "reason": "PBT allocation expired: fast-check adapter exceeded the 5000 ms timeout",
+      "count": 8
+    },
+    {
+      "arm": "new",
+      "reason": "PBT allocation expired: fast-check adapter exceeded the 5000 ms timeout; Native verification deadline reached; 0 inputs remain unchecked",
+      "count": 2
+    }
+  ]
+}

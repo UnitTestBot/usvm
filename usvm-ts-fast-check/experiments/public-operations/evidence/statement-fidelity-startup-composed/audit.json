@@ -1,0 +1,20 @@
+{
+  "verifiedRequestsInOrder": 13,
+  "exactSourceHashOccurrences": 30,
+  "verifiedNativeInvocations": {
+    "fixed:pbt": 17264,
+    "fixed:symbolic": 44,
+    "control:pbt": 1345,
+    "control:symbolic": 6
+  },
+  "maximumTimesMillis": {
+    "fixed": {
+      "campaign": 21883,
+      "process": 22226
+    },
+    "control": {
+      "campaign": 17457,
+      "process": 17768
+    }
+  }
+}
