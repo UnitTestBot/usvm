@@ -53,7 +53,10 @@ internal data class CallsMissingInputMethodRun(
     val replay: CallsSavedInputReplayResult,
     val trace: CallsMissingInputMethodTrace?,
 ) {
-    fun text(name: String): String? = (replay.observation?.observation?.values?.get(name) as? JsConcreteValue.String)?.value
+    fun text(name: String): String? {
+        val value = replay.observation?.observation?.values?.get(name)
+        return (value as? JsConcreteValue.String)?.value
+    }
 }
 
 @Serializable
@@ -85,7 +88,9 @@ internal fun replayMissingInputMethod(
     val originalTrace = original.trace
     if (originalTrace == null) {
         return CallsMissingInputMethodResult(
-            original, alternative = null, verdict = CallsMissingInputMethodVerdict.ORIGINAL_UNAVAILABLE,
+            original = original,
+            alternative = null,
+            verdict = CallsMissingInputMethodVerdict.ORIGINAL_UNAVAILABLE,
         )
     }
 
@@ -93,12 +98,16 @@ internal fun replayMissingInputMethod(
         original.text("diagnostic") == "TypeError: ${observation.errorMessage}"
     if (!matchesOriginal) {
         return CallsMissingInputMethodResult(
-            original, alternative = null, verdict = CallsMissingInputMethodVerdict.NO_MATCHING_ORIGINAL_ERROR,
+            original = original,
+            alternative = null,
+            verdict = CallsMissingInputMethodVerdict.NO_MATCHING_ORIGINAL_ERROR,
         )
     }
     if (originalTrace.atCompletion.status != "ELIGIBLE") {
         return CallsMissingInputMethodResult(
-            original, alternative = null, verdict = CallsMissingInputMethodVerdict.OWNER_INELIGIBLE,
+            original = original,
+            alternative = null,
+            verdict = CallsMissingInputMethodVerdict.OWNER_INELIGIBLE,
         )
     }
 

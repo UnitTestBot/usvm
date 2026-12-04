@@ -25,8 +25,8 @@ import org.usvm.ts.pbt.fastcheck.FastCheckRuntime
 import org.usvm.ts.pbt.fastcheck.TypeScriptLocalSourceClosure
 import org.usvm.ts.pbt.model.ArrayDomain
 import org.usvm.ts.pbt.model.BooleanDomain
-import org.usvm.ts.pbt.model.ExecutionKind
 import org.usvm.ts.pbt.model.ConstantDomain
+import org.usvm.ts.pbt.model.ExecutionKind
 import org.usvm.ts.pbt.model.IntegerDomain
 import org.usvm.ts.pbt.model.JsConcreteValue
 import org.usvm.ts.pbt.model.NumberDomain
@@ -449,7 +449,7 @@ ${classReplayThrownValueDiagnosticSource().prependIndent(indent = "        ")}
           let returned: any;
           let completion = 'RETURNED';
           try {
-            returned = ${await}(scenarioModule as any)[$exportKey](...actualArgs$promiseCheckArgument);
+            returned = $await(scenarioModule as any)[$exportKey](...actualArgs$promiseCheckArgument);
           } catch (error) {
             completion = 'THREW';
             const isShapeFailure = error instanceof Error && error.message.startsWith('USVM class observation shape:');

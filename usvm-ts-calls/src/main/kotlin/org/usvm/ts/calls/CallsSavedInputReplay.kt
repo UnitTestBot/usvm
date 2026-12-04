@@ -9,6 +9,7 @@ import org.usvm.ts.pbt.fastcheck.TypeScriptSavedInputBindings
 import org.usvm.ts.pbt.fastcheck.TypeScriptSavedInputClass
 import org.usvm.ts.pbt.fastcheck.TypeScriptSourceInspector
 import org.usvm.ts.pbt.model.BooleanDomain
+import org.usvm.ts.pbt.model.PropertyDomain
 import org.usvm.ts.pbt.model.StringDomain
 import org.usvm.ts.pbt.model.TypeScriptEntryPoint
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
@@ -41,7 +42,8 @@ internal fun runSavedInputReplay(args: List<String>, experiment: Boolean = false
     val experimentArgument = if (experiment) " <observation.json>" else ""
     val expectedArguments = SAVED_INPUT_REPLAY_ARGUMENT_COUNT + if (experiment) 1 else 0
     require(args.size == expectedArguments) {
-        "$command needs <startup-manifest> <class-id> <probe-directory> <state-id> <timeout-ms>$experimentArgument <output.json>"
+        val inputs = "<startup-manifest> <class-id> <probe-directory> <state-id> <timeout-ms>"
+        "$command needs $inputs$experimentArgument <output.json>"
     }
     val arguments = args.iterator()
     val manifestArgument = arguments.next()
@@ -109,6 +111,7 @@ internal fun runSavedInputReplay(args: List<String>, experiment: Boolean = false
 }
 
 /** Reuses the normal frozen-closure copier, supervised native process and class observation transport. */
+@Suppress("TooGenericExceptionCaught")
 internal fun replayCallsSavedInput(
     sourceRoot: Path,
     sourceFile: String,
@@ -182,13 +185,7 @@ internal fun replayCallsSavedInput(
             inputs = emptyList(),
             targets = emptyList(),
         )
-        val fields = buildMap {
-            put("completion", StringDomain())
-            put("returnValue", StringDomain(maxLength = Int.MAX_VALUE))
-            put("returnValueRepresentable", BooleanDomain)
-            put("diagnostic", StringDomain(maxLength = Int.MAX_VALUE))
-            if (missingMethod != null) put("missingMethod", StringDomain(maxLength = Int.MAX_VALUE))
-        }
+        val fields = savedInputObservationFields(includeMissingMethod = missingMethod != null)
         val preparedClosure = savedInputSourceClosure(root = workspace, sourceFile = harnessName)
         val preparedClosureResolved = preparedClosure.reasonCode == null &&
             preparedClosure.resolution?.runtimeBoundaries.orEmpty().isEmpty()
@@ -213,6 +210,7 @@ internal fun replayCallsSavedInput(
             sourceInitializationDiagnostics = closure.initializationIssues.map { it.diagnostic },
         )
     } catch (failure: Exception) {
+        // The experiment records harness failures as evidence. Ordinary replay propagates them to the caller.
         if (missingMethod == null) throw failure
 
         return CallsSavedInputReplayResult(
@@ -223,6 +221,14 @@ internal fun replayCallsSavedInput(
     } finally {
         Files.walk(workspace).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
     }
+}
+
+private fun savedInputObservationFields(includeMissingMethod: Boolean): Map<String, PropertyDomain> = buildMap {
+    put("completion", StringDomain())
+    put("returnValue", StringDomain(maxLength = Int.MAX_VALUE))
+    put("returnValueRepresentable", BooleanDomain)
+    put("diagnostic", StringDomain(maxLength = Int.MAX_VALUE))
+    if (includeMissingMethod) put("missingMethod", StringDomain(maxLength = Int.MAX_VALUE))
 }
 
 private fun savedInputSourceClosure(root: Path, sourceFile: String): TypeScriptLocalSourceClosure =
@@ -351,10 +357,14 @@ private fun savedInputHarness(
     }
     val missingMethodSupport = if (missingMethod == null) "" else missingInputMethodSource()
     val promiseCheck = if (missingMethod == null) "" else "isPromise: (value: unknown) => boolean"
-    val runExperiment = if (missingMethod == null) "" else """
-        candidate.structural = ${encodeCallsArtifact(missingMethod)};
-        return observeMissingInputMethod(candidate, restored, () => $invocation, encode, isPromise);
-    """.trimIndent()
+    val runExperiment = if (missingMethod == null) {
+        ""
+    } else {
+        """
+            candidate.structural = ${encodeCallsArtifact(missingMethod)};
+            return observeMissingInputMethod(candidate, restored, () => $invocation, encode, isPromise);
+        """.trimIndent()
+    }
 
     return """
         ${imports.joinToString("\n")}

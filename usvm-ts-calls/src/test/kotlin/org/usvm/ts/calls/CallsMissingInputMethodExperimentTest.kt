@@ -44,8 +44,9 @@ class CallsMissingInputMethodExperimentTest {
         assertEquals(1, trace.atCompletion.ownerCalls)
         assertFalse(alternative.replay.nativeReplayValidated)
         assertFalse(alternative.replay.nativeCoverageAvailable)
+        val originalReplay = experiment.original.replay
         val originalValues = assertNotNull(ordinary.observation).observation.values
-        assertEquals(originalValues, experiment.original.replay.observation?.observation?.values)
+        assertEquals(originalValues, originalReplay.observation?.observation?.values)
     }
 
     @Test
@@ -71,7 +72,11 @@ class CallsMissingInputMethodExperimentTest {
             replay(fixture, execution)
         }
 
-        assertEquals(CallsMissingInputMethodVerdict.RETURNED_WITH_UNHANDLED_REJECTION, result.verdict, result.toString())
+        assertEquals(
+            CallsMissingInputMethodVerdict.RETURNED_WITH_UNHANDLED_REJECTION,
+            result.verdict,
+            result.toString(),
+        )
         val trace = assertNotNull(result.alternative?.trace)
         assertEquals(1, trace.atCompletion.ownerCalls)
         assertEquals(
@@ -124,7 +129,8 @@ class CallsMissingInputMethodExperimentTest {
             fields = mapOf("service" to service, "alias" to service, "values" to CallsConcreteHeapValue(objectId = 2)),
         )
         val array = CallsConcreteHeapObject(
-            id = 2, elements = listOf(null, CallsConcreteHeapValue(primitive = JsConcreteValue.Undefined)),
+            id = 2,
+            elements = listOf(null, CallsConcreteHeapValue(primitive = JsConcreteValue.Undefined)),
         )
         val heap = CallsConcreteHeap(
             receiver = CallsConcreteHeapValue(objectId = 0),
