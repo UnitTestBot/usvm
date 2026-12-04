@@ -5,6 +5,8 @@ declare class ArrayModelPrimitives {
     static elementString(value: any): string;
     static requireDense(receiver: any[]): void;
     static prepareOwnSlots(receiver: any[]): void;
+    static prepareMapOwnSlots(receiver: any[]): void;
+    static allocateMapOutput(length: number): any[];
     static hasOwnSlot(receiver: any[], index: number): boolean;
 }
 
@@ -71,9 +73,9 @@ export class ArrayModels {
     }
 
     static map(receiver: any[], callback: (value: any, index: number, array: any[]) => any): any[] {
-        ArrayModelPrimitives.prepareOwnSlots(receiver);
+        ArrayModelPrimitives.prepareMapOwnSlots(receiver);
         const length = receiver.length;
-        const result = ArrayModelPrimitives.allocate(length);
+        const result = ArrayModelPrimitives.allocateMapOutput(length);
         let index = 0;
         while (index < length) {
             if (ArrayModelPrimitives.hasOwnSlot(receiver, index)) {

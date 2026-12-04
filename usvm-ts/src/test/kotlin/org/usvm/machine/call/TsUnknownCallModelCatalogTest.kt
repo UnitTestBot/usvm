@@ -195,10 +195,12 @@ class TsUnknownCallModelCatalogTest {
             "ts.array.pop",
             "ts.array.primitive.allocate",
             "ts.array.primitive.allocateLike",
+            "ts.array.primitive.allocateMapOutput",
             "ts.array.primitive.allocateStrings",
             "ts.array.primitive.elementString",
             "ts.array.primitive.grow",
             "ts.array.primitive.hasOwnSlot",
+            "ts.array.primitive.prepareMapOwnSlots",
             "ts.array.primitive.prepareOwnSlots",
             "ts.array.primitive.requireDense",
             "ts.array.primitive.truncateDense",
@@ -273,6 +275,21 @@ class TsUnknownCallModelCatalogTest {
             TsBuiltInUnknownCallModels.catalog().modelIds,
         )
         assertTrue(TsBuiltInUnknownCallModels.catalog(TsUnknownCallModelSelection.Only(emptySet())).modelIds.isEmpty())
+    }
+
+    @Test
+    fun `array map selects its own slot and output helpers`() {
+        val selection = TsUnknownCallModelSelection.Only(setOf("ts.array.map"))
+        val expected = listOf(
+            "ts.array.map",
+            "ts.array.primitive.allocateMapOutput",
+            "ts.array.primitive.hasOwnSlot",
+            "ts.array.primitive.prepareMapOwnSlots",
+        )
+
+        val catalog = TsBuiltInUnknownCallModels.catalog(selection)
+
+        assertEquals(expected, catalog.modelIds)
     }
 
     @Test
