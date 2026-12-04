@@ -88,6 +88,7 @@ class PropertyCampaignRunner(
         pbtAllocationMillis: Long? = null,
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
+        statementCoverageFeedback: Boolean = false,
     ): PropertyCampaignArtifact = runArtifact(
         property = property,
         mode = mode,
@@ -96,6 +97,7 @@ class PropertyCampaignRunner(
         pbtAllocationMillis = pbtAllocationMillis,
         shrinkWitness = shrinkWitness,
         completedInputLimit = completedInputLimit,
+        statementCoverageFeedback = statementCoverageFeedback,
         externalDeadlineEpochMillis = null,
         publicationReserveMillis = 0,
     )
@@ -109,6 +111,7 @@ class PropertyCampaignRunner(
         pbtAllocationMillis: Long? = null,
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
+        statementCoverageFeedback: Boolean = false,
         externalDeadlineEpochMillis: Long?,
         publicationReserveMillis: Long = 0,
     ): PropertyCampaignArtifact {
@@ -122,6 +125,10 @@ class PropertyCampaignRunner(
         }
         validateControls(mode, configuration, validationReserveMillis, pbtAllocationMillis)
         val guided = mode == PropertyCampaignMode.COVERAGE_FEEDBACK
+        require(!statementCoverageFeedback || guided) {
+            "Statement coverage feedback requires coverage-feedback mode"
+        }
+
         val startedAt = System.nanoTime()
         val timeoutMillis = campaignTimeoutMillis(configuration, externalDeadlineEpochMillis, publicationReserveMillis)
         val deadline = if (timeoutMillis > 0) WitnessReplayDeadline(timeoutMillis = timeoutMillis) else null
@@ -146,6 +153,7 @@ class PropertyCampaignRunner(
             pbtAllocationMillis = pbtAllocationMillis,
             shrinkWitness = shrinkWitness,
             completedInputLimit = completedInputLimit,
+            statementCoverageFeedback = statementCoverageFeedback,
             result = PropertyCampaignResult(
                 propertyId = property.id,
                 mode = mode,
@@ -222,6 +230,7 @@ class PropertyCampaignRunner(
                     UsvmCoverageFeedback(
                         initialCoverage = concrete?.coverage,
                         nativeReplay = requireNotNull(inputReplays)::replayForGuidance,
+                        includeStatements = statementCoverageFeedback,
                     )
                 } else {
                     null

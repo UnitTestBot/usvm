@@ -28,6 +28,7 @@ internal data class CampaignFileRequest(
     val nodeExecutable: String = "node",
     val externalDeadlineEpochMillis: Long? = null,
     val publicationReserveMillis: Long = 0,
+    val statementCoverageFeedback: Boolean = false,
 )
 
 internal fun runCampaignFile(
@@ -56,6 +57,7 @@ internal fun runCampaignFile(
         completedInputLimit = request.completedInputLimit,
         externalDeadlineEpochMillis = request.externalDeadlineEpochMillis,
         publicationReserveMillis = request.publicationReserveMillis,
+        statementCoverageFeedback = request.statementCoverageFeedback,
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)
