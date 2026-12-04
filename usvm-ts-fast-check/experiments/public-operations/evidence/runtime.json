@@ -81,5 +81,14 @@
     "parent": "cc768b690b37973de190feaca654f0bb68a89077",
     "bundle": "usvm-startup-deadline.bundle",
     "sha256": "075b4608d4baa38040a074317e2149d004dd765544128261bc48975f7428c4cd"
+  },
+  "deferredStatementPanel": {
+    "repository": "usvm",
+    "commit": "9627b15ae251967edcb6e7209e796eb841e578ef",
+    "tree": "2806b4b7b33c5fbf4d002bfd0b1037ee4c441374",
+    "parent": "26c7ada8d4b44b44fb5e143075de2c35d616e6fc",
+    "bundle": "usvm-deferred-statement-coverage.bundle",
+    "ref": "refs/heads/caelmbleidd/pbt-final-measurement-runtime",
+    "sha256": "c4a61dd6f0c41521a377ac085e6d5f6f2117b654c3fd203146e14d754250dfda"
   }
 }
