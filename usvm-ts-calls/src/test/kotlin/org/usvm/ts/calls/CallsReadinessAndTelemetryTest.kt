@@ -151,6 +151,33 @@ internal class CallsReadinessAndTelemetryTest : CurrentTsCallsSymbolicEngineTest
     }
 
     @Test
+    fun `preflight scans an instance method after a static method with the same signature`() {
+        val fixture = fixture(
+            source = """
+                class Checker {
+                  static check(value: string): boolean { return value.length > 0; }
+                  check(value: string): boolean { return /a/.test(value); }
+                }
+
+                export function callsBoth(value: string): boolean {
+                  const staticResult = Checker.check(value);
+                  const instance = new Checker();
+                  const instanceResult = instance.check(value);
+                  return staticResult && instanceResult;
+                }
+            """.trimIndent(),
+            exportName = "callsBoth",
+            inputs = listOf(PropertyInput(name = "value", domain = StringDomain(maxLength = 3))),
+            targetStatement = "return staticResult && instanceResult;",
+        )
+
+        val result = fixture.preflight()
+
+        assertEquals(CallsSymbolicPreflightStatus.UNSUPPORTED, result.status, result.toString())
+        assertEquals(CallsSymbolicPreflightReasonCode.REGEX_LITERAL_UNSUPPORTED, result.reasonCode, result.toString())
+    }
+
+    @Test
     fun `preflight reports a call graph error for a merged class and interface`() {
         val fixture = fixture(
             source = """
