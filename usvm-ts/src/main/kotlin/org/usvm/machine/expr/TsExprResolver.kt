@@ -1161,14 +1161,17 @@ class TsExprResolver(
             return inputPropertyPresence(scope, obj, propertyName, initial)
         }
 
+        val wasWritten = scope.calcOnState { (obj to propertyName) in writtenConcreteFields }
+        val deleted = scope.calcOnState { memory.read(deletedFieldLValue(obj, propertyName)) }
+        val constructorField = constructorOwnFieldOwner(scope, obj, propertyName) != null
+        if (constructorField) return if (wasWritten) mkNot(deleted) else mkFalse()
+
         val objectClass = objectLiteralClass(scope, obj, hierarchy)
             ?: throw UnsupportedOperationException("The 'in' operator requires an object literal: $obj")
         scope.ensureNoPrototypeMutation(obj, objectClass)
 
         // Presence depends on own declarations and writes, never on the payload's value.
-        val wasWritten = scope.calcOnState { (obj to propertyName) in writtenConcreteFields }
         val hasOwnProperty = objectClass.hasOwnProperty(propertyName) || wasWritten
-        val deleted = scope.calcOnState { memory.read(deletedFieldLValue(obj, propertyName)) }
         ensureOwnPropertyLookup(propertyName, hasOwnProperty, deleted)
 
         if (hasOwnProperty) mkNot(deleted) else mkFalse()

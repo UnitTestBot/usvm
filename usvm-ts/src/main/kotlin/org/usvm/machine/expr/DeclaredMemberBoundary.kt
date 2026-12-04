@@ -1,12 +1,16 @@
 package org.usvm.machine.expr
 
+import org.jacodb.ets.model.EtsAssignStmt
 import org.jacodb.ets.model.EtsBooleanType
+import org.jacodb.ets.model.EtsClass
 import org.jacodb.ets.model.EtsClassType
+import org.jacodb.ets.model.EtsInstanceFieldRef
 import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsNumberType
 import org.jacodb.ets.model.EtsStringType
 import org.jacodb.ets.model.EtsUnclearRefType
+import org.jacodb.ets.utils.CONSTRUCTOR_NAME
 import org.usvm.UHeapRef
 import org.usvm.machine.TsContext
 import org.usvm.machine.interpreter.TsStepScope
@@ -39,6 +43,32 @@ internal fun TsContext.ensureSupportedDeclaredMemberAccess(
             "Declared class member '$fieldName' needs accessor or method-value semantics",
         )
     }
+}
+
+/** Identifies constructor-created own data slots on concrete project classes without a superclass. */
+internal fun TsContext.constructorOwnFieldOwner(
+    scope: TsStepScope,
+    instance: UHeapRef,
+    name: String,
+): EtsClass? {
+    if (name in OBJECT_PROTOTYPE_PROPERTIES) return null
+
+    val owner = allocatedNamedProjectClass(scope, instance) ?: return null
+    if (owner.superClass != null) return null
+
+    val hasDeclaredField = owner.fields.any { !it.isStatic && it.hasStringName(name) }
+    val hasPrototypeMethod = owner.methods.any { !it.isStatic && it.hasStringName(name) }
+    if (hasDeclaredField || hasPrototypeMethod) return null
+
+    val writesField = owner.methods.filter { !it.isStatic && it.name == CONSTRUCTOR_NAME }.any { constructor ->
+        constructor.cfg.stmts.any { stmt ->
+            val field = (stmt as? EtsAssignStmt)?.lhv as? EtsInstanceFieldRef
+            field != null && field.instance.name == "this" &&
+                field.field.name == name && field.field.wellKnownSymbol == null
+        }
+    }
+
+    return owner.takeIf { writesField }
 }
 
 private fun EtsMethod.hasOrdinaryMethodSignature(): Boolean {
