@@ -127,9 +127,7 @@ class RegExpRuntimeTest : TsMethodTestRunner() {
     fun `unsupported syntax flags and coercion remain explicit limitations`() {
         val names = listOf(
             "unsupportedFlags",
-            "unsupportedBacktracking",
             "unsupportedCoercion",
-            "unsupportedUnanchoredRun",
             "unsupportedExecOverride",
             "unsupportedPropertyWrite",
             "unsupportedPropertyRead",
