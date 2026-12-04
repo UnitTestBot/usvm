@@ -139,6 +139,8 @@ class FastCheckWitnessTimeoutTest {
             rawDirectory.resolve("coverage-1-1-1.json").writeText("""{"result":[]}""")
             val admittedCount = rawDirectory.resolve("admitted-count.txt")
             admittedCount.writeText("3")
+            val statementEvidence = rawDirectory.resolve("admitted-statement-lines.txt")
+            statementEvidence.writeText("""[{"path":$path,"hits":{"1":3},"partial":false}]""")
             readingReport = true
 
             val result = it.readArtifact()
@@ -149,6 +151,19 @@ class FastCheckWitnessTimeoutTest {
             assertEquals(3L, file.statements.single().hits)
             assertTrue(file.branches.isEmpty())
             assertEquals(FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT, artifact.diagnostics.single().code)
+
+            Files.delete(statementEvidence)
+            budgetReads = 0
+
+            val legacyResult = it.readArtifact()
+            val legacyArtifact = assertIs<FastCheckOperationResult.Completed<PropertyCoverageArtifact>>(
+                legacyResult
+            ).value
+            assertTrue(legacyArtifact.files.single().statements.isEmpty())
+            val hasPartialStatements = legacyArtifact.diagnostics.any { diagnostic ->
+                diagnostic.code == FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL
+            }
+            assertTrue(hasPartialStatements)
 
             Files.delete(admittedCount)
             budgetReads = 0

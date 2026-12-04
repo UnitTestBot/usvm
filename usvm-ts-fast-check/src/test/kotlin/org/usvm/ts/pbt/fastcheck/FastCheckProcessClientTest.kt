@@ -2,8 +2,10 @@ package org.usvm.ts.pbt.fastcheck
 
 import org.junit.jupiter.api.Test
 import org.usvm.ts.pbt.FastCheckDiagnosticCode
+import org.usvm.ts.pbt.backend.CoverageScope
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyFailureKind
+import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.backend.PropertyRunStatus
 import org.usvm.ts.pbt.manifest.toManifest
 import org.usvm.ts.pbt.model.BooleanDomain
@@ -62,6 +64,167 @@ class FastCheckProcessClientTest {
             val coverage = assertNotNull(result.coverage)
             assertTrue(coverage.files.isEmpty())
             assertEquals(FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT, coverage.diagnostics.single().code)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `admitted statement lines require evidence from their own execution scope even after a branch timeout`() {
+        val directory = createTempDirectory(prefix = "admitted-statement-lines-")
+        val marker = directory.resolve("completed")
+        val source = """
+            import { writeFileSync } from 'node:fs';
+            class Subject {
+                select(trace: string[]): void {
+                    const invoke = () => {
+                        trace.push('called nested body');
+                    };
+                    const skip = () => {
+                        trace.push('uncalled nested body');
+                    };
+                    invoke();
+                    trace.push('before guard');
+                    if (trace.length === 2) {
+                        trace.push('taken arm');
+                    } else {
+                        trace.push('untaken arm');
+                    }
+                    if (trace.length === 0) trace.push('same line, untaken');
+                }
+
+                clear(trace: string[]): void {
+                    trace.push('uncalled method body');
+                }
+            }
+
+            export function predicate(_value: boolean): boolean {
+                const trace: string[] = [];
+                new Subject().select(trace);
+                writeFileSync(${marker.toJavaScriptStringLiteral()}, trace.join(';'));
+                return trace.join(';') === 'called nested body;before guard;taken arm';
+            }
+        """.trimIndent()
+        directory.resolve("property.ts").writeText(source)
+        val client = FastCheckProcessClient(adapterEntryPoint = FastCheckRuntime.executionEntryPoint())
+        val backend = FastCheckBackend(sourceRoots = listOf(directory))
+        val coverageRequest = PropertyCoverageRequest(
+            scopes = setOf(CoverageScope.PROPERTY_ENTRY_POINTS),
+            admittedOnly = true,
+        )
+        val configuration = PropertyRunConfiguration(
+            seed = 42,
+            numRuns = 1,
+            timeoutMillis = 5_000,
+            coverageRequest = coverageRequest,
+        )
+        val request = validRequest.copy(
+            sourceRoots = listOf(directory.toRealPath().toString()),
+            numRuns = configuration.numRuns,
+            timeoutMillis = configuration.timeoutMillis,
+            coverageRequest = coverageRequest,
+            admittedCoverage = true,
+        )
+
+        try {
+            for (expireBeforeBranchConversion in listOf(false, true)) {
+                marker.deleteIfExists()
+                val result = if (expireBeforeBranchConversion) {
+                    var startedReadingReport = false
+                    client.check(request = request, remainingMillis = {
+                        if (Files.exists(marker) && startedReadingReport) {
+                            0L
+                        } else {
+                            startedReadingReport = Files.exists(marker)
+                            10_000L
+                        }
+                    })
+                } else {
+                    backend.run(property, configuration)
+                }
+
+                assertEquals(PropertyRunStatus.SUCCESS, result.status)
+                assertEquals("called nested body;before guard;taken arm", marker.readText())
+                val coverage = assertNotNull(result.coverage)
+                assertEquals(1, coverage.admittedInvocations)
+                val file = coverage.files.single()
+                val hits = file.statements.associate { statement -> statement.location.start.line to statement.hits }
+                assertScopedStatementHits(source, hits)
+                assertTrue(coverage.diagnostics.any { it.code == FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL })
+                val branchTimedOut = coverage.diagnostics.any {
+                    it.code == FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT
+                }
+                assertEquals(expireBeforeBranchConversion, branchTimedOut)
+                if (expireBeforeBranchConversion) assertTrue(file.branches.isEmpty())
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    private fun assertScopedStatementHits(source: String, hits: Map<Int, Long>) {
+        val lines = source.lines().map { it.trim() }
+        val expectedHits = mapOf(
+            "trace.push('called nested body');" to 1L,
+            "trace.push('uncalled nested body');" to 0L,
+            "trace.push('before guard');" to 1L,
+            "if (trace.length === 2) {" to 1L,
+            "trace.push('taken arm');" to 1L,
+            "trace.push('untaken arm');" to 0L,
+            "trace.push('uncalled method body');" to 0L,
+        )
+        for ((statement, expected) in expectedHits) {
+            val line = lines.indexOf(statement) + 1
+            assertTrue(line > 0, statement)
+            assertEquals(expected, hits[line], statement)
+        }
+        val mixedLine = lines.indexOf("if (trace.length === 0) trace.push('same line, untaken');") + 1
+        assertTrue(mixedLine > 0)
+        assertFalse(mixedLine in hits)
+    }
+
+    @Test
+    fun `admitted statement evidence omits mixed field and method lines in every TypeScript module format`() {
+        val directory = createTempDirectory(prefix = "admitted-mixed-statement-lines-")
+        val backend = FastCheckBackend(sourceRoots = listOf(directory))
+        val configuration = PropertyRunConfiguration(
+            seed = 42,
+            numRuns = 1,
+            timeoutMillis = 5_000,
+            coverageRequest = PropertyCoverageRequest(
+                scopes = setOf(CoverageScope.PROPERTY_ENTRY_POINTS),
+                admittedOnly = true,
+            ),
+        )
+
+        try {
+            for (extension in listOf("ts", "mts", "cts", "tsx")) {
+                val module = "mixed.$extension"
+                directory.resolve(module).writeText(
+                    """
+                    let trace = '';
+                    class Subject {
+                        value = (trace += 'field', 1); skip() { trace += 'unexpected'; }
+                    }
+                    export function predicate(_value: boolean) {
+                        const subject = new Subject();
+                        return subject.value === 1 && trace === 'field';
+                    }
+                    """.trimIndent()
+                )
+                val definition = property.copy(
+                    predicate = TypeScriptEntryPoint(module = module, exportName = "predicate"),
+                )
+
+                val result = backend.run(definition, configuration)
+
+                assertEquals(PropertyRunStatus.SUCCESS, result.status, module)
+                val coverage = assertNotNull(result.coverage)
+                val hits = coverage.files.single().statements.associate { it.location.start.line to it.hits }
+                assertFalse(3 in hits, module)
+                assertEquals(1L, hits[7], module)
+                assertTrue(coverage.diagnostics.any { it.code == FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL })
+            }
         } finally {
             directory.toFile().deleteRecursively()
         }
