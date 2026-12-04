@@ -38,6 +38,7 @@ import org.usvm.machine.call.TsUnknownCallModelDispatcher
 import org.usvm.machine.call.dispatch
 import org.usvm.machine.call.hasBuiltinGlobalOwner
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
+import org.usvm.machine.call.intrinsic.TsObjectOwnPropertyModels
 import org.usvm.machine.expr.TsExprApproximationResult.Companion.from
 import org.usvm.machine.interpreter.PromiseState
 import org.usvm.machine.interpreter.TsStepScope
@@ -156,6 +157,22 @@ internal fun TsExprResolver.tryApproximateInstanceCall(
     val regularExpression = tryApproximateRegExpCall(stmt)
     if (regularExpression !is TsExprApproximationResult.NoApproximation) return regularExpression
 
+    val dispatcher = unknownCallDispatcher
+    val nativeObjectCall = dispatcher is TsUnknownCallModelDispatcher && scope.calcOnState {
+        TsObjectOwnPropertyModels.isNativeOwnPropertyCall(this, receiver = instance, method = expr.callee.name)
+    }
+    if (nativeObjectCall) {
+        dispatcher.dispatch(
+            scope = scope,
+            call = expr,
+            callSite = stmt.returnSite,
+            failureReason = TsUnknownCallFailureReason.PARTIAL_APPROXIMATION,
+            resolvedReceiver = instance,
+            resolvedArguments = stmt.args,
+        )
+        return TsExprApproximationResult.ResolveFailure
+    }
+
     val iterator = tryApproximateBuiltinIteratorCall(stmt)
     if (iterator !is TsExprApproximationResult.NoApproximation) return iterator
 
@@ -182,7 +199,6 @@ internal fun TsExprResolver.tryApproximateInstanceCall(
         return tryApproximateArrayCall(stmt, instanceType, array)
     }
 
-    val dispatcher = unknownCallDispatcher
     val modeledStringCall = instanceType is EtsStringType && dispatcher is TsUnknownCallModelDispatcher &&
         TsBuiltInUnknownCallModels.hasPartialApproximationModel(
             methodName = expr.callee.name,
