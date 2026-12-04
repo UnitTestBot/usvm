@@ -177,7 +177,7 @@ class TsUnknownCallModelCatalogTest {
     }
 
     @Test
-    fun `built in models are discovered once and an explicit empty selection disables all`() {
+    fun `built in models are discovered with stable IDs`() {
         val catalog = TsBuiltInUnknownCallModels.catalog()
 
         val expectedModelIds = listOf(
@@ -185,6 +185,8 @@ class TsUnknownCallModelCatalogTest {
             "ts.array.every",
             "ts.array.fill",
             "ts.array.filter",
+            "ts.array.find",
+            "ts.array.findIndex",
             "ts.array.forEach",
             "ts.array.fromIterable",
             "ts.array.fromLength",
@@ -269,6 +271,12 @@ class TsUnknownCallModelCatalogTest {
         assertTrue("ts.date.constructor" in catalog.modelIds)
         assertTrue("ts.date.now" in catalog.modelIds)
         assertEquals(expected = 38, actual = catalog.modelIds.count { it.startsWith("ts.date.") })
+    }
+
+    @Test
+    fun `the default catalog is immutable and an explicit empty selection disables all models`() {
+        val catalog = TsBuiltInUnknownCallModels.catalog()
+
         assertSame(catalog, TsBuiltInUnknownCallModels.catalog())
         assertFailsWith<UnsupportedOperationException> { (catalog.modelIds as MutableList<String>).clear() }
         assertEquals(
