@@ -155,12 +155,13 @@ class FastCheckWitnessTimeoutTest {
             Files.delete(statementEvidence)
             budgetReads = 0
 
-            val legacyArtifact = assertIs<FastCheckOperationResult.Completed<PropertyCoverageArtifact>>(it.readArtifact())
-                .value
+            val legacyResult = it.readArtifact()
+            val legacyArtifact = assertIs<FastCheckOperationResult.Completed<PropertyCoverageArtifact>>(legacyResult).value
             assertTrue(legacyArtifact.files.single().statements.isEmpty())
-            assertTrue(legacyArtifact.diagnostics.any { diagnostic ->
+            val hasPartialStatements = legacyArtifact.diagnostics.any { diagnostic ->
                 diagnostic.code == FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL
-            })
+            }
+            assertTrue(hasPartialStatements)
 
             Files.delete(admittedCount)
             budgetReads = 0

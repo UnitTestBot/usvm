@@ -149,24 +149,7 @@ class FastCheckProcessClientTest {
                 assertEquals(1, coverage.admittedInvocations)
                 val file = coverage.files.single()
                 val hits = file.statements.associate { statement -> statement.location.start.line to statement.hits }
-                val lines = source.lines().map { it.trim() }
-                val expectedHits = mapOf(
-                    "trace.push('called nested body');" to 1L,
-                    "trace.push('uncalled nested body');" to 0L,
-                    "trace.push('before guard');" to 1L,
-                    "if (trace.length === 2) {" to 1L,
-                    "trace.push('taken arm');" to 1L,
-                    "trace.push('untaken arm');" to 0L,
-                    "trace.push('uncalled method body');" to 0L,
-                )
-                for ((statement, expected) in expectedHits) {
-                    val line = lines.indexOf(statement) + 1
-                    assertTrue(line > 0, statement)
-                    assertEquals(expected, hits[line], statement)
-                }
-                val mixedLine = lines.indexOf("if (trace.length === 0) trace.push('same line, untaken');") + 1
-                assertTrue(mixedLine > 0)
-                assertFalse(mixedLine in hits)
+                assertScopedStatementHits(source, hits)
                 assertTrue(coverage.diagnostics.any { it.code == FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL })
                 val branchTimedOut = coverage.diagnostics.any {
                     it.code == FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT
@@ -177,6 +160,27 @@ class FastCheckProcessClientTest {
         } finally {
             directory.toFile().deleteRecursively()
         }
+    }
+
+    private fun assertScopedStatementHits(source: String, hits: Map<Int, Long>) {
+        val lines = source.lines().map { it.trim() }
+        val expectedHits = mapOf(
+            "trace.push('called nested body');" to 1L,
+            "trace.push('uncalled nested body');" to 0L,
+            "trace.push('before guard');" to 1L,
+            "if (trace.length === 2) {" to 1L,
+            "trace.push('taken arm');" to 1L,
+            "trace.push('untaken arm');" to 0L,
+            "trace.push('uncalled method body');" to 0L,
+        )
+        for ((statement, expected) in expectedHits) {
+            val line = lines.indexOf(statement) + 1
+            assertTrue(line > 0, statement)
+            assertEquals(expected, hits[line], statement)
+        }
+        val mixedLine = lines.indexOf("if (trace.length === 0) trace.push('same line, untaken');") + 1
+        assertTrue(mixedLine > 0)
+        assertFalse(mixedLine in hits)
     }
 
     @Test
@@ -208,7 +212,9 @@ class FastCheckProcessClientTest {
                     }
                     """.trimIndent()
                 )
-                val definition = property.copy(predicate = TypeScriptEntryPoint(module = module, exportName = "predicate"))
+                val definition = property.copy(
+                    predicate = TypeScriptEntryPoint(module = module, exportName = "predicate"),
+                )
 
                 val result = backend.run(definition, configuration)
 

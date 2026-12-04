@@ -141,17 +141,12 @@ internal class FastCheckCoverageSession private constructor(
             }
             val branchTimeout = branchReport as? FastCheckOperationResult.TimedOut
             val admittedInvocations = if (coverageRequest.admittedOnly) {
-                val count = try {
-                    Files.readString(workspace.rawDirectory.resolve("admitted-count.txt")).trim()
-                } catch (error: IOException) {
-                    if (branchTimeout != null) return branchTimeout
-                    throw error
-                }
-                val admittedCount = count.toIntOrNull()
-                if (branchTimeout != null && (admittedCount == null || admittedCount < 0)) return branchTimeout
-                admittedCount ?: count.toInt()
+                readAdmittedInvocations(branchTimedOut = branchTimeout != null)
             } else {
                 null
+            }
+            if (coverageRequest.admittedOnly && admittedInvocations == null && branchTimeout != null) {
+                return branchTimeout
             }
 
             val artifactWithDiagnostics = finalArtifact.copy(
@@ -183,6 +178,18 @@ internal class FastCheckCoverageSession private constructor(
                 cause = error,
             )
         }
+    }
+
+    private fun readAdmittedInvocations(branchTimedOut: Boolean): Int? {
+        val count = try {
+            Files.readString(workspace.rawDirectory.resolve("admitted-count.txt")).trim()
+        } catch (error: IOException) {
+            if (branchTimedOut) return null
+            throw error
+        }
+
+        if (branchTimedOut) return count.toIntOrNull()?.takeIf { it >= 0 }
+        return count.toInt()
     }
 
     private fun applyAdmittedStatementEvidence(artifact: PropertyCoverageArtifact): PropertyCoverageArtifact {
