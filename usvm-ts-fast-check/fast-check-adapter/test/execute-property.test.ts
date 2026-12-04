@@ -50,10 +50,15 @@ test('module preparation consumes the caller generation deadline', async () => {
     const request = executionRequest(sourceRoot, 'fails');
 
     const previous = fc.readConfigureGlobal();
-    fc.configureGlobal({ ...previous, randomType: () => { throw new Error('Unexpected fast-check generation'); } });
+    fc.configureGlobal({
+      ...previous,
+      seed: 2_147_483_648.5,
+      randomType: () => { throw new Error('Unexpected fast-check generation'); },
+    });
     try {
       const { result } = await executeProperty({
         ...request,
+        seed: undefined,
         generationTimeoutMillis: request.timeoutMillis,
         generationDeadlineEpochMillis: Date.now() + 200,
         inputExportRequest: {
@@ -66,6 +71,7 @@ test('module preparation consumes the caller generation deadline', async () => {
 
       assert.equal(result.failure?.kind, 'timeout');
       assert.equal(result.numRuns, 0);
+      assert.equal(result.seed, result.seed | 0);
       assert.deepEqual(result.inputExport?.records, []);
     } finally {
       fc.configureGlobal(previous);

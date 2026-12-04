@@ -510,11 +510,11 @@ function timedOutBeforeFirstRun(
   observations: ObservationArtifact | undefined,
   inputExport: InputExportArtifact | undefined,
 ): FastCheckRunResult {
-  const configuredSeed = request.seed ?? fc.readConfigureGlobal().seed;
   const result: FastCheckRunResult = {
     propertyId: request.manifest.propertyId,
     status: 'failure',
-    seed: configuredSeed ?? randomInt(-0x80000000, 0x80000000),
+    // No generator ran. Preserve an explicit request seed or issue a wire-safe placeholder.
+    seed: request.seed ?? randomInt(-0x80000000, 0x80000000),
     replayPath: null,
     counterexample: null,
     numRuns: 0,
