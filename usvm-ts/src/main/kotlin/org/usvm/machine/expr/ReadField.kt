@@ -28,10 +28,12 @@ import org.usvm.USort
 import org.usvm.USymbolicHeapRef
 import org.usvm.api.evalTypeEquals
 import org.usvm.api.makeSymbolicRefUntyped
+import org.usvm.api.typeStreamOf
 import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isFalse
 import org.usvm.isTrue
 import org.usvm.machine.TsContext
+import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.interpreter.ensureStaticsInitialized
 import org.usvm.machine.state.recordInitialStaticBinding
@@ -43,11 +45,13 @@ import org.usvm.machine.types.iteWriteIntoFakeObject
 import org.usvm.machine.types.mkFakeValue
 import org.usvm.machine.types.requiresConstructorWitness
 import org.usvm.machine.types.toAuxiliaryType
+import org.usvm.types.firstOrNull
 import org.usvm.util.EtsHierarchy
 import org.usvm.util.InputPropertyDeclaration
 import org.usvm.util.TsResolutionResult
 import org.usvm.util.arrayStorageType
 import org.usvm.util.createFakeField
+import org.usvm.util.mkArrayLengthLValue
 import org.usvm.util.mkFieldLValue
 import org.usvm.util.mkStringBackingElementLValue
 import org.usvm.util.mkStringBackingLValue
@@ -106,6 +110,12 @@ internal fun TsExprResolver.handleInstanceFieldRef(
         val isObjectProperty = storageType is EtsClassType || storageType is EtsUnclearRefType ||
             scope.calcOnState { trackedObjectProperties.any { it.instance == instance && it.name == "length" } }
         if (!isObjectProperty) {
+            val knownStorage = scope.calcOnState { arrayStorageType(instance, EtsUnknownType) }
+            val needsRuntimeType = storageType is EtsArrayType && knownStorage !is EtsArrayType
+            if (needsRuntimeType) {
+                return readLengthOfSymbolicArrayField(instanceLocal, instance, value.field)
+            }
+
             return readLengthProperty(
                 scope = scope,
                 instanceLocal = instanceLocal,
@@ -118,6 +128,51 @@ internal fun TsExprResolver.handleInstanceFieldRef(
 
     // Read the field.
     return resolveField(scope, instanceLocal, instance, value.field, hierarchy)
+}
+
+private fun TsExprResolver.readLengthOfSymbolicArrayField(
+    instanceLocal: EtsLocal,
+    instance: UHeapRef,
+    field: EtsFieldSignature,
+): UExpr<*>? = with(ctx) {
+    val runtimeType = scope.calcOnState {
+        val model = models.first()
+        model.typeStreamOf(model.eval(instance)).firstOrNull()
+    }
+    if (runtimeType == null) {
+        stopRuntimeFeatureLimitation(
+            reason = TsRuntimeFeatureLimitationReason.ARRAY_STORAGE_TYPE,
+            detail = "No runtime type was resolved for the length receiver",
+        )
+        return null
+    }
+
+    if (runtimeType is EtsArrayType) {
+        val sameRuntimeType = scope.calcOnState { memory.types.evalTypeEquals(instance, runtimeType) }
+        scope.fork(sameRuntimeType) ?: return null
+        return readArrayLength(
+            scope = scope,
+            lengthLValue = mkArrayLengthLValue(instance, runtimeType),
+            maxArraySize = options.maxArraySize,
+        )
+    }
+
+    val isString = scope.calcOnState { memory.types.evalTypeEquals(instance, EtsStringType) }
+    if (runtimeType == EtsStringType) {
+        scope.fork(isString) ?: return null
+        val string = materializeTypedStringField(
+            scope = scope,
+            value = instance,
+            maxStringLength = scope.calcOnState { maxStringLength },
+        ) ?: return null
+        val stringLocal = EtsLocal(name = instanceLocal.name, type = EtsStringType)
+        return readLengthProperty(scope, stringLocal, string, options.maxArraySize, ::reportRuntimeFeatureLimitation)
+    }
+
+    val anyArray = EtsArrayType(elementType = EtsUnknownType, dimensions = 1)
+    val isArray = scope.calcOnState { memory.types.evalIsSubtype(instance, anyArray) }
+    scope.fork(mkNot(mkOr(isArray, isString))) ?: return null
+    return resolveField(scope, instanceLocal = null, instance, field, hierarchy)
 }
 
 internal fun TsContext.resolveField(
