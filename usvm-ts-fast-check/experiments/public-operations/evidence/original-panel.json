@@ -2149,5 +2149,63 @@
         "confirmedStatements": 0
       }
     }
-  ]
+  ],
+  "withinCampaignBudget": {
+    "sequential": {
+      "subjects": [
+        "algorithms-bst-unicode-zero",
+        "loiane-circular-linked-list-unicode-remove",
+        "loiane-doubly-linked-list-unicode-remove",
+        "mathjax-bbox",
+        "multi-algorithms-circular-queue",
+        "multi-algorithms-doubly-list",
+        "multi-algorithms-singly-list",
+        "real-mailbox-fifo",
+        "sup-flatqueue-three-priorities",
+        "vscode-position-order-update",
+        "vscode-range-same-line-intersection"
+      ],
+      "deltaMacroPp": 4.88596769084574
+    },
+    "guided": {
+      "subjects": [
+        "algorithms-bst-unicode-zero",
+        "loiane-circular-linked-list-unicode-remove",
+        "loiane-doubly-linked-list-unicode-remove",
+        "mathjax-bbox",
+        "multi-algorithms-circular-queue",
+        "multi-algorithms-doubly-list",
+        "multi-algorithms-singly-list",
+        "real-mailbox-fifo",
+        "sup-flatqueue-three-priorities",
+        "vscode-position-order-update",
+        "vscode-range-same-line-intersection"
+      ],
+      "deltaMacroPp": 4.88596769084574
+    }
+  },
+  "withinProcessBudget": {
+    "sequential": {
+      "subjects": [
+        "loiane-circular-linked-list-unicode-remove",
+        "mathjax-bbox",
+        "multi-algorithms-circular-queue",
+        "multi-algorithms-doubly-list",
+        "multi-algorithms-singly-list",
+        "sup-flatqueue-three-priorities"
+      ],
+      "deltaMacroPp": 4.790940766550523
+    },
+    "guided": {
+      "subjects": [
+        "loiane-circular-linked-list-unicode-remove",
+        "mathjax-bbox",
+        "multi-algorithms-circular-queue",
+        "multi-algorithms-doubly-list",
+        "multi-algorithms-singly-list",
+        "sup-flatqueue-three-priorities"
+      ],
+      "deltaMacroPp": 4.790940766550523
+    }
+  }
 }
