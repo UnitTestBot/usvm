@@ -125,12 +125,12 @@ def replay(options, case, prepared, batch, folder):
     failed = 0
     for start in range(0, len(records), 1024):
         chunk = records[start:start + 1024]
-        request = folder / f"replay-{batch['id']}-request.json"
-        output = folder / f"replay-{batch['id']}-response.json"
-        output.unlink(missing_ok=True)
+        receipt = f"replay-{batch['id']}-{start}"
+        request = folder / f"{receipt}-request.json"
+        output = folder / f"{receipt}-response.json"
         save(request, dict(case, prepared=prepared, inputs=chunk, isolateInputs=batch.get("isolateInputs", False)))
         process = run_process([options.node, SCRIPTS / "class-coverage-replay.mjs", "replay", options.adapter,
-                               request, output], folder, f"replay-{batch['id']}-{start}", 60)
+                               request, output], folder, receipt, 60)
         if process.get("exitCode") != 0 or not output.exists():
             failed += len(chunk)
             continue
@@ -144,8 +144,6 @@ def replay(options, case, prepared, batch, folder):
                 credited.update(row["creditedStatementIds"])
             else:
                 failed += 1
-        request.unlink()
-        output.unlink()
     return {"ids": sorted(credited), "verified": verified_count, "offered": len(records), "failed": failed}
 
 
@@ -294,10 +292,16 @@ def measure(options, specimen, recipe, seeds):
         batch = cell["batches"].get(batch_id)
         combined = hits | set(batch["ids"]) if batch is not None else None
         added = sorted(combined - full_baseline) if full_baseline is not None and combined is not None else None
+        difference = (100 * (len(combined) - len(full_baseline)) / summary["statements"]
+                      if full_baseline is not None and combined is not None and complete(batch) else None)
         summary["continuations"][label] = {"status": cell["status"], "stop": cell.get("stop"),
                                             "symbolicStatus": cell.get("symbolicStatus"), "batch": batch,
                                             "union": sorted(combined) if combined is not None else None,
-                                            "newAgainstOriginalPbt": added}
+                                            "newAgainstOriginalPbt": added, "deltaAgainstOriginalPbtPp": difference}
+    pbt = summary["continuations"]["pbt"]
+    usvm = summary["continuations"]["usvm"]
+    if complete(pbt["batch"]) and complete(usvm["batch"]):
+        summary["usvmAgainstExpandedPbtPp"] = 100 * (len(usvm["union"]) - len(pbt["union"])) / summary["statements"]
     return dict(summary, status="MEASURED")
 
 
