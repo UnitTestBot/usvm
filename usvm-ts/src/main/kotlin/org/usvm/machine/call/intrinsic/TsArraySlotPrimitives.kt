@@ -1,5 +1,6 @@
 package org.usvm.machine.call.intrinsic
 
+import io.ksmt.expr.KBitVec32Value
 import io.ksmt.utils.asExpr
 import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsUnknownType
@@ -21,10 +22,16 @@ import org.usvm.util.knownArrayIndexPresence
 import org.usvm.util.markDenseArrayOwnSlots
 import org.usvm.util.mkArrayLengthLValue
 
+internal const val MAX_CONCRETE_MAP_LENGTH = 64
+
 /** Own-slot metadata operations used by the source reverse and unshift algorithms. */
 internal object TsArraySlotPrimitives {
     val reverseDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
         knownSlotGuard(state, call, inputs, additionalSlots = 0)
+    }
+
+    val mapDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
+        knownSlotGuard(state, call, inputs, additionalSlots = 0, allowLargerMap = true)
     }
 
     val unshiftDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
@@ -36,15 +43,27 @@ internal object TsArraySlotPrimitives {
         call: TsUnknownCall,
         inputs: List<UExpr<*>>,
         additionalSlots: Int,
+        allowLargerMap: Boolean = false,
     ): UBoolExpr {
         val (array, type) = state.concreteArray(call, inputs) ?: return state.ctx.falseExpr
         val hasSlotProof = array in state.knownArrayPropertyPresence || state.hasDenseArrayShape(array, type)
         if (!hasSlotProof) return state.ctx.falseExpr
 
-        return state.boundedArrayGuard(array, type, maximumLength = SOURCE_ARRAY_MODEL_CAPACITY - additionalSlots)
+        val capacity = ownSlotCapacity(state, array, type, allowLargerMap)
+        return state.boundedArrayGuard(array, type, maximumLength = capacity - additionalSlots)
     }
 
-    fun prepareOwnSlots(state: TsState, inputs: List<UExpr<*>>): TsUnknownCallModelExecution? {
+    fun prepareOwnSlots(state: TsState, inputs: List<UExpr<*>>): TsUnknownCallModelExecution? =
+        prepareOwnSlots(state, inputs, allowLargerMap = false)
+
+    fun prepareMapOwnSlots(state: TsState, inputs: List<UExpr<*>>): TsUnknownCallModelExecution? =
+        prepareOwnSlots(state, inputs, allowLargerMap = true)
+
+    private fun prepareOwnSlots(
+        state: TsState,
+        inputs: List<UExpr<*>>,
+        allowLargerMap: Boolean,
+    ): TsUnknownCallModelExecution? {
         val array = inputs.single() as? UConcreteHeapRef ?: return null
         val type = state.arrayStorageType(array, EtsArrayType(EtsUnknownType, dimensions = 1)) as? EtsArrayType
             ?: return null
@@ -52,7 +71,8 @@ internal object TsArraySlotPrimitives {
         val hasSlotProof = hasKnownSlots || state.hasDenseArrayShape(array, type)
         if (!hasSlotProof) return null
 
-        val guard = state.boundedArrayGuard(array, type, maximumLength = SOURCE_ARRAY_MODEL_CAPACITY)
+        val capacity = ownSlotCapacity(state, array, type, allowLargerMap)
+        val guard = state.boundedArrayGuard(array, type, maximumLength = capacity)
         val successor = TsUnknownCallModelSuccessor(
             guard = guard,
             completion = TsUnknownCallModelCompletion.Normal {
@@ -69,6 +89,18 @@ internal object TsArraySlotPrimitives {
             successors = listOf(successor),
             residualGuard = state.ctx.mkNot(guard),
         )
+    }
+
+    private fun ownSlotCapacity(
+        state: TsState,
+        array: UConcreteHeapRef,
+        type: EtsArrayType,
+        allowLargerMap: Boolean,
+    ): Int {
+        if (!allowLargerMap || array !in state.knownArrayPropertyPresence) return SOURCE_ARRAY_MODEL_CAPACITY
+
+        val length = state.memory.read(mkArrayLengthLValue(array, type))
+        return if (length is KBitVec32Value) MAX_CONCRETE_MAP_LENGTH else SOURCE_ARRAY_MODEL_CAPACITY
     }
 
     fun hasOwnSlot(state: TsState, inputs: List<UExpr<*>>): TsUnknownCallModelExecution? = with(state.ctx) {

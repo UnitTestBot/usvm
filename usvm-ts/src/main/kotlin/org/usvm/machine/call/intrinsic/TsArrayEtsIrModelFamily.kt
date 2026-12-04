@@ -1,5 +1,6 @@
 package org.usvm.machine.call.intrinsic
 
+import io.ksmt.expr.KFp64Value
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.cast
 import org.jacodb.ets.model.EtsAnyType
@@ -38,12 +39,13 @@ import org.usvm.util.initializeArrayKind
 import org.usvm.util.isUnmodifiedDenseInputArray
 import org.usvm.util.mkArrayLengthLValue
 
+private const val MAX_SOURCE_ARRAY_LENGTH = 16
+
 /** Built-in Array algorithms implemented by ordinary TypeScript bodies. */
 internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
     private const val CLASS_NAME = "ArrayModels"
     private const val PRIMITIVES_CLASS_NAME = "ArrayModelPrimitives"
     private const val RESOURCE_NAME = "/org/usvm/machine/call/models/ArrayModels.ts"
-    private const val MAX_SOURCE_ARRAY_LENGTH = 16
     private const val MAX_VARIADIC_ARGUMENTS = 3
     private const val MAX_FILL_ARGUMENTS = 3
 
@@ -329,7 +331,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 id = "ts.array.map",
                 methodName = "map",
                 inputAdapter = TsDenseArrayModelSupport.callbackAdapter,
-                domainGuard = TsArraySlotPrimitives.reverseDomain,
+                domainGuard = TsArraySlotPrimitives.mapDomain,
             ),
             sourceModel(
                 id = "ts.array.forEach",
@@ -409,6 +411,18 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 implementation = TsArraySlotPrimitives::prepareOwnSlots,
             ),
             primitiveModel(
+                methodName = "prepareMapOwnSlots",
+                arity = 1,
+                implementation = TsArraySlotPrimitives::prepareMapOwnSlots,
+                unsupportedCallPolicy = TsResidualCallPolicy.STOP_PATH,
+            ),
+            primitiveModel(
+                methodName = "allocateMapOutput",
+                arity = 1,
+                implementation = { state, inputs -> allocateArray(state, inputs, allowLargerMap = true) },
+                unsupportedCallPolicy = TsResidualCallPolicy.STOP_PATH,
+            ),
+            primitiveModel(
                 methodName = "hasOwnSlot",
                 arity = 2,
                 implementation = TsArraySlotPrimitives::hasOwnSlot,
@@ -421,7 +435,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             primitiveModel(
                 methodName = "allocate",
                 arity = 1,
-                implementation = ::allocateArray,
+                implementation = { state, inputs -> allocateArray(state, inputs) },
             ),
             primitiveModel(
                 methodName = "allocateLike",
@@ -451,7 +465,8 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             inputAdapter = inputAdapter,
             requiredModelIds = buildSet {
                 if (methodName in setOf("reverse", "unshift", "map", "forEach")) {
-                    add("ts.array.primitive.prepareOwnSlots")
+                    val prepareSlots = if (methodName == "map") "prepareMapOwnSlots" else "prepareOwnSlots"
+                    add("ts.array.primitive." + prepareSlots)
                     add("ts.array.primitive.hasOwnSlot")
                 }
                 if (methodName == "join") {
@@ -470,7 +485,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                     add(PRIMITIVE_GROW_ID)
                 }
                 if (methodName == "map") {
-                    add(PRIMITIVE_ALLOCATE_ID)
+                    add("ts.array.primitive.allocateMapOutput")
                 }
                 if (methodName in setOf("slice", "concat")) {
                     add(PRIMITIVE_ALLOCATE_LIKE_ID)
@@ -555,62 +570,6 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         )
     }
 
-    private fun allocateArray(
-        state: TsState,
-        inputs: List<UExpr<*>>,
-    ): TsUnknownCallModelExecution? = with(state.ctx) {
-        val fpLength = inputs.singleOrNull()
-            ?.takeIf { value -> value.sort == fp64Sort }
-            ?.asExpr(fp64Sort)
-            ?: return null
-        val validLength = mkValidArrayLength(fpLength)
-        val maximumLength = mkFp64(MAX_SOURCE_ARRAY_LENGTH.toDouble())
-        val withinModelCapacity = mkFpLessOrEqualExpr(
-            fpLength,
-            maximumLength,
-        )
-        val supportedLength = mkAnd(validLength, withinModelCapacity)
-        val length = mkFpToUint32AfterValidation(fpLength, validLength).asExpr(sizeSort)
-        val arrayType = EtsArrayType(EtsUnknownType, dimensions = 1)
-
-        // The model covers only valid, bounded one-number lengths. All other inputs remain residual.
-        val validSuccessor = TsUnknownCallModelSuccessor(
-            guard = supportedLength,
-            completion = TsUnknownCallModelCompletion.Normal {
-                val descriptor = arrayDescriptorOf(arrayType)
-                val result = memory.allocConcrete(arrayType)
-                val undefinedSlots = List(MAX_SOURCE_ARRAY_LENGTH) { mkUndefinedValue() }
-                memory.initializeArray(
-                    arrayHeapRef = result,
-                    type = descriptor,
-                    sort = addressSort,
-                    sizeSort = sizeSort,
-                    contents = undefinedSlots.asSequence(),
-                )
-                TsUnresolvedArrayKind.entries.forEach { kind ->
-                    initializeArrayKind(
-                        array = result,
-                        kind = kind,
-                        values = List(MAX_SOURCE_ARRAY_LENGTH) { falseExpr },
-                    )
-                }
-                memory.initializeArrayLength(
-                    arrayHeapRef = result,
-                    type = descriptor,
-                    sizeSort = sizeSort,
-                    count = length,
-                )
-                // Fresh allocations have known holes until the source algorithm writes each own slot.
-                knownArrayPropertyPresence += result
-                result
-            },
-        )
-        TsUnknownCallModelExecution(
-            successors = listOf(validSuccessor),
-            residualGuard = mkNot(supportedLength),
-        )
-    }
-
     private fun allocateArrayLike(
         state: TsState,
         inputs: List<UExpr<*>>,
@@ -683,4 +642,64 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
     private const val PRIMITIVE_ALLOCATE_ID = "ts.array.primitive.allocate"
     private const val PRIMITIVE_ALLOCATE_LIKE_ID = "ts.array.primitive.allocateLike"
     private const val UNKNOWN_SIGNATURE_COMPONENT = "%unk"
+}
+
+private fun allocateArray(
+    state: TsState,
+    inputs: List<UExpr<*>>,
+    allowLargerMap: Boolean = false,
+): TsUnknownCallModelExecution? = with(state.ctx) {
+    val fpLength = inputs.singleOrNull()
+        ?.takeIf { value -> value.sort == fp64Sort }
+        ?.asExpr(fp64Sort)
+        ?: return null
+    val concreteLength = (fpLength as? KFp64Value)?.value
+    val largerMap = allowLargerMap && concreteLength != null && concreteLength > MAX_SOURCE_ARRAY_LENGTH
+    val maximumSize = if (largerMap) MAX_CONCRETE_MAP_LENGTH else MAX_SOURCE_ARRAY_LENGTH
+    val validLength = mkValidArrayLength(fpLength)
+    val maximumLength = mkFp64(maximumSize.toDouble())
+    val withinModelCapacity = mkFpLessOrEqualExpr(
+        fpLength,
+        maximumLength,
+    )
+    val supportedLength = mkAnd(validLength, withinModelCapacity)
+    val length = mkFpToUint32AfterValidation(fpLength, validLength).asExpr(sizeSort)
+    val arrayType = EtsArrayType(EtsUnknownType, dimensions = 1)
+
+    // The model covers only valid, bounded one-number lengths. All other inputs remain residual.
+    val validSuccessor = TsUnknownCallModelSuccessor(
+        guard = supportedLength,
+        completion = TsUnknownCallModelCompletion.Normal {
+            val descriptor = arrayDescriptorOf(arrayType)
+            val result = memory.allocConcrete(arrayType)
+            val undefinedSlots = List(maximumSize) { mkUndefinedValue() }
+            memory.initializeArray(
+                arrayHeapRef = result,
+                type = descriptor,
+                sort = addressSort,
+                sizeSort = sizeSort,
+                contents = undefinedSlots.asSequence(),
+            )
+            TsUnresolvedArrayKind.entries.forEach { kind ->
+                initializeArrayKind(
+                    array = result,
+                    kind = kind,
+                    values = List(maximumSize) { falseExpr },
+                )
+            }
+            memory.initializeArrayLength(
+                arrayHeapRef = result,
+                type = descriptor,
+                sizeSort = sizeSort,
+                count = length,
+            )
+            // Fresh allocations have known holes until the source algorithm writes each own slot.
+            knownArrayPropertyPresence += result
+            result
+        },
+    )
+    TsUnknownCallModelExecution(
+        successors = listOf(validSuccessor),
+        residualGuard = mkNot(supportedLength),
+    )
 }
