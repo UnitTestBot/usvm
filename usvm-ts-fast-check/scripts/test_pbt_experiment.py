@@ -67,6 +67,43 @@ class ExperimentTest(unittest.TestCase):
             driver.verify_runtime(frozen)
 
 
+    def test_replays_admitted_crossed_edge_inputs_and_reports_a_missing_receipt(self):
+        inputs = [number(1)]
+        receipt = {
+            "candidate": {"propertyId": "p", "manifestSha256": "hash", "inputs": inputs,
+                          "sources": [{"module": "target.ts", "sha256": "content-hash"}],
+                          "provenance": "usvm:goal-crossing"},
+            "replay": {"admission": "ADMITTED", "outcome": "HOLDS", "coverage": {
+                "propertyId": "p", "admittedInvocations": 1,
+                "identity": {"manifestSha256": "hash", "sourceSha256": {"/fixture/target.ts": "content-hash"}},
+                "provenance": {"sourceRoots": ["/fixture"], "request": {"admittedOnly": True}},
+            }},
+            "completedWithinDeadline": True,
+        }
+        result = {"mode": "SYMBOLIC_ONLY", "symbolic": {
+            "completedInputs": [], "edgeGuidance": {"replays": [{
+                "inputs": inputs, "crossedBeforeCompletion": True, "status": "CONFIRMED",
+            }]},
+        }, "symbolicGoalReplays": [receipt]}
+
+        batches, omissions = driver.replay_inputs({"result": result})
+
+        self.assertEqual(batches[0]["inputs"], [{"inputs": inputs, "admission": "ADMITTED", "outcome": "HOLDS"}])
+        self.assertFalse(any(omissions.values()))
+
+        receipt["replay"]["coverage"]["identity"]["sourceSha256"]["/fixture/target.ts"] = "stale"
+        batches, omissions = driver.replay_inputs({"result": result})
+
+        self.assertEqual(batches[0]["inputs"], [])
+        self.assertEqual(omissions["symbolicUncheckedInputs"], 1)
+
+        result["symbolicGoalReplays"] = []
+        batches, omissions = driver.replay_inputs({"result": result})
+
+        self.assertEqual(batches[0]["inputs"], [])
+        self.assertEqual(omissions["symbolicUncheckedInputs"], 1)
+
+
     def test_process_timeout_retains_raw_output_and_failure(self):
         process = driver.run_process(
             [sys.executable, "-c", "import time; print('started', end='', flush=True); time.sleep(30)"],
