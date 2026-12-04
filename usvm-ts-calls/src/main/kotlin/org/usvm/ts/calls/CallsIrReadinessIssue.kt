@@ -16,6 +16,8 @@ import org.jacodb.ets.utils.DEFAULT_ARK_METHOD_NAME
 import org.jacodb.ets.utils.STATIC_INIT_METHOD_NAME
 import org.jacodb.ets.utils.getOperands
 import org.usvm.machine.TsGraph
+import java.util.Collections
+import java.util.IdentityHashMap
 
 internal data class CallsIrReadinessIssue(
     val reasonCode: CallsSymbolicPreflightReasonCode,
@@ -28,7 +30,8 @@ internal fun callsIrReadinessIssue(
     sourceByFile: Map<EtsFileSignature, String>,
 ): CallsIrReadinessIssue? {
     val pending = ArrayDeque<EtsMethod>().apply { addLast(method) }
-    val visited = hashSetOf<EtsMethod>()
+    // EtsMethod equality uses the signature, which can be shared by static and instance declarations.
+    val visited = Collections.newSetFromMap(IdentityHashMap<EtsMethod, Boolean>())
 
     while (pending.isNotEmpty()) {
         val currentMethod = pending.removeFirst()
