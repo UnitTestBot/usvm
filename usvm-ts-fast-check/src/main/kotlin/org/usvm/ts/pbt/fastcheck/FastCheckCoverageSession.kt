@@ -19,6 +19,8 @@ import org.usvm.ts.pbt.coverage.mergeCoverageDiagnostics
 import org.usvm.ts.pbt.manifest.PropertyManifestJson
 import org.usvm.ts.pbt.model.PropertyId
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -267,16 +269,17 @@ internal class FastCheckCoverageSession private constructor(
     private fun readAdmittedStatementLines(): List<AdmittedStatementLines> {
         val report = workspace.rawDirectory.resolve("admitted-statement-lines.ndjson")
         if (Files.isRegularFile(report)) {
-            return Files.newBufferedReader(report).useLines { lines ->
-                lines.mapNotNull { line ->
-                    // A timed-out converter may leave an incomplete final record.
-                    try {
-                        PropertyManifestJson.json.decodeFromString<AdmittedStatementLines>(line)
-                    } catch (_: SerializationException) {
-                        null
-                    }
-                }.toList()
+            val records = mutableListOf<AdmittedStatementLines>()
+            try {
+                // Split on the ASCII line delimiter before decoding UTF-8. A truncated
+                // multibyte character must only invalidate its own record.
+                Files.newBufferedReader(report, Charsets.ISO_8859_1).useLines { lines ->
+                    lines.mapNotNull(::decodeStatementLine).toCollection(records)
+                }
+            } catch (_: IOException) {
+                // Retain records read before the I/O error.
             }
+            return records
         }
 
         val legacyReport = workspace.rawDirectory.resolve("admitted-statement-lines.txt")
@@ -286,6 +289,18 @@ internal class FastCheckCoverageSession private constructor(
             emptyList()
         } catch (_: SerializationException) {
             emptyList()
+        }
+    }
+
+    private fun decodeStatementLine(line: String): AdmittedStatementLines? {
+        return try {
+            val bytes = ByteBuffer.wrap(line.toByteArray(Charsets.ISO_8859_1))
+            val record = Charsets.UTF_8.newDecoder().decode(bytes).toString()
+            PropertyManifestJson.json.decodeFromString<AdmittedStatementLines>(record)
+        } catch (_: CharacterCodingException) {
+            null
+        } catch (_: SerializationException) {
+            null
         }
     }
 

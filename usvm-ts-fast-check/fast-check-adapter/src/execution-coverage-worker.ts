@@ -57,19 +57,32 @@ async function takeSnapshot(command: 'reset' | 'admit' | 'take'): Promise<Execut
   const scripts: ExecutionCoverageSnapshot['scripts'] = Object.create(null);
   const collectStatementInputs = command === 'take' && workerData.admittedOnly === true;
   const rawDirectory: string = workerData.rawDirectory;
-  if (collectStatementInputs) mkdirSync(rawDirectory, { recursive: true });
+  let canWriteStatementInputs = collectStatementInputs;
+  let statementInputPath: string | undefined;
   for (const script of command === 'take' ? result : []) {
     if (!script.url.startsWith('file:')) continue;
 
-    const { scriptSource } = await post<Debugger.GetScriptSourceReturnType>(
-      'Debugger.getScriptSource', { scriptId: scriptIds.get(script.url) ?? script.scriptId },
-    );
-    const sourceMapUrl = parsedScripts.get(scriptIds.get(script.url) ?? script.scriptId)?.sourceMapURL;
-    if (collectStatementInputs && /\.(?:ts|tsx|mts|cts)$/u.test(script.url)) {
-      // Persist the actual generated code while the inspector is still attached.
-      // The consumer converts it only after the property result is available.
-      const input = { url: script.url, source: scriptSource, sourceMapUrl };
-      appendFileSync(path.join(rawDirectory, 'statement-inputs.ndjson'), JSON.stringify(input) + '\n');
+    const scriptId = scriptIds.get(script.url) ?? script.scriptId;
+    const source = await post<Debugger.GetScriptSourceReturnType>('Debugger.getScriptSource', { scriptId })
+      .catch(() => undefined);
+    // Raw counters remain useful when Inspector cannot supply a script's optional metadata.
+    if (source === undefined) continue;
+
+    const { scriptSource } = source;
+    const sourceMapUrl = parsedScripts.get(scriptId)?.sourceMapURL;
+    if (canWriteStatementInputs && /\.(?:ts|tsx|mts|cts)$/u.test(script.url)) {
+      // Stop after a failed append. The last record may be partial; appending again
+      // could corrupt the following record. Raw V8 and earlier records remain usable.
+      try {
+        if (statementInputPath === undefined) {
+          mkdirSync(rawDirectory, { recursive: true });
+          statementInputPath = path.join(rawDirectory, 'statement-inputs.ndjson');
+        }
+        const input = { url: script.url, source: scriptSource, sourceMapUrl };
+        appendFileSync(statementInputPath, JSON.stringify(input) + '\n');
+      } catch {
+        canWriteStatementInputs = false;
+      }
     }
 
     scripts[script.url] = {

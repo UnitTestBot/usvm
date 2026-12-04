@@ -141,7 +141,8 @@ class FastCheckWitnessTimeoutTest {
             admittedCount.writeText("3")
             val statementEvidence = rawDirectory.resolve("admitted-statement-lines.ndjson")
             val completedFile = """{"path":$path,"hits":{"1":3},"partial":false}"""
-            statementEvidence.writeText(completedFile + "\n" + """{"path":""")
+            val cutOffPath = """{"path":"/tmp/café""".encodeToByteArray().dropLast(1).toByteArray()
+            Files.write(statementEvidence, (completedFile + "\n").encodeToByteArray() + cutOffPath)
             readingReport = true
 
             val result = it.readArtifact()
