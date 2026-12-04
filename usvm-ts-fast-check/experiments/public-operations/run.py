@@ -221,7 +221,7 @@ def campaign(options, case, prepared, folder, mode, seed, budget, *, replay_symb
         symbolic = next((batch for batch in batches if batch["id"] == "symbolic"), None)
         if symbolic is not None:
             verified = replay(options, case, prepared, symbolic, folder)
-            verified["omitted"] = sum(omissions.values())
+            verified["omitted"] = sum(value for key, value in omissions.items() if key.startswith("symbolic"))
             cell["batches"]["symbolic"] = verified
     save(folder / "cell.json", cell)
     return cell
@@ -393,6 +393,10 @@ def run_original_panel(options, manifest, recipes, cases):
     compared = {"sequential": [], "guided": []}
     for result in results.values():
         arms = result["arms"]
+        if result["status"] == "MEASURED" and not all(
+            arms.get(arm, {}).get("replayComplete") for arm in ORIGINAL_MODES
+        ):
+            result["status"] = "INCOMPLETE"
         baseline = arms.get("pbt") or {}
         for arm, deltas in compared.items():
             experiment = arms.get(arm) or {}
@@ -432,8 +436,7 @@ def main():
         parser.error("Unknown case slug")
     if options.panel == "original":
         results = run_original_panel(options, manifest, recipes, cases)
-        if any(row["status"] == "HARNESS_ERROR" or any(arm["status"] == "HARNESS_ERROR" for arm in row["arms"].values())
-               for row in results.values()):
+        if any(row["status"] != "MEASURED" for row in results.values()):
             sys.exit(1)
         return
 
