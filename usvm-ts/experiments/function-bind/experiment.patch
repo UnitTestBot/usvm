@@ -1,0 +1,204 @@
+--- a/usvm-ts/src/main/kotlin/org/usvm/machine/interpreter/TsFunction.kt
++++ b/usvm-ts/src/main/kotlin/org/usvm/machine/interpreter/TsFunction.kt
+@@ -1,10 +1,23 @@
+ package org.usvm.machine.interpreter
+
+ import org.jacodb.ets.model.EtsMethod
++import org.usvm.UExpr
+ import org.usvm.UHeapRef
+
+ class TsFunction(
+     val method: EtsMethod,
+     val thisInstance: UHeapRef?,
+     val closure: UHeapRef?,
+-)
++) {
++    internal var boundArguments: List<UExpr<*>>? = null
++        private set
++
++    internal constructor(
++        method: EtsMethod,
++        thisInstance: UHeapRef,
++        closure: UHeapRef?,
++        boundArguments: List<UExpr<*>>,
++    ) : this(method, thisInstance, closure) {
++        this.boundArguments = boundArguments.toList()
++    }
++}
+--- a/usvm-ts/src/main/kotlin/org/usvm/machine/interpreter/TsInterpreter.kt
++++ b/usvm-ts/src/main/kotlin/org/usvm/machine/interpreter/TsInterpreter.kt
+@@ -44,6 +44,7 @@
+ import org.usvm.forkblacklists.UForkBlackList
+ import org.usvm.isAllocatedConcreteHeapRef
+ import org.usvm.machine.TsConcreteMethodCallStmt
++import org.usvm.machine.call.intrinsic.argumentsWithBoundPrefix
+ import org.usvm.machine.TsContext
+ import org.usvm.machine.TsEntryPointGuardResultStmt
+ import org.usvm.machine.TsGraph
+@@ -466,7 +467,8 @@
+             registerCallee(stmt.returnSite, callee.cfg)
+
+             val args = mutableListOf<UExpr<*>>()
+-            val numActual = stmt.args.size
++            val actualArguments = argumentsWithBoundPrefix(stmt)
++            val numActual = actualArguments.size
+             val numFormal = callee.parameters.size
+
+             args += stmt.instance
+@@ -490,7 +492,7 @@
+
+                 // first n-1 args are normal
+                 val numNormal = numFormal - 1
+-                args += stmt.args.take(numNormal)
++                args += actualArguments.take(numNormal)
+
+                 // fill missing normal args with undefined
+                 repeat(numNormal - numActual) {
+@@ -499,7 +501,7 @@
+
+                 // wrap rest args in array
+                 val content = mutableListOf<UConcreteHeapRef>()
+-                for (argument in stmt.args.drop(numNormal)) {
++                for (argument in actualArguments.drop(numNormal)) {
+                     val value = with(ctx) { argument.toFakeObject(scope) } ?: return@doWithState
+                     content += value
+                 }
+@@ -523,7 +525,7 @@
+                 // normal call
+
+                 // ignore extra args
+-                args += stmt.args.take(numFormal)
++                args += actualArguments.take(numFormal)
+
+                 // fill missing args with undefined
+                 repeat(numFormal - numActual) {
+--- a/usvm-ts/src/main/kotlin/org/usvm/machine/call/TsBuiltInUnknownCallModels.kt
++++ b/usvm-ts/src/main/kotlin/org/usvm/machine/call/TsBuiltInUnknownCallModels.kt
+@@ -2,6 +2,7 @@
+
+ import org.usvm.machine.call.intrinsic.TsBuiltInUnknownCallModel
+ import org.usvm.machine.call.intrinsic.TsBuiltInUnknownCallModelFamily
++import org.usvm.machine.call.intrinsic.TsFunctionBindModel
+
+ /** Discovers built-in model objects from the sealed hierarchy. */
+ object TsBuiltInUnknownCallModels {
+@@ -18,7 +19,7 @@
+             family.models
+         }
+
+-        individualModels + modelFamilies
++        individualModels + modelFamilies + TsFunctionBindModel
+     }
+     private val allModels by lazy { TsUnknownCallModelCatalog(models) }
+
+--- /dev/null
++++ b/usvm-ts/src/main/kotlin/org/usvm/machine/call/intrinsic/TsFunctionBindModel.kt
+@@ -0,0 +1,108 @@
++package org.usvm.machine.call.intrinsic
++
++import io.ksmt.utils.asExpr
++import org.jacodb.ets.model.EtsArrayType
++import org.jacodb.ets.model.EtsClassType
++import org.jacodb.ets.model.EtsFileSignature
++import org.jacodb.ets.model.EtsFunctionType
++import org.jacodb.ets.model.EtsLexicalEnvType
++import org.usvm.UConcreteHeapRef
++import org.usvm.UExpr
++import org.usvm.api.typeStreamOf
++import org.usvm.machine.TsConcreteMethodCallStmt
++import org.usvm.machine.call.TsUnknownCall
++import org.usvm.machine.call.TsUnknownCallModel
++import org.usvm.machine.call.TsUnknownCallModelCompletion
++import org.usvm.machine.call.TsUnknownCallModelExecution
++import org.usvm.machine.call.TsUnknownCallModelSuccessor
++import org.usvm.machine.call.TsUnknownCallTarget
++import org.usvm.machine.interpreter.TsFunction
++import org.usvm.machine.runtimeFunctionType
++import org.usvm.machine.state.TsState
++import org.usvm.types.singleOrNull
++
++internal object TsFunctionBindModel : TsUnknownCallModel {
++    override val id: String = "ts.function.bind"
++    override val target = TsUnknownCallTarget(methodName = "bind")
++
++    override fun apply(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? = with(state) {
++        val owner = call.callee.enclosingClass
++        if (java.lang.Boolean.getBoolean("usvm.bind.diagnostic")) {
++            val pointer = call.receiver?.resolved as? UConcreteHeapRef
++            val function = pointer?.let { associatedFunction[it] }
++            val typed = call.receiver?.source?.type as? EtsFunctionType
++            val first = call.arguments.firstOrNull()?.resolved as? UConcreteHeapRef
++            System.err.println("Bind diagnostic owner=$owner sdk=${ctx.scene.sdkClasses.any { it.signature == owner }} " +
++                "fn=${function?.method?.signature} sourceKind=${call.receiver?.source?.type?.javaClass?.simpleName} " +
++                "type=${typed?.signature} isArrow=${typed?.isArrow} isStrict=${function?.method?.isStrictMode} " +
++                "project=${function?.method?.enclosingClass in ctx.scene.projectClasses} " +
++                "firstKind=${first?.let { memory.typeStreamOf(it).singleOrNull() }} " +
++                "resolvedReceiver=${call.receiver?.resolved?.javaClass?.simpleName} argSorts=${call.arguments.map { it.resolved?.sort }}")
++        }
++        val functionOwner = owner.name in setOf("", "Function", "CallableFunction")
++        val nativeOwner = owner.file == EtsFileSignature.UNKNOWN || ctx.scene.sdkClasses.any { it.signature == owner }
++        if (!functionOwner || !nativeOwner) return null
++
++        val receiver = call.receiver ?: return null
++        val pointer = receiver.resolved as? UConcreteHeapRef ?: return null
++        val function = associatedFunction[pointer] ?: return null
++        val projectOwner = function.method.enclosingClass in ctx.scene.projectClasses
++        val hasOwnBind = trackedObjectProperties.any { it.instance == pointer && it.name == "bind" }
++        if (!projectOwner || hasOwnBind) return null
++
++        val arguments = mutableListOf<UExpr<*>>()
++        for (argument in call.arguments) {
++            val resolved = argument.resolved ?: return null
++            arguments += resolved
++        }
++
++        val boundArguments = function.boundArguments
++        val thisInstance = if (boundArguments != null) {
++            requireNotNull(function.thisInstance)
++        } else {
++            val type = receiver.source.type as? EtsFunctionType ?: return null
++            val environment = function.method.parameters.firstOrNull()?.type as? EtsLexicalEnvType
++            val capturesThis = function.closure != null && environment?.closures?.any { it.name == "this" } == true
++            val namedOrdinaryTarget = !type.isArrow && type.signature.name.isNotBlank() &&
++                type.signature.name == function.method.name
++            val explicitArrowTarget = type.isArrow && type.signature == function.method.signature
++            if (!capturesThis && !namedOrdinaryTarget && !explicitArrowTarget) return null
++
++            if (capturesThis || explicitArrowTarget) {
++                function.thisInstance ?: ctx.mkUndefinedValue()
++            } else {
++                val passedReceiver = arguments.firstOrNull() ?: ctx.mkUndefinedValue()
++                if (passedReceiver.sort != ctx.addressSort) return null
++                val reference = passedReceiver.asExpr(ctx.addressSort)
++                val nullish = reference == ctx.mkUndefinedValue() || reference == ctx.mkTsNullValue()
++                if (nullish && function.method.isStrictMode != true) return null
++                if (!nullish) {
++                    if (reference !is UConcreteHeapRef) return null
++                    val valueType = memory.typeStreamOf(reference).singleOrNull()
++                    if (valueType !is EtsClassType && valueType !is EtsArrayType) return null
++                }
++                reference
++            }
++        }
++
++        val prefix = boundArguments.orEmpty() + arguments.drop(1)
++        val completion = TsUnknownCallModelCompletion.Normal {
++            val reference = memory.allocConcrete(ctx.scene.runtimeFunctionType())
++            val bound = TsFunction(function.method, thisInstance, function.closure, prefix)
++            associatedFunction = associatedFunction.put(reference, bound, ownership)
++            reference
++        }
++        val successor = TsUnknownCallModelSuccessor(guard = ctx.trueExpr, completion = completion)
++        TsUnknownCallModelExecution(successors = listOf(successor))
++    }
++}
++
++internal fun TsState.argumentsWithBoundPrefix(call: TsConcreteMethodCallStmt): List<UExpr<*>> {
++    val pointer = call.resolvedReceiver as? UConcreteHeapRef ?: return call.args
++    val function = associatedFunction[pointer] ?: return call.args
++    if (function.method != call.callee) return call.args
++
++    val prefix = function.boundArguments ?: return call.args
++    val prefixOffset = if (function.closure != null) 1 else 0
++    return call.args.take(prefixOffset) + prefix + call.args.drop(prefixOffset)
++}
