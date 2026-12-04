@@ -1,6 +1,5 @@
 package org.usvm.ts.pbt.usvm
 
-import io.ksmt.expr.KFpRoundingMode
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KFp64Sort
 import io.ksmt.utils.asExpr
@@ -162,28 +161,20 @@ class UsvmDomainProjector(
         }
 
         private fun materializeInteger(domain: IntegerDomain): UExpr<KFp64Sort> = with(state.ctx) {
-            val value = state.makeSymbolicPrimitive(fp64Sort)
-            val rounded = mkFpRoundToIntegralExpr(
-                roundingMode = mkFpRoundingModeExpr(KFpRoundingMode.RoundTowardZero),
-                value = value,
-            )
-            val negativeZero = mkAnd(mkFpIsZeroExpr(value), mkFpIsNegativeExpr(value))
-            val minimum = mkFp(domain.min.toDouble(), fp64Sort)
-            val maximum = mkFp(domain.max.toDouble(), fp64Sort)
-            val isNumber = mkFpIsNaNExpr(value).not()
-            val isIntegral = mkFpEqualExpr(value, rounded)
-            val meetsMinimum = mkFpGreaterOrEqualExpr(value, minimum)
-            val meetsMaximum = mkFpLessOrEqualExpr(value, maximum)
-
+            // Complement the lower bound to count the value bits separately from the sign bit.
+            val largestValueBits = maxOf(domain.max, domain.min.inv()).coerceAtLeast(0)
+            val width = (Int.SIZE_BITS - largestValueBits.countLeadingZeroBits() + 1).toUInt()
+            // The solver's signed conversion from a one-bit vector does not preserve -1.
+            val integerSort = mkBvSort(width.coerceAtLeast(minimumValue = 2u))
+            val integer = state.makeSymbolicPrimitive(integerSort)
+            val minimum = mkBv(domain.min, integerSort)
+            val maximum = mkBv(domain.max, integerSort)
             state.pathConstraints += mkAnd(
-                isNumber,
-                isIntegral,
-                negativeZero.not(),
-                meetsMinimum,
-                meetsMaximum,
+                mkBvSignedGreaterOrEqualExpr(integer, minimum),
+                mkBvSignedLessOrEqualExpr(integer, maximum),
             )
 
-            value
+            return mkBvToFpExpr(fp64Sort, fpRoundingModeSortDefaultValue(), integer, signed = true)
         }
 
         private fun materializeNumber(domain: NumberDomain): UExpr<KFp64Sort> = with(state.ctx) {

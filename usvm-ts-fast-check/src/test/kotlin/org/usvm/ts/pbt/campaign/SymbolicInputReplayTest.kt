@@ -77,6 +77,32 @@ class SymbolicInputReplayTest {
     }
 
     @Test
+    fun `signed integer coercion preserves both comparison paths in native replay`() {
+        val domain = IntegerDomain(min = -10_000, max = -1)
+        val property = property(exportName = "integerCoercion").copy(
+            inputs = listOf(
+                PropertyInput(name = "left", domain = domain),
+                PropertyInput(name = "right", domain = domain),
+            ),
+        )
+
+        val result = PropertyCampaignRunner(sourceRoot = root).run(
+            property = property,
+            mode = PropertyCampaignMode.SYMBOLIC_ONLY,
+            configuration = configuration,
+            completedInputLimit = 8,
+        )
+
+        assertEquals(UsvmPropertySearchStatus.NO_VIOLATION_REACHED, result.symbolic?.status)
+        assertTrue(result.symbolicInputReplays.all { it.admittedCoverage != null })
+        val equalityCases = result.symbolicInputReplays.map { replay ->
+            val (left, right) = assertNotNull(replay.candidate.inputs)
+            left == right
+        }.toSet()
+        assertEquals(setOf(true, false), equalityCases)
+    }
+
+    @Test
     fun `fault inputs remain raw until the separate original confirmation and retain checked fault coverage`() {
         val artifact = PropertyCampaignRunner(sourceRoot = root).runArtifact(
             property = property(exportName = "faulty"),
