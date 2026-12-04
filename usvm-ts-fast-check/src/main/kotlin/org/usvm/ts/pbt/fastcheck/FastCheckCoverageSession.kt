@@ -1,6 +1,7 @@
 package org.usvm.ts.pbt.fastcheck
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import org.usvm.ts.pbt.FastCheckDiagnosticCode
 import org.usvm.ts.pbt.backend.BranchCoverage
@@ -40,10 +41,17 @@ internal class FastCheckCoverageSession private constructor(
             add("--exclude-after-remap")
             add("--allowExternal")
             add("--exclude=__usvm_no_default_excludes__")
-            if (requireNotNull(request.coverageRequest).includeUnexecutedSources) {
+            val coverageRequest = requireNotNull(request.coverageRequest)
+            if (coverageRequest.admittedOnly) {
+                // Keep c8's default extensions and include tsx's other TypeScript module formats.
+                for (extension in listOf("js", "cjs", "mjs", "jsx") + TYPESCRIPT_EXTENSIONS) {
+                    add("--extension=.$extension")
+                }
+            }
+            if (coverageRequest.includeUnexecutedSources) {
                 add("--all")
                 request.sourceRoots.forEach { sourceRoot -> add("--src=$sourceRoot") }
-                requireNotNull(request.coverageRequest).includePatterns.forEach { pattern ->
+                coverageRequest.includePatterns.forEach { pattern ->
                     val include = Path.of(pattern)
                     if (include.isAbsolute) {
                         add("--include=$include")
@@ -54,7 +62,7 @@ internal class FastCheckCoverageSession private constructor(
                     }
                 }
             }
-            if (CoverageScope.DEPENDENCIES in requireNotNull(request.coverageRequest).scopes) {
+            if (CoverageScope.DEPENDENCIES in coverageRequest.scopes) {
                 add("--exclude-node-modules=false")
             }
             add(nodeExecutable)
@@ -146,15 +154,21 @@ internal class FastCheckCoverageSession private constructor(
                 null
             }
 
-            val artifact = finalArtifact.copy(
+            val artifactWithDiagnostics = finalArtifact.copy(
                 diagnostics = diagnostics,
                 admittedInvocations = admittedInvocations,
             )
+            val artifact = if (coverageRequest.admittedOnly) {
+                applyAdmittedStatementEvidence(artifactWithDiagnostics)
+            } else {
+                artifactWithDiagnostics
+            }
+
             val withBranches = when (branchReport) {
                 is FastCheckOperationResult.Completed -> appendExactBranches(artifact, branchReport.value)
                 is FastCheckOperationResult.TimedOut -> artifact.copy(
                     files = artifact.files.map { file -> file.copy(branches = emptyList()) },
-                    diagnostics = diagnostics + CoverageDiagnostic(
+                    diagnostics = artifact.diagnostics + CoverageDiagnostic(
                         code = FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT,
                         message = "Exact TypeScript branch coverage unavailable: ${branchReport.message}",
                     ),
@@ -169,6 +183,42 @@ internal class FastCheckCoverageSession private constructor(
                 cause = error,
             )
         }
+    }
+
+    private fun applyAdmittedStatementEvidence(artifact: PropertyCoverageArtifact): PropertyCoverageArtifact {
+        val report = workspace.rawDirectory.resolve("admitted-statement-lines.txt")
+        val records = try {
+            PropertyManifestJson.json.decodeFromString<List<AdmittedStatementLines>>(Files.readString(report))
+        } catch (_: IOException) {
+            emptyList()
+        } catch (_: SerializationException) {
+            emptyList()
+        }
+        val evidence = records.groupBy { it.path }
+        val diagnostics = artifact.diagnostics.toMutableList()
+        val files = artifact.files.map { file ->
+            val isTypeScript = file.path.substringAfterLast('.', missingDelimiterValue = "") in TYPESCRIPT_EXTENSIONS
+            val source = evidence[file.path]?.singleOrNull()
+            val hasUnverifiedHits = file.statements.any { it.hits > 0 }
+            if (!isTypeScript || source == null && !hasUnverifiedHits) return@map file
+            if (source == null || source.partial) {
+                diagnostics += CoverageDiagnostic(
+                    code = FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL,
+                    message = "Some TypeScript statement lines have no unambiguous admitted-execution evidence",
+                    path = file.path,
+                )
+            }
+
+            // Istanbul's entries here are source lines. Keep their ranges and IDs,
+            // but only use counts backed by a mapped statement in its own V8 scope.
+            val statements = file.statements.mapNotNull { statement ->
+                val hits = source?.hits?.get(statement.location.start.line) ?: return@mapNotNull null
+                statement.copy(hits = hits)
+            }
+            file.copy(statements = statements)
+        }
+
+        return artifact.copy(files = files, diagnostics = diagnostics)
     }
 
     private fun propertyEntryPointPaths(): Set<String> {
@@ -491,6 +541,8 @@ internal class FastCheckCoverageSession private constructor(
             cause = cause,
         )
 
+        private val TYPESCRIPT_EXTENSIONS = setOf("ts", "tsx", "mts", "cts")
+
         private const val NODE_VERSION_TIMEOUT_MILLIS = 5_000L
         private const val VERSION_SHUTDOWN_GRACE_MILLIS = 100L
         private const val MAX_VERSION_OUTPUT_BYTES = 1_000
@@ -524,4 +576,11 @@ private data class CoverageWorkspace(
     val reportDirectory: Path,
     val c8EntryPoint: Path,
     val adapterRoot: Path,
+)
+
+@Serializable
+private data class AdmittedStatementLines(
+    val path: String,
+    val hits: Map<Int, Long>,
+    val partial: Boolean,
 )

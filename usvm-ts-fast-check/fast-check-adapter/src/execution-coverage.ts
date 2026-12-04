@@ -119,6 +119,7 @@ export async function startExecutionCoverage(admittedOnly = false, timeoutMillis
       mkdirSync(rawDirectory, { recursive: true });
       if (admittedOnly) {
         writeFileSync(path.join(rawDirectory, 'admitted-count.txt'), String(reportSnapshot.admittedInvocations));
+        writeFileSync(path.join(rawDirectory, 'admitted-statement-lines.txt'), stringifyProtocolJson(reportSnapshot.statementLines));
       }
       writeFileSync(path.join(rawDirectory, `coverage-${process.pid}-usvm.json`), stringifyProtocolJson(report));
     },
