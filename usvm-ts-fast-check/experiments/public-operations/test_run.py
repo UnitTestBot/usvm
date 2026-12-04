@@ -1,5 +1,6 @@
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
 import run
 from crossed_replay import crossed_inputs
@@ -87,6 +88,21 @@ class MeasurementStatusTest(unittest.TestCase):
 
         result["symbolicGoalReplays"] = []
         self.assertEqual(crossed_inputs(result, case, [])[1]["omitted"], 1)
+
+    def test_terminal_parser_sees_neither_crossed_records_nor_their_confirmation_trace(self):
+        crossed = {"crossedBeforeCompletion": True, "inputs": ["crossed"]}
+        terminal = {"crossedBeforeCompletion": False, "inputs": ["terminal"]}
+        original = {"result": {"symbolicGoalReplays": [{"receipt": "crossed"}],
+                               "symbolicInputReplays": [{"receipt": "terminal"}],
+                               "symbolic": {"edgeGuidance": {"replays": [crossed, terminal]}}}}
+        snapshot = deepcopy(original)
+        expected = {"result": {"symbolicInputReplays": [{"receipt": "terminal"}],
+                               "symbolic": {"edgeGuidance": {"replays": [terminal]}}}}
+
+        with patch.object(run, "replay_inputs", return_value=([], {})) as shared:
+            self.assertEqual(run.terminal_replay_inputs(original), ([], {}))
+            shared.assert_called_once_with(expected)
+        self.assertEqual(original, snapshot)
 
     def test_original_coverage_includes_crossed_ids_and_keeps_missing_crossings_partial(self):
         def batch(ids, omitted=0):

@@ -199,6 +199,20 @@ def captured_pbt(concrete, expected_sources):
     return inputs, missing
 
 
+def terminal_replay_inputs(artifact):
+    # The shared Python driver can also replay crossed goals. Give it the terminal
+    # view so the portable panel can count those goals in its own batch once.
+    terminal_result = dict(artifact["result"])
+    terminal_result.pop("symbolicGoalReplays", None)
+    symbolic = terminal_result.get("symbolic")
+    trace = symbolic.get("edgeGuidance") if symbolic else None
+    if trace:
+        terminal_trace = dict(trace, replays=[row for row in trace.get("replays", [])
+                                              if not row.get("crossedBeforeCompletion")])
+        terminal_result["symbolic"] = dict(symbolic, edgeGuidance=terminal_trace)
+    return replay_inputs(dict(artifact, result=terminal_result))
+
+
 def campaign(options, case, prepared, folder, mode, seed, budget, *, replay_symbolic=True):
     folder.mkdir()
     request = folder / "request.json"
@@ -244,7 +258,7 @@ def campaign(options, case, prepared, folder, mode, seed, budget, *, replay_symb
         pbt["omitted"] = missing
         cell["batches"]["pbt"] = pbt
     if mode != "PBT_ONLY" and replay_symbolic:
-        batches, omissions = replay_inputs(artifact)
+        batches, omissions = terminal_replay_inputs(artifact)
         symbolic = next((batch for batch in batches if batch["id"] == "symbolic"), None)
         if symbolic is not None:
             verified = replay(options, case, prepared, symbolic, folder)
