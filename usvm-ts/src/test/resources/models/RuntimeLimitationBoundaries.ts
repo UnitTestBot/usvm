@@ -1,6 +1,6 @@
 export class RuntimeLimitationBoundaries {
     static regularExpressionLiteral(): boolean {
-        return /value|other/.test("value");
+        return /(?=value)value/.test("value");
     }
 
     static unsupportedConversionOrSupportedSibling(flag: boolean, value: { field: number }): string {
