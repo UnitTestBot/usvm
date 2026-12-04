@@ -395,7 +395,8 @@ class CallsClassStartSmokeTest {
                 }
 
                 run(): number {
-                    const n = this.perm.length;
+                    const perm = this.perm;
+                    const n = perm.length;
                     return new Array<number>(n * 0).length;
                 }
             }

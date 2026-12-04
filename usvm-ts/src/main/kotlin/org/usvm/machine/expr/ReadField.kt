@@ -29,6 +29,7 @@ import org.usvm.USymbolicHeapRef
 import org.usvm.api.evalTypeEquals
 import org.usvm.api.makeSymbolicRefUntyped
 import org.usvm.api.typeStreamOf
+import org.usvm.collection.field.UInputFieldReading
 import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isFalse
 import org.usvm.isTrue
@@ -110,10 +111,14 @@ internal fun TsExprResolver.handleInstanceFieldRef(
         val isObjectProperty = storageType is EtsClassType || storageType is EtsUnclearRefType ||
             scope.calcOnState { trackedObjectProperties.any { it.instance == instance && it.name == "length" } }
         if (!isObjectProperty) {
-            val knownStorage = scope.calcOnState { arrayStorageType(instance, EtsUnknownType) }
-            val needsRuntimeType = storageType is EtsArrayType && knownStorage !is EtsArrayType
-            if (needsRuntimeType) {
-                return readLengthOfSymbolicArrayField(instanceLocal, instance, value.field)
+            // Entry arrays already have length storage selected from the parameter type.
+            // A symbolic field can hold a non-array even when its declaration names an array.
+            val readsSymbolicField = storageType is EtsArrayType && instance is UInputFieldReading<*, *>
+            if (readsSymbolicField) {
+                val knownStorage = scope.calcOnState { arrayStorageType(instance, EtsUnknownType) }
+                if (knownStorage !is EtsArrayType) {
+                    return readLengthOfSymbolicArrayField(instanceLocal, instance, value.field)
+                }
             }
 
             return readLengthProperty(
