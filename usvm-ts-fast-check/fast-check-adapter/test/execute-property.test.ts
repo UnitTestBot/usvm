@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fc from 'fast-check';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,6 +26,57 @@ test('private generation allowance must fit inside the operation timeout', () =>
 
   assert.equal(validateRequest({ ...request, generationTimeoutMillis: 1 }).generationTimeoutMillis, 1);
   assert.equal(validateRequest(request).generationTimeoutMillis, undefined);
+});
+
+test('private generation deadline is a positive finite epoch time', () => {
+  const request = executionRequest('/unused', 'alwaysTrue');
+
+  for (const generationDeadlineEpochMillis of [0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN, '1000']) {
+    assert.throws(() => validateRequest({ ...request, generationDeadlineEpochMillis }), (error: unknown) =>
+      error instanceof ProtocolError && error.path === 'generationDeadlineEpochMillis');
+  }
+
+  assert.equal(validateRequest({ ...request, generationDeadlineEpochMillis: 1 }).generationDeadlineEpochMillis, 1);
+  assert.equal(validateRequest(request).generationDeadlineEpochMillis, undefined);
+});
+
+test('module preparation consumes the caller generation deadline', async () => {
+  await withPropertyModule(async (sourceRoot) => {
+    const module = `
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+      export function fails(_value: number): boolean { return false; }
+    `;
+    await writeFile(path.join(sourceRoot, 'properties.ts'), module);
+    const request = executionRequest(sourceRoot, 'fails');
+
+    const previous = fc.readConfigureGlobal();
+    fc.configureGlobal({
+      ...previous,
+      seed: 2_147_483_648.5,
+      randomType: () => { throw new Error('Unexpected fast-check generation'); },
+    });
+    try {
+      const { result } = await executeProperty({
+        ...request,
+        seed: undefined,
+        generationTimeoutMillis: request.timeoutMillis,
+        generationDeadlineEpochMillis: Date.now() + 200,
+        inputExportRequest: {
+          sources: [{ module: 'properties.ts', sha256: createHash('sha256').update(module).digest('hex') }],
+          maxInvocations: 10,
+          maxArrayElements: 4,
+          maxBytes: 4_096,
+        },
+      });
+
+      assert.equal(result.failure?.kind, 'timeout');
+      assert.equal(result.numRuns, 0);
+      assert.equal(result.seed, result.seed | 0);
+      assert.deepEqual(result.inputExport?.records, []);
+    } finally {
+      fc.configureGlobal(previous);
+    }
+  });
 });
 
 test('shrinking a named check does not switch to another violated check', async () => {

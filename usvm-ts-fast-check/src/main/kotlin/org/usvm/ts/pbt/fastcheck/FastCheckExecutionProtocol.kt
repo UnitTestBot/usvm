@@ -24,6 +24,7 @@ internal data class FastCheckExecutionRequest(
     val numRuns: Int,
     val timeoutMillis: Long,
     val generationTimeoutMillis: Long? = null,
+    val generationDeadlineEpochMillis: Long? = null,
     val examples: List<List<JsConcreteValue>> = emptyList(),
     val observationRequest: PropertyObservationRequest? = null,
     val inputExportRequest: PropertyInputExportRequest? = null,
