@@ -121,7 +121,7 @@ class UsvmPropertySearcher(
             )
         }
 
-        return executeSearch(
+        val result = executeSearch(
             manifest = manifest,
             predicate = predicate,
             precondition = precondition,
@@ -130,7 +130,9 @@ class UsvmPropertySearcher(
             guidance = guidance,
             completedInputLimit = completedInputLimit,
             onCompletedInput = onCompletedInput,
-        ).copy(edgeGuidance = guidance?.snapshot())
+        )
+        if (result.target == null) guidance?.confirmCrossings(result.completedInputs)
+        return result.copy(edgeGuidance = guidance?.snapshot())
     }
 
     private fun executeSearch(
@@ -149,7 +151,14 @@ class UsvmPropertySearcher(
         var omittedCompletedInputs = 0
         val target = UsvmViolationTsTarget()
         lateinit var observer: UsvmViolationObserver
-        observer = UsvmViolationObserver(target) { state ->
+        observer = UsvmViolationObserver(
+            target = target,
+            onSelectedState = { state ->
+                guidance?.rememberCrossing(state) {
+                    resolveCompletedInput(state, manifest, projection).getOrNull()
+                }
+            },
+        ) { state ->
             val methodResult = state.methodResult
             val completed = methodResult is TsMethodResult.TsException ||
                 (methodResult is TsMethodResult.Success && methodResult.value.sort == state.ctx.boolSort)
@@ -210,17 +219,7 @@ class UsvmPropertySearcher(
                     }
                 },
             )
-            val violationState = observer.violationStates.firstOrNull { state ->
-                state.methodResult is TsMethodResult.Success
-            } ?: observer.violationStates.firstOrNull()
-            val candidate = violationState?.let { state ->
-                violationResult(
-                    manifest = manifest,
-                    capability = capability,
-                    violationState = state,
-                    projection = projection,
-                )
-            }
+            val candidate = firstViolation(manifest, capability, observer.violationStates) { projection }
             val terminalFailure = classifyTerminalFailure(
                 manifest = manifest,
                 capability = capability,
@@ -243,6 +242,18 @@ class UsvmPropertySearcher(
                 omittedCompletedInputs = omittedCompletedInputs,
             )
         }
+    }
+
+    private fun firstViolation(
+        manifest: PropertyManifest,
+        capability: UsvmPropertyProjectionCapability,
+        states: List<TsState>,
+        projection: () -> UsvmDeclaredDomainProjection,
+    ): UsvmPropertySearchResult? {
+        val violation = states.firstOrNull { state -> state.methodResult is TsMethodResult.Success }
+            ?: states.firstOrNull()
+            ?: return null
+        return violationResult(manifest, capability, violation, projection())
     }
 
     private fun completedOutcome(violation: TsState?): WitnessOracleOutcome = when {
@@ -540,6 +551,7 @@ private class UsvmViolationTsTarget : TsTarget(location = null)
 
 private class UsvmViolationObserver(
     private val target: UsvmViolationTsTarget,
+    private val onSelectedState: (TsState) -> Unit,
     private val onCompletedState: (TsState) -> Unit = {},
 ) : UMachineObserver<TsState> {
     private val mutableViolationStates = mutableListOf<TsState>()
@@ -549,6 +561,8 @@ private class UsvmViolationObserver(
 
     var solverUnknown: Boolean = false
         private set
+
+    override fun onStatePeeked(state: TsState) = onSelectedState(state)
 
     override fun onStateTerminated(state: TsState, stateReachable: Boolean) {
         if (

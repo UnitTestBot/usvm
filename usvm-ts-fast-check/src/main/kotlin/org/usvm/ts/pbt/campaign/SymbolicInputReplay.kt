@@ -22,6 +22,8 @@ import org.usvm.ts.pbt.model.PropertyDefinition
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
 import org.usvm.ts.pbt.observation.PropertyObservationSource
 import org.usvm.ts.pbt.usvm.UsvmCompletedInput
+import org.usvm.ts.pbt.usvm.UsvmEdgeGuidanceTrace
+import org.usvm.ts.pbt.usvm.UsvmEdgeReplayStatus
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.time.TimeSource
@@ -39,12 +41,12 @@ data class SymbolicInputReplay(
     val admittedCoverage: PropertyCoverageArtifact?
         get() {
             val coverage = replay.coverage ?: return null
-            val matchesPrediction = predictedOutcomes == setOf(WitnessOracleOutcome.HOLDS) &&
-                replay.outcome == WitnessOracleOutcome.HOLDS
+            val crossedGoal = candidate.provenance == GOAL_CROSSING_PROVENANCE && predictedOutcomes.isEmpty()
+            val matchesPrediction = crossedGoal || predictedOutcomes == setOf(WitnessOracleOutcome.HOLDS)
             val exact = coverage.identity != null && coverage.provenance.request.admittedOnly &&
                 coverage.admittedInvocations == 1 && coverage.propertyId == candidate.propertyId
             val admitted = completedWithinDeadline && replay.admission == WitnessAdmission.ADMITTED &&
-                matchesPrediction && exact && replay.diagnostic == null
+                matchesPrediction && replay.outcome == WitnessOracleOutcome.HOLDS && exact && replay.diagnostic == null
             return if (admitted) coverage else null
         }
 }
@@ -67,10 +69,16 @@ internal class SymbolicInputReplayCollector(
         PropertyObservationSource(module = root.relativize(source).toString().replace('\\', '/'), sha256 = hash)
     } ?: sources
     private val cache = linkedMapOf<String, SymbolicInputReplay>()
+    private val crossingCache = linkedMapOf<String, SymbolicInputReplay>()
     private val completed = mutableListOf<SymbolicInputReplay>()
+    private val crossedGoals = mutableListOf<SymbolicInputReplay>()
+    private var collectedCompleted = false
 
     val replays: List<SymbolicInputReplay>
         get() = completed.toList()
+
+    val goalReplays: List<SymbolicInputReplay>
+        get() = crossedGoals.toList()
 
     var diagnostic: String? = null
         private set
@@ -87,8 +95,20 @@ internal class SymbolicInputReplayCollector(
         replay(input.inputs, reserveMillis = 0)
     }
 
-    fun replayForGuidance(inputs: List<JsConcreteValue>): WitnessNativeReplay? {
-        val record = replay(inputs, reserveMillis = validationReserveMillis) ?: return null
+    fun replayForGuidance(inputs: List<JsConcreteValue>): WitnessNativeReplay? =
+        replayForGuidance(inputs, COMPLETED_INPUT_PROVENANCE)
+
+    fun replayCrossedGoal(
+        inputs: List<JsConcreteValue>,
+        completedInputs: List<UsvmCompletedInput>,
+    ): WitnessNativeReplay? {
+        collect(completedInputs)
+        val record = replay(inputs, reserveMillis = 0, provenance = GOAL_CROSSING_PROVENANCE) ?: return null
+        return record.replay.takeIf { record.completedWithinDeadline }
+    }
+
+    private fun replayForGuidance(inputs: List<JsConcreteValue>, provenance: String): WitnessNativeReplay? {
+        val record = replay(inputs, reserveMillis = validationReserveMillis, provenance = provenance) ?: return null
         return if (record.completedWithinDeadline) {
             record.replay
         } else {
@@ -96,7 +116,23 @@ internal class SymbolicInputReplayCollector(
         }
     }
 
+    fun collectCrossedGoals(trace: UsvmEdgeGuidanceTrace?, completedInputs: List<UsvmCompletedInput>) {
+        val completedKeys = completedInputs.mapTo(hashSetOf()) { key(it.inputs) }
+        for (decision in trace?.replays.orEmpty()) {
+            if (!decision.crossedBeforeCompletion || decision.status != UsvmEdgeReplayStatus.CONFIRMED) continue
+
+            val inputKey = key(decision.inputs)
+            if (inputKey in completedKeys) continue
+
+            val record = crossingCache[inputKey] ?: continue
+            if (record.admittedCoverage != null) crossedGoals += record
+        }
+    }
+
     fun collect(inputs: List<UsvmCompletedInput>) {
+        if (collectedCompleted) return
+        collectedCompleted = true
+
         val groups = inputs.groupBy { key(it.inputs) }.values.take(limit)
         val selectedKeys = groups.mapTo(hashSetOf()) { key(it.first().inputs) }
         cache.keys.retainAll(selectedKeys)
@@ -130,9 +166,16 @@ internal class SymbolicInputReplayCollector(
         }
     }
 
-    private fun replay(inputs: List<JsConcreteValue>, reserveMillis: Long): SymbolicInputReplay? {
+    private fun replay(
+        inputs: List<JsConcreteValue>,
+        reserveMillis: Long,
+        provenance: String = COMPLETED_INPUT_PROVENANCE,
+    ): SymbolicInputReplay? {
         val key = key(inputs)
         cache[key]?.let { return it }
+        crossingCache[key]?.let { return it }
+        if (provenance == GOAL_CROSSING_PROVENANCE && crossingCache.size >= limit) return null
+
         val remaining = deadline.remainingMillis() - reserveMillis
         if (remaining <= 0) return null
 
@@ -141,7 +184,7 @@ internal class SymbolicInputReplayCollector(
             inputs = snapshot,
             target = WitnessTarget(id = property.predicate.exportName),
             sources = sources,
-            provenance = "usvm:completed-input",
+            provenance = provenance,
         )
         val started = TimeSource.Monotonic.markNow()
         val operationDeadline = WitnessReplayDeadline(timeoutMillis = remaining)
@@ -158,7 +201,11 @@ internal class SymbolicInputReplayCollector(
             elapsedMillis = started.elapsedNow().inWholeMilliseconds,
             completedWithinDeadline = deadline.remainingMillis() > 0,
         )
-        if (cache.size < limit) cache[key] = record
+        if (provenance == GOAL_CROSSING_PROVENANCE) {
+            crossingCache[key] = record
+        } else if (cache.size < limit) {
+            cache[key] = record
+        }
         return record
     }
 
@@ -185,3 +232,6 @@ internal class SymbolicInputReplayCollector(
     private fun key(inputs: List<JsConcreteValue>): String =
         PropertyManifestJson.json.encodeToUtf8SafeString(inputs)
 }
+
+private const val COMPLETED_INPUT_PROVENANCE = "usvm:completed-input"
+private const val GOAL_CROSSING_PROVENANCE = "usvm:goal-crossing"

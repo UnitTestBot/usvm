@@ -47,6 +47,8 @@ internal class UsvmEdgeGuidance(
     private val covered = linkedSetOf<Goal>()
     private val attempted = linkedSetOf<Goal>()
     private val attemptsByGoal = hashMapOf<Goal, Int>()
+    private val crossingSnapshots = hashSetOf<Goal>()
+    private val crossingCandidates = linkedMapOf<List<JsConcreteValue>, MutableSet<Goal>>()
     private val replayedInputs = hashSetOf<List<JsConcreteValue>>()
     private val selections = mutableListOf<UsvmEdgeSelection>()
     private val replays = mutableListOf<UsvmEdgeReplay>()
@@ -167,15 +169,57 @@ internal class UsvmEdgeGuidance(
     }
 
     fun confirm(state: TsState, inputs: List<JsConcreteValue>, expectsViolation: Boolean) {
-        val claimed = traversedGoals(state)
-        if (claimed.isEmpty()) return
+        confirm(
+            inputs = inputs,
+            claimed = traversedGoals(state),
+            expectsViolation = expectsViolation,
+            crossedBeforeCompletion = false,
+            nativeReplay = feedback.nativeReplay,
+        )
+    }
 
-        if (!replayedInputs.add(inputs)) return
+    fun rememberCrossing(state: TsState, resolveInputs: () -> List<JsConcreteValue>?) {
+        if (feedback.nativeCrossingReplay == null || crossingCandidates.size >= feedback.crossingInputLimit) return
+
+        val pendingEdges = availableGoals().filterTo(linkedSetOf()) { it is Goal.Edge && it !in crossingSnapshots }
+        val crossed = traversedGoals(state, pendingEdges)
+        if (crossed.isEmpty()) return
+
+        crossingSnapshots += crossed
+        val inputs = resolveInputs()
+        if (inputs == null) {
+            diagnostics += "Could not resolve the original inputs after a symbolic edge crossing"
+            return
+        }
+        crossingCandidates.getOrPut(inputs) { linkedSetOf() }.addAll(crossed)
+    }
+
+    fun confirmCrossings(completedInputs: List<UsvmCompletedInput>) {
+        val nativeCrossingReplay = feedback.nativeCrossingReplay ?: return
+        val completedKeys = completedInputs.mapTo(hashSetOf()) { it.inputs }
+        for ((inputs, claimed) in crossingCandidates) {
+            if (inputs in completedKeys) continue
+
+            val pending = claimed.intersect(availableGoals())
+            confirm(inputs, pending, expectsViolation = false, crossedBeforeCompletion = true) { candidate ->
+                nativeCrossingReplay(candidate, completedInputs)
+            }
+        }
+    }
+
+    private fun confirm(
+        inputs: List<JsConcreteValue>,
+        claimed: Set<Goal>,
+        expectsViolation: Boolean,
+        crossedBeforeCompletion: Boolean,
+        nativeReplay: ((List<JsConcreteValue>) -> WitnessNativeReplay?)?,
+    ) {
+        if (claimed.isEmpty() || !replayedInputs.add(inputs)) return
         attempted += claimed
         claimed.forEach { goal -> attemptsByGoal[goal] = (attemptsByGoal[goal] ?: 0) + 1 }
 
         val replayStarted = TimeSource.Monotonic.markNow()
-        val decision = replay(inputs, claimed, expectsViolation)
+        val decision = replay(inputs, claimed, expectsViolation, nativeReplay)
 
         replays += UsvmEdgeReplay(
             inputs = inputs,
@@ -185,6 +229,7 @@ internal class UsvmEdgeGuidance(
             statementAdditions = decision.additions.statements(),
             remainingStatementGoals = pendingGoals().statements(),
             elapsedMillis = replayStarted.elapsedNow().inWholeMilliseconds,
+            crossedBeforeCompletion = crossedBeforeCompletion,
         )
     }
 
@@ -195,8 +240,8 @@ internal class UsvmEdgeGuidance(
         inputs: List<JsConcreteValue>,
         claimed: Set<Goal>,
         expectsViolation: Boolean,
+        nativeReplay: ((List<JsConcreteValue>) -> WitnessNativeReplay?)?,
     ): ReplayDecision = try {
-        val nativeReplay = feedback.nativeReplay
         if (nativeReplay != null) {
             val result = nativeReplay(inputs)
             if (result == null) {

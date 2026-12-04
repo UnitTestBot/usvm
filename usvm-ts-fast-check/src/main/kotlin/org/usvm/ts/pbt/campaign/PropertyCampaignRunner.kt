@@ -66,6 +66,7 @@ data class PropertyCampaignResult(
     val elapsedMillis: Long,
     val diagnostic: String?,
     val symbolicInputReplays: List<SymbolicInputReplay> = emptyList(),
+    val symbolicGoalReplays: List<SymbolicInputReplay> = emptyList(),
 ) {
     val confirmedViolation: Boolean
         get() = concrete?.failure?.kind == PropertyFailureKind.PROPERTY ||
@@ -161,6 +162,7 @@ class PropertyCampaignRunner(
                 symbolic = symbolic,
                 confirmation = confirmation,
                 symbolicInputReplays = inputReplays?.replays.orEmpty(),
+                symbolicGoalReplays = inputReplays?.goalReplays.orEmpty(),
                 stop = stop,
                 stoppedAt = phase.takeUnless { stop == PropertyCampaignStop.COMPLETED },
                 elapsedMillis = (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND,
@@ -231,6 +233,10 @@ class PropertyCampaignRunner(
                         initialCoverage = concrete?.coverage,
                         nativeReplay = requireNotNull(inputReplays)::replayForGuidance,
                         includeStatements = statementCoverageFeedback,
+                        crossingInputLimit = completedInputLimit,
+                        nativeCrossingReplay = inputReplays.takeIf { completedInputLimit > 0 }?.let {
+                            it::replayCrossedGoal
+                        },
                     )
                 } else {
                     null
@@ -240,7 +246,8 @@ class PropertyCampaignRunner(
             )
             if (symbolic == null) return result(PropertyCampaignStop.DEADLINE)
 
-            val hasNativeWork = symbolic.target != null || symbolic.completedInputs.isNotEmpty()
+            val crossedGoalWork = symbolic.edgeGuidance?.replays.orEmpty().any { it.crossedBeforeCompletion }
+            val hasNativeWork = symbolic.target != null || symbolic.completedInputs.isNotEmpty() || crossedGoalWork
             if (hasNativeWork) phase = PropertyCampaignPhase.CONFIRMATION
             if (symbolic.target != null) {
                 confirmation = confirm(
@@ -248,6 +255,7 @@ class PropertyCampaignRunner(
                     validationReserveMillis, shrinkWitness,
                 )
             }
+            inputReplays?.collectCrossedGoals(symbolic.edgeGuidance, symbolic.completedInputs)
             inputReplays?.collect(symbolic.completedInputs)
             phaseDiagnostic = listOfNotNull(phaseDiagnostic, inputReplays?.diagnostic)
                 .joinToString(separator = "; ").takeIf(String::isNotEmpty)
