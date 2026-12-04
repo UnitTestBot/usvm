@@ -1,4 +1,5 @@
 import type { ExecutionCoverage } from './execution-coverage.js';
+import { randomInt } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import fc from 'fast-check';
 import type { Parameters, RunDetails } from 'fast-check';
@@ -80,6 +81,7 @@ export interface FastCheckExecutionRequest {
   numRuns: number;
   timeoutMillis: number;
   generationTimeoutMillis?: number;
+  generationDeadlineEpochMillis?: number;
   examples: TaggedJsValue[][];
   observationRequest?: ObservationRequest;
   inputExportRequest?: InputExportRequest;
@@ -151,6 +153,13 @@ export async function executeProperty(requestValue: unknown, coverage?: Executio
     : 'replay';
   const property = buildProperty(arbitrary, predicate, precondition, contractErrors, recorder, phaseOf, coverage, inputRecorder);
   const parameters = buildParameters(request, tracker);
+
+  if (parameters.interruptAfterTimeLimit === 0) {
+    return {
+      status: 'ok',
+      result: timedOutBeforeFirstRun(request, startedAt, recorder?.result, inputRecorder?.result),
+    };
+  }
 
   const details = await checkProperty(property, parameters, request.replayPath);
 
@@ -441,9 +450,14 @@ function buildParameters(
     return [values];
   });
 
+  const allowanceMillis = request.generationTimeoutMillis ?? request.timeoutMillis;
+  const deadline = request.generationDeadlineEpochMillis;
+  // Charge worker and module preparation before starting fast-check's relative timer.
+  const remainingMillis = deadline === undefined ? allowanceMillis
+    : Math.floor(deadline - (performance.timeOrigin + performance.now()));
   const parameters: Parameters<[JsConcreteValue[]]> = {
     numRuns: request.numRuns,
-    interruptAfterTimeLimit: request.generationTimeoutMillis ?? request.timeoutMillis,
+    interruptAfterTimeLimit: Math.max(0, Math.min(allowanceMillis, remainingMillis)),
     markInterruptAsFailure: true,
     examples: decodedExamples,
   };
@@ -490,13 +504,43 @@ function toRunResult(
   return result;
 }
 
+function timedOutBeforeFirstRun(
+  request: FastCheckExecutionRequest,
+  startedAt: number,
+  observations: ObservationArtifact | undefined,
+  inputExport: InputExportArtifact | undefined,
+): FastCheckRunResult {
+  const configuredSeed = request.seed ?? fc.readConfigureGlobal().seed;
+  const result: FastCheckRunResult = {
+    propertyId: request.manifest.propertyId,
+    status: 'failure',
+    seed: configuredSeed ?? randomInt(-0x80000000, 0x80000000),
+    replayPath: null,
+    counterexample: null,
+    numRuns: 0,
+    numSkips: 0,
+    numShrinks: 0,
+    failure: timeoutFailure(),
+    executionTimeMillis: Math.max(0, Math.round(performance.now() - startedAt)),
+    runtimeVersion,
+  };
+  if (observations !== undefined) result.observations = observations;
+  if (inputExport !== undefined) result.inputExport = inputExport;
+
+  return result;
+}
+
+function timeoutFailure(): FastCheckFailureDetails {
+  return {
+    kind: 'timeout',
+    errorName: 'TimeoutError',
+    message: 'Property execution exceeded the configured timeout',
+  };
+}
+
 function failureDetails(details: RunDetails<[JsConcreteValue[]]>): FastCheckFailureDetails {
   if (details.interrupted && details.counterexample === null) {
-    return {
-      kind: 'timeout',
-      errorName: 'TimeoutError',
-      message: 'Property execution exceeded the configured timeout',
-    };
+    return timeoutFailure();
   }
 
   if (details.counterexample === null) {
@@ -605,6 +649,13 @@ export function validateRequest(value: unknown): FastCheckExecutionRequest {
       'Generation allowance must fit within the operation timeout', 'generationTimeoutMillis');
   }
 
+  const generationDeadline = request.generationDeadlineEpochMillis;
+  if (generationDeadline !== undefined &&
+      (typeof generationDeadline !== 'number' || !Number.isSafeInteger(generationDeadline) || generationDeadline < 1)) {
+    throw protocolError(adapterDiagnostic.protocolRequestInvalid,
+      'Generation deadline must be a positive epoch time in milliseconds', 'generationDeadlineEpochMillis');
+  }
+
   if (request.seed !== undefined && !isSignedInt(request.seed)) {
     throw protocolError(
       adapterDiagnostic.protocolSeedInvalid,
@@ -649,6 +700,7 @@ export function validateRequest(value: unknown): FastCheckExecutionRequest {
   if (request.seed !== undefined) validated.seed = request.seed as number;
   if (request.replayPath !== undefined) validated.replayPath = request.replayPath as string;
   if (request.generationTimeoutMillis !== undefined) validated.generationTimeoutMillis = request.generationTimeoutMillis as number;
+  if (generationDeadline !== undefined) validated.generationDeadlineEpochMillis = generationDeadline;
   if (request.admittedCoverage === true) validated.admittedCoverage = true;
   if (request.exactReplay === true) {
     if (request.numRuns !== 1 || examples.length !== 1 || request.replayPath !== undefined) {

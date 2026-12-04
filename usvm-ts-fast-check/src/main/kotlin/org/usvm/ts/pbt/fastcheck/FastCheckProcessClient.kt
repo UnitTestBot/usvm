@@ -55,6 +55,7 @@ internal class FastCheckProcessClient(
 
         try {
             val phaseLimit = saturatedAdd(request.timeoutMillis, transportGraceMillis)
+            val budgetSampleEpochMillis = System.currentTimeMillis()
             val processBudget = remainingMillis?.invoke()?.coerceAtMost(phaseLimit) ?: phaseLimit
             if (processBudget <= 0) throw deadlineExpired(request, "Property campaign deadline expired")
 
@@ -63,9 +64,11 @@ internal class FastCheckProcessClient(
                 request
             } else {
                 val generationBudgetMillis = (processBudget - transportGraceMillis).coerceAtLeast(minimumValue = 1)
+                val allowanceMillis = minOf(request.timeoutMillis, generationBudgetMillis)
                 request.copy(
                     timeoutMillis = minOf(request.timeoutMillis, processBudget),
-                    generationTimeoutMillis = minOf(request.timeoutMillis, generationBudgetMillis),
+                    generationTimeoutMillis = allowanceMillis,
+                    generationDeadlineEpochMillis = saturatedAdd(budgetSampleEpochMillis, allowanceMillis),
                 )
             }
             val output = invokeAdapter(
