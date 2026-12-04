@@ -90,6 +90,15 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
         assertTrue(result.values.isEmpty())
         assertEquals(TsUnknownCallOutcome.PATH_STOPPED, result.events.last().outcome)
         assertTrue(result.appliedModels.isEmpty())
+
+        val reduce = analyze(
+            methodName = "sloppyReduce",
+            selectedIds = setOf("ts.array.reduce"),
+            className = "ArrayPredicateSloppy",
+        )
+        assertTrue(reduce.values.isEmpty())
+        assertTrue(reduce.events.any { it.outcome == TsUnknownCallOutcome.PATH_STOPPED })
+        assertTrue(reduce.appliedModels.isEmpty())
     }
 
     @Test
@@ -110,7 +119,8 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
 
         val sloppySource = source.resolve("ArrayPredicateSloppy.ts").readText()
         assertNodeReplay(
-            source = sloppySource + "\nif (!ArrayPredicateSloppy.sloppyCallback()) throw Error('sloppyCallback');",
+            source = sloppySource + "\nif (!ArrayPredicateSloppy.sloppyCallback()) throw Error('sloppyCallback');" +
+                "\nif (!ArrayPredicateSloppy.sloppyReduce()) throw Error('sloppyReduce');",
             directory = directory,
             name = "native-array-predicate-sloppy",
             timeoutMessage = "Native sloppy callback regression timed out",
@@ -123,10 +133,58 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
         )
     }
 
+    @Test
+    fun `sparse join and reduce reproduce native results and callback effects`() {
+        val cases = mapOf(
+            "joinHolesAndUndefined" to "ts.array.join",
+            "joinPrimitiveValues" to "ts.array.join",
+            "reduceWithoutInitial" to "ts.array.reduce",
+            "reduceWithUndefined" to "ts.array.reduce",
+            "reduceAllHolesWithInitial" to "ts.array.reduce",
+            "reduceAllHolesWithoutInitial" to "ts.array.reduce",
+            "reduceThrowsAfterTruncation" to "ts.array.reduce",
+        )
+
+        for ((methodName, modelId) in cases) {
+            val result = analyze(methodName, selectedIds = setOf(modelId), className = "SparseJoinReduce")
+
+            assertTrue(modelId in result.appliedModels, methodName)
+            assertEquals(setOf(1.0), result.returnedNumbers(), methodName)
+        }
+
+        val assertions = (cases.keys + "unsupportedJoinConversion").joinToString(separator = "\n") { method ->
+            "if (SparseJoinReduce.$method() !== 1) throw Error('$method');"
+        }
+        assertNodeReplay(
+            source = source.resolve("SparseJoinReduce.ts").readText() + "\n" + assertions,
+            directory = directory,
+            name = "native-sparse-join-reduce",
+            timeoutMessage = "Native sparse array regression timed out",
+        )
+    }
+
+    @Test
+    fun `unsupported element conversion never returns an invented string`() {
+        val result = analyze(
+            methodName = "unsupportedJoinConversion",
+            selectedIds = setOf("ts.array.join"),
+            className = "SparseJoinReduce",
+            residualPolicy = TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN,
+        )
+
+        assertTrue(result.values.isEmpty())
+        assertTrue("ts.array.join" in result.appliedModels)
+        val stopped = result.events.any { event ->
+            event.callee.name == "elementString" && event.outcome == TsUnknownCallOutcome.PATH_STOPPED
+        }
+        assertTrue(stopped, result.events.toString())
+    }
+
     private fun analyze(
         methodName: String,
         selectedIds: Set<String>,
         className: String = "ArrayPredicateOperations",
+        residualPolicy: TsResidualCallPolicy = TsResidualCallPolicy.STOP_PATH,
     ): AnalysisResult {
         val method = getMethod(methodName, className = className)
         val events = mutableListOf<TsUnknownCallEvent>()
@@ -137,6 +195,7 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
         }
         val tsOptions = TsOptions(
             eraseTypeAssertions = true,
+            unknownCallFallback = residualPolicy,
             unknownCallModelSelection = TsUnknownCallModelSelection.Only(selectedIds),
         )
 

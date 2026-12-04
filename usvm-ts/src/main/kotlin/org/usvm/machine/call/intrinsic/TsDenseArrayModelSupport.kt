@@ -13,21 +13,11 @@ import org.usvm.machine.call.TsUnknownCall
 import org.usvm.machine.call.resolvedInstanceInputs
 import org.usvm.machine.state.TsState
 import org.usvm.util.arrayStorageType
-import org.usvm.util.hasDenseArrayShape
 import org.usvm.util.mkArrayLengthLValue
 
 internal const val SOURCE_ARRAY_MODEL_CAPACITY = 16
 
 internal object TsDenseArrayModelSupport {
-    val denseReceiverDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
-        val (array, arrayType) = state.concreteArray(call, inputs)
-            ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        if (!state.hasDenseArrayShape(array, arrayType)) {
-            return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        }
-        state.boundedArrayGuard(array, arrayType, maximumLength = SOURCE_ARRAY_MODEL_CAPACITY)
-    }
-
     val joinAdapter = TsEtsIrUnknownCallModelInputAdapter { state, call ->
         val inputs = call.resolvedInstanceInputs(maxArgumentCount = 1)
             ?: return@TsEtsIrUnknownCallModelInputAdapter null
@@ -45,7 +35,7 @@ internal object TsDenseArrayModelSupport {
 
     val joinDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
         with(state.ctx) {
-            val receiverGuard = denseReceiverDomain.evaluate(state, call, inputs)
+            val receiverGuard = trackedArrayDomain.evaluate(state, call, inputs)
             val separatorGuard = state.memory.types.evalTypeEquals(inputs[1].asExpr(addressSort), EtsStringType)
             mkAnd(
                 receiverGuard,

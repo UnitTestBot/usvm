@@ -1,12 +1,9 @@
 package org.usvm.machine.call
 
-import io.ksmt.utils.asExpr
-import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsReturnStmt
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.model.EtsStmt
-import org.jacodb.ets.model.EtsStringType
 import org.jacodb.ets.utils.ANONYMOUS_METHOD_PREFIX
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
@@ -22,17 +19,13 @@ import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsMachine
 import org.usvm.machine.TsOptions
 import org.usvm.machine.TsRuntimeFeatureLimitationEvent
-import org.usvm.machine.TsRuntimeFeatureLimitationReason
-import org.usvm.machine.expr.extractInt
 import org.usvm.machine.interpreter.TsStepScope
-import org.usvm.machine.state.TsState
-import org.usvm.memory.URegisterStackLValue
+import org.usvm.machine.state.TsMethodResult
 import org.usvm.util.TsMethodTestRunner
 import org.usvm.util.TsTestResolver
 import org.usvm.util.assertNodeReplay
 import org.usvm.util.getResourcePath
 import org.usvm.util.jsString
-import org.usvm.util.mkArrayLengthLValue
 import java.nio.file.Path
 import kotlin.io.path.readText
 import kotlin.test.assertEquals
@@ -275,7 +268,6 @@ class TsGapModelsSourceTest : TsMethodTestRunner() {
             "joinCallable" to "join",
             "splitCallable" to "split",
             "splitLong" to "split",
-            "reduceShrink" to "requireDense",
             "searchAfterSlotDeletion" to "indexOf",
         )
 
@@ -310,28 +302,21 @@ class TsGapModelsSourceTest : TsMethodTestRunner() {
         val analysis = TsMachine(scene = scene, options = options, tsOptions = tsOptions, observer = observer)
             .use { machine -> machine.analyzeWithOutcome(listOf(method("reduceDeleteThrows"))) }
 
-        assertTrue(analysis.states.isEmpty())
-        assertTrue(limitations.any { it.reason == TsRuntimeFeatureLimitationReason.ARRAY_ELEMENT_DELETE })
+        val state = analysis.states.single()
+        val exception = assertIs<TsMethodResult.TsException>(state.methodResult)
+        assertEquals(state.ctx.mkUndefinedValue(), exception.value)
+        assertTrue(limitations.isEmpty())
     }
 
     @Test
-    fun `rejected reduce invariant retains callback mutation as a stopped prefix in fresh mode`() {
+    fun `reduce observes callback truncation exactly once in fresh mode`() {
         val events = mutableListOf<TsUnknownCallEvent>()
-        val prefixLengths = mutableListOf<Int>()
         var callbackReturns = 0
         val observer = object : TsInterpreterObserver {
             override fun onStatementEntered(stmt: EtsStmt, scope: TsStepScope) {
                 val isCallbackReturn = stmt is EtsReturnStmt &&
                     stmt.location.method.name.startsWith(ANONYMOUS_METHOD_PREFIX)
                 if (isCallbackReturn) callbackReturns++
-            }
-
-            override fun onPathStopped(state: TsState, reason: String) {
-                val receiver = state.memory.read(URegisterStackLValue(state.ctx.addressSort, idx = 1))
-                    .asExpr(state.ctx.addressSort)
-                val arrayType = EtsArrayType(EtsStringType, dimensions = 1)
-                val length = state.memory.read(mkArrayLengthLValue(receiver, arrayType))
-                prefixLengths += state.models.first().eval(length).extractInt()
             }
 
             override fun onUnknownCall(event: TsUnknownCallEvent) {
@@ -346,51 +331,53 @@ class TsGapModelsSourceTest : TsMethodTestRunner() {
             observer = observer,
         ).use { machine -> machine.analyzeWithMetadata(listOf(method("reduceShrink"))) }
 
-        assertTrue(analysis.states.isEmpty())
-        assertTrue(analysis.unsupportedCall)
-        assertEquals(listOf(0), prefixLengths)
+        val value = TsTestResolver().resolve(method("reduceShrink"), analysis.states.single()).returnValue
+        assertEquals(1.0, assertIs<TsTestValue.TsNumber>(value).number)
         assertEquals(expected = 1, actual = callbackReturns)
-        val invariantEvent = events.single { it.callee.name == "requireDense" }
-        assertEquals(TsUnknownCallDecision.ResidualFallback(TsResidualCallPolicy.STOP_PATH), invariantEvent.decision)
+        assertTrue(events.none { it.decision is TsUnknownCallDecision.ResidualFallback })
     }
 
     @Test
-    fun `own slot deletion revokes dense reduction and slice models`() {
+    fun `reduce skips the deleted slot and dense slice stays residual`() {
         discoverProperties<TsTestValue.TsBoolean>(
             method = method("splitReverseKeepsDenseValues"),
             { result -> result.value },
             invariants = arrayOf({ result -> result.value }),
         )
 
-        for (name in listOf("reduceAfterDenseSlotDeletion", "sliceAfterDenseSlotDeletion")) {
-            val events = mutableListOf<TsUnknownCallEvent>()
-            val limitations = mutableListOf<TsRuntimeFeatureLimitationEvent>()
-            val observer = object : TsInterpreterObserver {
-                override fun onUnknownCall(event: TsUnknownCallEvent) {
-                    events += event
-                }
+        discoverProperties<TsTestValue.TsNumber>(
+            method = method("reduceAfterDenseSlotDeletion"),
+            { result -> result.number == 1.0 },
+            invariants = arrayOf({ result -> result.number == 1.0 }),
+        )
 
-                override fun onRuntimeFeatureLimitation(event: TsRuntimeFeatureLimitationEvent) {
-                    limitations += event
-                }
+        val name = "sliceAfterDenseSlotDeletion"
+        val events = mutableListOf<TsUnknownCallEvent>()
+        val limitations = mutableListOf<TsRuntimeFeatureLimitationEvent>()
+        val observer = object : TsInterpreterObserver {
+            override fun onUnknownCall(event: TsUnknownCallEvent) {
+                events += event
             }
 
-            val analysis = TsMachine(scene = scene, options = options, tsOptions = tsOptions, observer = observer)
-                .use { machine -> machine.analyzeWithOutcome(listOf(method(name))) }
-            val residualMethod = if (name == "reduceAfterDenseSlotDeletion") "reduce" else "slice"
-            val residual = events.any { event ->
-                event.callee.name == residualMethod && event.outcome == TsUnknownCallOutcome.PATH_STOPPED
+            override fun onRuntimeFeatureLimitation(event: TsRuntimeFeatureLimitationEvent) {
+                limitations += event
             }
-            val reversed = events.any { event ->
-                event.callee.name == "reverse" && event.decision is TsUnknownCallDecision.ModelApplied
-            }
-
-            assertEquals(TsAnalysisStopReason.EXHAUSTED, analysis.stopReason, name)
-            assertTrue(analysis.states.isEmpty(), name)
-            assertTrue(reversed, "$name: $events")
-            assertTrue(residual, "$name: $events")
-            assertTrue(limitations.isEmpty(), "$name: $limitations")
         }
+
+        val analysis = TsMachine(scene = scene, options = options, tsOptions = tsOptions, observer = observer)
+            .use { machine -> machine.analyzeWithOutcome(listOf(method(name))) }
+        val residual = events.any { event ->
+            event.callee.name == "slice" && event.outcome == TsUnknownCallOutcome.PATH_STOPPED
+        }
+        val reversed = events.any { event ->
+            event.callee.name == "reverse" && event.decision is TsUnknownCallDecision.ModelApplied
+        }
+
+        assertEquals(TsAnalysisStopReason.EXHAUSTED, analysis.stopReason, name)
+        assertTrue(analysis.states.isEmpty(), name)
+        assertTrue(reversed, "$name: $events")
+        assertTrue(residual, "$name: $events")
+        assertTrue(limitations.isEmpty(), "$name: $limitations")
     }
 
     @Test
@@ -400,7 +387,8 @@ class TsGapModelsSourceTest : TsMethodTestRunner() {
             "denseSearchAfterWrite", "denseSearchAfterUnrelatedWrite", "denseSearchAfterBoxedWrite",
             "independentArrays", "joinRuntimeKinds", "joinNumbers", "reduceMutation", "reduceOmitted",
             "reduceUndefined",
-            "reduceInitialEmpty", "reduceThrows", "symbolicBooleans", "symbolicNullish",
+            "reduceInitialEmpty", "reduceThrows", "reduceShrink", "reduceAfterDenseSlotDeletion",
+            "symbolicBooleans", "symbolicNullish",
             "numericJoinSafeIntegerEdges", "numericJoinSpecials", "numericJoinConcreteDecimals",
             "numericJoinSymbolicInteger", "numericJoinSymbolicSpecial", "numericJoinRuntimeKind",
         )

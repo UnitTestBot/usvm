@@ -8,4 +8,8 @@ class ArrayPredicateSloppy {
 
         return values.some(receivesGlobalReceiver);
     }
+
+    static sloppyReduce(): boolean {
+        return [3].reduce(receivesGlobalReceiver, false);
+    }
 }

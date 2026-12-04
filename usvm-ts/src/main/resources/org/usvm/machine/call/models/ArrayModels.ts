@@ -11,14 +11,17 @@ declare class ArrayModelPrimitives {
 export class ArrayModels {
     static join(receiver: any[], separator: string): string {
         const length = receiver.length;
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
         let result = "";
         let index = 0;
         while (index < length) {
             if (index !== 0) result += separator;
-            const value = receiver[index];
-            result += typeof value === "number"
-                ? ArrayModels.numberString(value)
-                : ArrayModelPrimitives.elementString(value);
+            if (ArrayModelPrimitives.hasOwnSlot(receiver, index)) {
+                const value = receiver[index];
+                result += typeof value === "number"
+                    ? ArrayModels.numberString(value)
+                    : ArrayModelPrimitives.elementString(value);
+            }
             index++;
         }
         return result;
@@ -52,19 +55,20 @@ export class ArrayModels {
     static reduce(receiver: any[], callback: (acc: any, current: any, index: number, array: any[]) => any,
                   initial: any, hasInitial: boolean): any {
         const length = receiver.length;
-        if (length === 0 && !hasInitial) throw new TypeError("Reduce of empty array with no initial value");
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
 
         let accumulator = initial;
         let index = 0;
         if (!hasInitial) {
-            accumulator = receiver[0];
-            index = 1;
+            while (index < length && !ArrayModelPrimitives.hasOwnSlot(receiver, index)) index++;
+            if (index === length) throw new TypeError("Reduce of empty array with no initial value");
+            accumulator = receiver[index];
+            index++;
         }
         while (index < length) {
-            accumulator = callback(accumulator, receiver[index], index, receiver);
-            // Element mutation is supported. Structural mutation/deletion remains residual
-            // until the engine can represent HasProperty for holes after arbitrary callbacks.
-            ArrayModelPrimitives.requireDense(receiver);
+            if (ArrayModelPrimitives.hasOwnSlot(receiver, index)) {
+                accumulator = callback(accumulator, receiver[index], index, receiver);
+            }
             index++;
         }
         return accumulator;

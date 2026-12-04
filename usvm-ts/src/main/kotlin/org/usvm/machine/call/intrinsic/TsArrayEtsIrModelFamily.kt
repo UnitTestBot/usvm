@@ -45,16 +45,9 @@ private const val PRIMITIVE_GROW_ID = "ts.array.primitive.grow"
 private const val PRIMITIVE_ALLOCATE_ID = "ts.array.primitive.allocate"
 private const val PRIMITIVE_ALLOCATE_LIKE_ID = "ts.array.primitive.allocateLike"
 
-private val predicateDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
+internal val trackedArrayDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
     val receiver = inputs.firstOrNull() as? UConcreteHeapRef
         ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-    val callback = inputs.getOrNull(1) as? UConcreteHeapRef
-    val callbackMethod = callback?.let { state.associatedFunction[it]?.method }
-    // Sloppy functions receive the global object for an omitted thisArg.
-    if (callbackMethod?.isStrictMode != true) {
-        return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-    }
-
     val ordinaryArray = state.memory.typeStreamOf(receiver).singleOrNull() is EtsArrayType
     val mayShadowMethod = (receiver to call.callee.name) in state.writtenConcreteFields
     val mayOverrideSpecies = call.callee.name == "filter" &&
@@ -64,6 +57,17 @@ private val predicateDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, 
     }
 
     TsArraySlotPrimitives.reverseDomain.evaluate(state, call, inputs)
+}
+
+private val strictCallbackDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
+    val callback = inputs.getOrNull(1) as? UConcreteHeapRef
+    val callbackMethod = callback?.let { state.associatedFunction[it]?.method }
+    // Sloppy functions receive the global object for an omitted thisArg.
+    if (callbackMethod?.isStrictMode != true) {
+        return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+    }
+
+    trackedArrayDomain.evaluate(state, call, inputs)
 }
 
 /** Built-in Array algorithms implemented by ordinary TypeScript bodies. */
@@ -351,7 +355,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 id = "ts.array.reduce",
                 methodName = "reduce",
                 inputAdapter = TsDenseArrayModelSupport.reduceAdapter,
-                domainGuard = TsDenseArrayModelSupport.denseReceiverDomain,
+                domainGuard = strictCallbackDomain,
             ),
             sourceModel(
                 id = "ts.array.map",
@@ -424,6 +428,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 methodName = "elementString",
                 arity = 1,
                 implementation = TsDenseArrayPrimitives::elementString,
+                unsupportedCallPolicy = TsResidualCallPolicy.STOP_PATH,
             ),
             primitiveModel(
                 methodName = "requireDense",
@@ -440,6 +445,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 methodName = "hasOwnSlot",
                 arity = 2,
                 implementation = TsArraySlotPrimitives::hasOwnSlot,
+                unsupportedCallPolicy = TsResidualCallPolicy.STOP_PATH,
             ),
             primitiveModel(
                 methodName = "grow",
@@ -461,7 +467,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 id = "ts.array.$methodName",
                 methodName = methodName,
                 inputAdapter = TsDenseArrayModelSupport.callbackAdapter,
-                domainGuard = predicateDomain,
+                domainGuard = strictCallbackDomain,
             )
         }
     }
@@ -691,7 +697,10 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
 }
 
 private fun sourceModelDependencies(methodName: String): Set<String> = buildSet {
-    if (methodName in setOf("reverse", "unshift", "map", "forEach", "some", "every", "filter", "find", "findIndex")) {
+    val usesOwnSlots = methodName in setOf(
+        "reverse", "unshift", "map", "forEach", "some", "every", "filter", "find", "findIndex", "join", "reduce",
+    )
+    if (usesOwnSlots) {
         add("ts.array.primitive.prepareOwnSlots")
         add("ts.array.primitive.hasOwnSlot")
     }
@@ -701,7 +710,6 @@ private fun sourceModelDependencies(methodName: String): Set<String> = buildSet 
         add(MATH_FLOOR_MODEL_ID)
     }
     if (methodName == "reduce") {
-        add("ts.array.primitive.requireDense")
         add("ts.typeError.constructor")
     }
     if (methodName in setOf("indexOf", "includes", "lastIndexOf", "fill", "reverse", "slice")) {
