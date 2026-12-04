@@ -37,6 +37,20 @@ export class StringIndexing {
         return 3;
     }
 
+    boxedNumericIndex(positions: number[]): number {
+        if (positions === null || positions === undefined || positions.length === 0) return 0;
+        const index: number = positions[0];
+        const receiver: string[] = "ab" as unknown as string[];
+        return receiver[index] === "b" ? 1 : 2;
+    }
+
+    boxedPossiblyUndefinedIndex(positions: number[]): number {
+        if (positions === null || positions === undefined) return 0;
+        const index: number = positions[0];
+        const receiver: string[] = "ab" as unknown as string[];
+        return receiver[index] === "b" ? 1 : 2;
+    }
+
     symbolicString(value: string): number {
         if (value.length === 0) {
             return value[0] === undefined ? 0 : -1;
