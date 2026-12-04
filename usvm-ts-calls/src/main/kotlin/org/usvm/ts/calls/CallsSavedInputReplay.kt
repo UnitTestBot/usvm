@@ -9,6 +9,7 @@ import org.usvm.ts.pbt.fastcheck.TypeScriptSavedInputBindings
 import org.usvm.ts.pbt.fastcheck.TypeScriptSavedInputClass
 import org.usvm.ts.pbt.fastcheck.TypeScriptSourceInspector
 import org.usvm.ts.pbt.model.BooleanDomain
+import org.usvm.ts.pbt.model.PropertyDomain
 import org.usvm.ts.pbt.model.StringDomain
 import org.usvm.ts.pbt.model.TypeScriptEntryPoint
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
@@ -36,9 +37,13 @@ internal data class CallsSavedInputReplayResult(
 )
 
 /** Select one immutable journal record and verify both frozen inputs and its producing probe manifest. */
-internal fun runSavedInputReplay(args: List<String>) {
-    require(args.size == SAVED_INPUT_REPLAY_ARGUMENT_COUNT) {
-        "class-replay-input needs <startup-manifest> <class-id> <probe-directory> <state-id> <timeout-ms> <output.json>"
+internal fun runSavedInputReplay(args: List<String>, experiment: Boolean = false) {
+    val command = if (experiment) "class-experiment-missing-input-method" else "class-replay-input"
+    val experimentArgument = if (experiment) " <observation.json>" else ""
+    val expectedArguments = SAVED_INPUT_REPLAY_ARGUMENT_COUNT + if (experiment) 1 else 0
+    require(args.size == expectedArguments) {
+        val inputs = "<startup-manifest> <class-id> <probe-directory> <state-id> <timeout-ms>"
+        "$command needs $inputs$experimentArgument <output.json>"
     }
     val arguments = args.iterator()
     val manifestArgument = arguments.next()
@@ -46,6 +51,12 @@ internal fun runSavedInputReplay(args: List<String>) {
     val probeArgument = arguments.next()
     val stateId = arguments.next()
     val timeoutMillis = arguments.next().toLong()
+    val observation = if (experiment) {
+        val observationPath = Path.of(arguments.next())
+        CallsExperimentJson.json.decodeFromString<CallsMissingInputMethodObservation>(Files.readString(observationPath))
+    } else {
+        null
+    }
     val outputArgument = arguments.next()
     val manifestPath = Path.of(manifestArgument).toRealPath()
     val manifestBytes = Files.readAllBytes(manifestPath)
@@ -78,27 +89,36 @@ internal fun runSavedInputReplay(args: List<String>) {
     require(candidate.className == case.className && candidate.profile == manifest.profile) {
         "Saved candidate differs from the manifest class or profile"
     }
-    val replay = replayCallsSavedInput(
+    fun replay(missingMethod: CallsMissingInputMethodExecution?) = replayCallsSavedInput(
         sourceRoot = root,
         sourceFile = case.sourceFile,
         targetSignature = checkNotNull(result.targetSignature),
         candidate = candidate,
         timeoutMillis = timeoutMillis,
+        missingMethod = missingMethod,
     )
+
+    val report = if (observation == null) {
+        encodeCallsArtifact(replay(missingMethod = null))
+    } else {
+        encodeCallsArtifact(replayMissingInputMethod(observation, ::replay))
+    }
     case.verifyInputs()
 
     val output = Path.of(outputArgument).toAbsolutePath().normalize()
     output.parent?.let(Files::createDirectories)
-    Files.writeString(output, encodeCallsArtifact(replay) + "\n", StandardOpenOption.CREATE_NEW)
+    Files.writeString(output, report + "\n", StandardOpenOption.CREATE_NEW)
 }
 
 /** Reuses the normal frozen-closure copier, supervised native process and class observation transport. */
+@Suppress("TooGenericExceptionCaught")
 internal fun replayCallsSavedInput(
     sourceRoot: Path,
     sourceFile: String,
     targetSignature: String,
     candidate: CallsClassInputCandidate,
     timeoutMillis: Long,
+    missingMethod: CallsMissingInputMethodExecution? = null,
 ): CallsSavedInputReplayResult {
     require(timeoutMillis > 0)
     if (!candidate.environmentComplete) {
@@ -154,7 +174,10 @@ internal fun replayCallsSavedInput(
             Files.writeString(workspace.resolve(file), preparedSource)
         }
         val harnessName = ".usvm-saved-input-${UUID.randomUUID()}.mts"
-        Files.writeString(workspace.resolve(harnessName), savedInputHarness(candidate = candidate, plan = plan))
+        Files.writeString(
+            workspace.resolve(harnessName),
+            savedInputHarness(candidate = candidate, plan = plan, missingMethod = missingMethod),
+        )
         val function = CallsFunctionCase(
             functionId = "calls.saved-input.${candidate.stateId}",
             sourceFile = harnessName,
@@ -162,12 +185,7 @@ internal fun replayCallsSavedInput(
             inputs = emptyList(),
             targets = emptyList(),
         )
-        val fields = mapOf(
-            "completion" to StringDomain(),
-            "returnValue" to StringDomain(maxLength = Int.MAX_VALUE),
-            "returnValueRepresentable" to BooleanDomain,
-            "diagnostic" to StringDomain(maxLength = Int.MAX_VALUE),
-        )
+        val fields = savedInputObservationFields(includeMissingMethod = missingMethod != null)
         val preparedClosure = savedInputSourceClosure(root = workspace, sourceFile = harnessName)
         val preparedClosureResolved = preparedClosure.reasonCode == null &&
             preparedClosure.resolution?.runtimeBoundaries.orEmpty().isEmpty()
@@ -179,6 +197,7 @@ internal fun replayCallsSavedInput(
             function = function,
             observationFields = fields,
             sourceClosure = preparedClosure,
+            awaitPreparedObservation = missingMethod != null,
         ).use { replayer -> replayer.replay(inputs = emptyList(), timeoutMillis = timeoutMillis) }
         val invoked = observation.observation.completion == CallsCoverageCompletion.RETURNED &&
             observation.observation.representable
@@ -190,9 +209,26 @@ internal fun replayCallsSavedInput(
             observation = observation,
             sourceInitializationDiagnostics = closure.initializationIssues.map { it.diagnostic },
         )
+    } catch (failure: Exception) {
+        // The experiment records harness failures as evidence. Ordinary replay propagates them to the caller.
+        if (missingMethod == null) throw failure
+
+        return CallsSavedInputReplayResult(
+            stateId = candidate.stateId,
+            status = CallsSavedInputReplayStatus.HARNESS_FAILURE,
+            diagnostic = failure.message ?: failure.javaClass.simpleName,
+        )
     } finally {
         Files.walk(workspace).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) }
     }
+}
+
+private fun savedInputObservationFields(includeMissingMethod: Boolean): Map<String, PropertyDomain> = buildMap {
+    put("completion", StringDomain())
+    put("returnValue", StringDomain(maxLength = Int.MAX_VALUE))
+    put("returnValueRepresentable", BooleanDomain)
+    put("diagnostic", StringDomain(maxLength = Int.MAX_VALUE))
+    if (includeMissingMethod) put("missingMethod", StringDomain(maxLength = Int.MAX_VALUE))
 }
 
 private fun savedInputSourceClosure(root: Path, sourceFile: String): TypeScriptLocalSourceClosure =
@@ -287,7 +323,11 @@ private fun savedInputBindingPlan(
     return SavedInputBindingPlan(modules = bindings, classes = classes, targetSignature = targetSignature)
 }
 
-private fun savedInputHarness(candidate: CallsClassInputCandidate, plan: SavedInputBindingPlan): String {
+private fun savedInputHarness(
+    candidate: CallsClassInputCandidate,
+    plan: SavedInputBindingPlan,
+    missingMethod: CallsMissingInputMethodExecution?,
+): String {
     val json = CallsExperimentJson.json
     val aliases = plan.modules.keys.withIndex().associate { (index, file) -> file to "module$index" }
     val imports = plan.modules.map { (file, bindings) ->
@@ -315,12 +355,24 @@ private fun savedInputHarness(candidate: CallsClassInputCandidate, plan: SavedIn
         CallsClassInvocationKind.STATIC_METHOD, CallsClassInvocationKind.INSTANCE_METHOD ->
             "Reflect.apply(callable, receiver, restored.arguments)"
     }
+    val missingMethodSupport = if (missingMethod == null) "" else missingInputMethodSource()
+    val promiseCheck = if (missingMethod == null) "" else "isPromise: (value: unknown) => boolean"
+    val runExperiment = if (missingMethod == null) {
+        ""
+    } else {
+        """
+            candidate.structural = ${encodeCallsArtifact(missingMethod)};
+            return observeMissingInputMethod(candidate, restored, () => $invocation, encode, isPromise);
+        """.trimIndent()
+    }
+
     return """
         ${imports.joinToString("\n")}
+        $missingMethodSupport
         ${callsConcretePrimitiveDecoderSource()}
         ${callsConcreteHeapRestoreSource()}
         ${classReplayValueEncoderSource()}
-        export function invokeSavedInput(): any {
+        export function invokeSavedInput($promiseCheck): any {
           const candidate = JSON.parse(${json.encodeToUtf8SafeString(encodeCallsArtifact(candidate))});
           const classes = new Map<string, any>([${classes.joinToString()}]);
           const prototypes = new Map(Array.from(classes, ([signature, owner]) => [signature, owner.prototype] as const));
@@ -332,6 +384,7 @@ private fun savedInputHarness(candidate: CallsClassInputCandidate, plan: SavedIn
           const receiver = $receiver;
           const callable = $callable;
           if (typeof callable !== 'function') throw Error('Saved input native callable is unavailable');
+          $runExperiment
           let returned: any;
           try { returned = $invocation; } catch (error) {
             const diagnostic = error instanceof Error ? error.name + ': ' + error.message : 'Thrown ' + typeof error;

@@ -26,6 +26,7 @@ import org.usvm.ts.pbt.fastcheck.TypeScriptLocalSourceClosure
 import org.usvm.ts.pbt.model.ArrayDomain
 import org.usvm.ts.pbt.model.BooleanDomain
 import org.usvm.ts.pbt.model.ConstantDomain
+import org.usvm.ts.pbt.model.ExecutionKind
 import org.usvm.ts.pbt.model.IntegerDomain
 import org.usvm.ts.pbt.model.JsConcreteValue
 import org.usvm.ts.pbt.model.NumberDomain
@@ -273,6 +274,7 @@ internal class OriginalTypeScriptClassReplayer(
     // Saved environments may replay naturally evaluated initializers outside the lifecycle oracle's checked subset.
     // The supplied graph still passes the normal copy/hash checks and cannot contain unresolved module boundaries.
     sourceClosure: TypeScriptLocalSourceClosure? = null,
+    private val awaitPreparedObservation: Boolean = false,
 ) : AutoCloseable {
     private val root = sourceRoot.toRealPath()
     private val workspace = Files.createTempDirectory("usvm-calls-class-replay-")
@@ -314,6 +316,7 @@ internal class OriginalTypeScriptClassReplayer(
                     dropSentinel = function.inputs.isEmpty(),
                     counterGlobalName = counterGlobalName,
                     fields = observationFields.keys,
+                    awaitPreparedObservation = awaitPreparedObservation,
                 )
             )
             FastCheckBackend(sourceRoots = listOf(overlay), tsconfig = tsconfig)
@@ -365,7 +368,11 @@ internal class OriginalTypeScriptClassReplayer(
             property = PropertyDefinition(
                 id = PropertyId("calls.class.exact-replay"),
                 inputs = propertyInputs,
-                predicate = TypeScriptEntryPoint(module = wrapperName, exportName = "replayClassScenario"),
+                predicate = TypeScriptEntryPoint(
+                    module = wrapperName,
+                    exportName = "replayClassScenario",
+                    executionKind = if (awaitPreparedObservation) ExecutionKind.ASYNC else ExecutionKind.SYNC,
+                ),
             ),
             configuration = PropertyRunConfiguration(
                 seed = nativeSeed,
@@ -402,6 +409,7 @@ private fun classReplayWrapper(
     dropSentinel: Boolean,
     counterGlobalName: String?,
     fields: Set<String>,
+    awaitPreparedObservation: Boolean,
 ): String {
     val json = CallsExperimentJson.json
     val protocolModule = json.encodeToUtf8SafeString(FastCheckRuntime.protocolJsonModule().toUri().toString())
@@ -410,6 +418,11 @@ private fun classReplayWrapper(
     val outputPath = json.encodeToUtf8SafeString(observationPath.toString())
     val expectedFields = json.encodeToUtf8SafeString(fields.sorted())
     val actualArgs = if (dropSentinel) "args.slice(1)" else "args"
+    val async = if (awaitPreparedObservation) "async " else ""
+    val await = if (awaitPreparedObservation) "await " else ""
+    val returnType = if (awaitPreparedObservation) "Promise<boolean>" else "boolean"
+    val promiseCheckImport = if (awaitPreparedObservation) "import { types as nodeTypes } from 'node:util';" else ""
+    val promiseCheckArgument = if (awaitPreparedObservation) ", nodeTypes.isPromise" else ""
     val counterSetup = counterGlobalName?.let { name ->
         "(globalThis as any)[${json.encodeToUtf8SafeString(
             name
@@ -422,12 +435,13 @@ private fun classReplayWrapper(
         import { writeFileSync } from 'node:fs';
         import { stringifyProtocolJson } from $protocolModule;
         import * as scenarioModule from $sourceModule;
+        $promiseCheckImport
 
 ${classReplayValueEncoderSource().prependIndent(indent = "        ")}
 
 ${classReplayThrownValueDiagnosticSource().prependIndent(indent = "        ")}
 
-        export function replayClassScenario(...args: unknown[]): boolean {
+        export ${async}function replayClassScenario(...args: unknown[]): $returnType {
           const actualArgs = $actualArgs;
           const inputs = actualArgs.map(value => encode(value));
           $counterSetup
@@ -435,7 +449,7 @@ ${classReplayThrownValueDiagnosticSource().prependIndent(indent = "        ")}
           let returned: any;
           let completion = 'RETURNED';
           try {
-            returned = (scenarioModule as any)[$exportKey](...actualArgs);
+            returned = $await(scenarioModule as any)[$exportKey](...actualArgs$promiseCheckArgument);
           } catch (error) {
             completion = 'THREW';
             const isShapeFailure = error instanceof Error && error.message.startsWith('USVM class observation shape:');
