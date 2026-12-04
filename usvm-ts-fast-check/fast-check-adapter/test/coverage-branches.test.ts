@@ -359,6 +359,37 @@ subject.run(-1);
   }
 });
 
+test('a conserving set of enclosing counters is ambiguous without its own function range', async () => {
+  const fixture = await runGeneratedCoverage(`
+export function owner(): number {
+  function inner(value: number): number {
+    if (value > 0) { return 1; } else { return 2; }
+  }
+  return inner(1);
+}
+owner();
+`);
+
+  try {
+    await changeRawFunctions(fixture.raw, 'subject.mjs', functions => {
+      const inner = functions.find(fn => fn.functionName === 'inner');
+      const owner = functions.find(fn => fn.functionName === 'owner');
+      assert.ok(inner && owner);
+      assert.ok(inner.ranges.length > 1);
+      const enclosing = { ...owner, ranges: [...owner.ranges, ...inner.ranges.slice(1)] };
+      return functions.filter(fn => fn !== inner).map(fn => fn === owner ? enclosing : fn);
+    });
+
+    const roots = [path.dirname(fixture.identity.originalPath)];
+    const report = await convertV8IfBranches(fixture.raw, roots, fixture.identity);
+
+    assert.deepEqual(report.files[0]?.branches ?? [], []);
+    assert.deepEqual(report.diagnostics.map(entry => entry.code), ['coverage.branch.ambiguous']);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
 test('several static blocks retain their own arm counts across overlapping class initializers', async () => {
   const fixture = await runGeneratedCoverage(`
 let count = 0;
