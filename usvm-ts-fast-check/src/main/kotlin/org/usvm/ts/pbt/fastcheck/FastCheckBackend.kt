@@ -55,6 +55,7 @@ class FastCheckBackend(
             timeoutMillis = configuration.timeoutMillis,
             examples = configuration.examples,
             observationRequest = configuration.observationRequest,
+            inputSampling = configuration.inputSampling,
             coverageRequest = configuration.coverageRequest,
         )
 

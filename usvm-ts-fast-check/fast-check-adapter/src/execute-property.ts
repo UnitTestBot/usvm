@@ -22,7 +22,12 @@ import {
   protocolError,
   type TaggedJsValue,
 } from './js-value.js';
-import { buildPropertyArbitrary, PhaseTrackingArbitrary, validateJointGenerator } from './property-arbitrary.js';
+import {
+  buildPropertyArbitrary,
+  PhaseTrackingArbitrary,
+  type PropertyInputSampling,
+  validateJointGenerator,
+} from './property-arbitrary.js';
 import {
   installObservationHook,
   ObservationRecorder,
@@ -76,6 +81,7 @@ export interface FastCheckExecutionRequest {
   timeoutMillis: number;
   examples: TaggedJsValue[][];
   observationRequest?: ObservationRequest;
+  inputSampling?: PropertyInputSampling;
 }
 
 export interface FastCheckFailureDetails {
@@ -126,7 +132,7 @@ export async function executeProperty(requestValue: unknown): Promise<FastCheckE
     : await loadEntryPoint(request.manifest.precondition, request.sourceRoots, 'manifest.precondition', request.tsconfig);
 
   const contractErrors: ContractErrorState = { first: undefined };
-  const baseArbitrary = buildPropertyArbitrary(request.manifest);
+  const baseArbitrary = buildPropertyArbitrary(request.manifest, request.inputSampling);
   const tracker = recorder === undefined ? undefined : new PhaseTrackingArbitrary(baseArbitrary);
   const arbitrary = tracker ?? baseArbitrary;
   const phaseOf = (values: JsConcreteValue[]) => request.replayPath === undefined
@@ -582,6 +588,14 @@ function validateRequest(value: unknown): FastCheckExecutionRequest {
   if (request.tsconfig !== undefined) validated.tsconfig = request.tsconfig as string;
   if (request.seed !== undefined) validated.seed = request.seed as number;
   if (request.replayPath !== undefined) validated.replayPath = request.replayPath as string;
+  if (request.inputSampling !== undefined) {
+    if (request.inputSampling !== 'related-numbers') {
+      throw protocolError(
+        adapterDiagnostic.protocolRequestInvalid, 'Unsupported input sampling profile', 'inputSampling',
+      );
+    }
+    validated.inputSampling = request.inputSampling;
+  }
   if (request.observationRequest !== undefined) {
     validated.observationRequest = validateObservationRequest(request.observationRequest, manifest);
   }
