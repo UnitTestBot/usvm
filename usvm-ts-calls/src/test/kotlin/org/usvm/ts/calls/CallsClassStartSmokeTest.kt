@@ -385,6 +385,38 @@ class CallsClassStartSmokeTest {
     }
 
     @Test
+    fun `saved input replays array length read through a symbolic field`() {
+        val source = """
+            export class Target {
+                private perm: number[];
+
+                constructor(perm: number[]) {
+                    this.perm = perm;
+                }
+
+                run(): number {
+                    const perm = this.perm;
+                    const n = perm.length;
+                    return new Array<number>(n * 0).length;
+                }
+            }
+        """.trimIndent()
+
+        val result = runFixture(sourceText = source, exploratory = true, profile = CallsExperimentProfile.FROZEN_FRESH)
+        val candidates = Files.readAllLines(directory.resolve("output/input-candidates.jsonl")).map {
+            CallsExperimentJson.json.decodeFromString<CallsClassInputCandidate>(it)
+        }
+        val returned = candidates.filter {
+            it.methodName == "run" && it.completion == CallsCoverageCompletion.RETURNED && it.environmentComplete
+        }.distinctBy { it.inputs }
+
+        assertTrue(returned.isNotEmpty(), "Expected a replayable graph from the modeled length read")
+        for (candidate in returned) {
+            assertSavedInputReturned(result = result, candidate = candidate, expected = 0.0)
+        }
+    }
+
+    @Test
     fun `saved sparse array replay preserves missing slots and own undefined`() {
         val source = """
             export class Target {
