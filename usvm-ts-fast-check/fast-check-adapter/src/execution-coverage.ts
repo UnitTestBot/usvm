@@ -26,7 +26,7 @@ export async function startExecutionCoverage(admittedOnly = false, timeoutMillis
   const completion = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   const worker = new Worker(new URL('./execution-coverage-worker.js', import.meta.url), {
     env: { ...process.env, NODE_V8_COVERAGE: '' },
-    workerData: { admittedOnly, completion: completion.buffer },
+    workerData: { admittedOnly, rawDirectory, completion: completion.buffer },
   });
   let workerFailure: Error | undefined;
   let workerExited = false;
@@ -119,7 +119,6 @@ export async function startExecutionCoverage(admittedOnly = false, timeoutMillis
       mkdirSync(rawDirectory, { recursive: true });
       if (admittedOnly) {
         writeFileSync(path.join(rawDirectory, 'admitted-count.txt'), String(reportSnapshot.admittedInvocations));
-        writeFileSync(path.join(rawDirectory, 'admitted-statement-lines.txt'), stringifyProtocolJson(reportSnapshot.statementLines));
       }
       writeFileSync(path.join(rawDirectory, `coverage-${process.pid}-usvm.json`), stringifyProtocolJson(report));
     },

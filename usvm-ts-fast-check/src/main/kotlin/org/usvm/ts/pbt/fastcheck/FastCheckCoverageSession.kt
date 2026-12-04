@@ -3,6 +3,7 @@ package org.usvm.ts.pbt.fastcheck
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import org.usvm.ts.pbt.FastCheckDiagnosticCode
 import org.usvm.ts.pbt.backend.BranchCoverage
 import org.usvm.ts.pbt.backend.CoverageDiagnostic
@@ -18,6 +19,8 @@ import org.usvm.ts.pbt.coverage.mergeCoverageDiagnostics
 import org.usvm.ts.pbt.manifest.PropertyManifestJson
 import org.usvm.ts.pbt.model.PropertyId
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -132,7 +135,14 @@ internal class FastCheckCoverageSession private constructor(
                 rawDiagnostics = rawDiagnostics,
             )
 
-            val branchReport = if (finalArtifact.files.isEmpty()) {
+            val artifactWithDiagnostics = finalArtifact.copy(diagnostics = diagnostics)
+            val coveredArtifact = if (coverageRequest.admittedOnly) {
+                applyAdmittedStatementEvidence(artifactWithDiagnostics)
+            } else {
+                artifactWithDiagnostics
+            }
+
+            val branchReport = if (coveredArtifact.files.isEmpty()) {
                 FastCheckOperationResult.Completed(
                     value = RawBranchReport(files = emptyList(), diagnostics = emptyList())
                 )
@@ -149,15 +159,7 @@ internal class FastCheckCoverageSession private constructor(
                 return branchTimeout
             }
 
-            val artifactWithDiagnostics = finalArtifact.copy(
-                diagnostics = diagnostics,
-                admittedInvocations = admittedInvocations,
-            )
-            val artifact = if (coverageRequest.admittedOnly) {
-                applyAdmittedStatementEvidence(artifactWithDiagnostics)
-            } else {
-                artifactWithDiagnostics
-            }
+            val artifact = coveredArtifact.copy(admittedInvocations = admittedInvocations)
 
             val withBranches = when (branchReport) {
                 is FastCheckOperationResult.Completed -> appendExactBranches(artifact, branchReport.value)
@@ -193,25 +195,21 @@ internal class FastCheckCoverageSession private constructor(
     }
 
     private fun applyAdmittedStatementEvidence(artifact: PropertyCoverageArtifact): PropertyCoverageArtifact {
-        val report = workspace.rawDirectory.resolve("admitted-statement-lines.txt")
-        val records = try {
-            PropertyManifestJson.json.decodeFromString<List<AdmittedStatementLines>>(Files.readString(report))
-        } catch (_: IOException) {
-            emptyList()
-        } catch (_: SerializationException) {
-            emptyList()
-        }
-        val evidence = records.groupBy { it.path }
+        val sourceFiles = artifact.files.map { it.path }.filter(::isTypeScript)
+        if (sourceFiles.isEmpty()) return artifact
+
+        val converterFailure = convertAdmittedStatements(sourceFiles)
+        val evidence = readAdmittedStatementLines().groupBy { it.path }
         val diagnostics = artifact.diagnostics.toMutableList()
         val files = artifact.files.map { file ->
-            val isTypeScript = file.path.substringAfterLast('.', missingDelimiterValue = "") in TYPESCRIPT_EXTENSIONS
             val source = evidence[file.path]?.singleOrNull()
             val hasUnverifiedHits = file.statements.any { it.hits > 0 }
-            if (!isTypeScript || source == null && !hasUnverifiedHits) return@map file
+            if (!isTypeScript(file.path) || source == null && !hasUnverifiedHits) return@map file
             if (source == null || source.partial) {
                 diagnostics += CoverageDiagnostic(
                     code = FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL,
-                    message = "Some TypeScript statement lines have no unambiguous admitted-execution evidence",
+                    message = converterFailure
+                        ?: "Some TypeScript statement lines have no unambiguous admitted-execution evidence",
                     path = file.path,
                 )
             }
@@ -226,6 +224,84 @@ internal class FastCheckCoverageSession private constructor(
         }
 
         return artifact.copy(files = files, diagnostics = diagnostics)
+    }
+
+    private fun isTypeScript(path: String): Boolean =
+        path.substringAfterLast('.', missingDelimiterValue = "") in TYPESCRIPT_EXTENSIONS
+
+    private fun convertAdmittedStatements(sourceFiles: List<String>): String? {
+        val input = workspace.rawDirectory.resolve("statement-inputs.ndjson")
+        if (!Files.isRegularFile(input)) return null
+
+        val timeoutMillis = remainingMillis?.invoke() ?: DEFAULT_STATEMENT_CONVERSION_TIMEOUT_MILLIS
+        if (timeoutMillis <= 0) return "Coverage deadline expired before TypeScript statement conversion"
+
+        val converter = workspace.adapterRoot.resolve("dist/src/admitted-statement-converter.js")
+        val transport = FastCheckProcessTransport(
+            nodeExecutable = nodeExecutable,
+            maxRequestBytes = MAX_BRANCH_REPORT_BYTES,
+            maxStdoutBytes = 1,
+            maxStderrBytes = MAX_BRANCH_ERROR_BYTES,
+            shutdownGraceMillis = BRANCH_SHUTDOWN_GRACE_MILLIS,
+        )
+        val result = try {
+            transport.invokeWithResult(
+                command = listOf(nodeExecutable, converter.toString(), workspace.rawDirectory.toString()),
+                request = PropertyManifestJson.json.encodeToString(sourceFiles),
+                timeoutMillis = timeoutMillis,
+                reportedTimeoutMillis = timeoutMillis,
+                description = "TypeScript statement converter",
+            )
+        } catch (error: FastCheckTransportException) {
+            return "Cannot convert TypeScript statements: ${error.message}"
+        }
+
+        return when (result) {
+            is FastCheckOperationResult.TimedOut -> result.message
+            is FastCheckOperationResult.Completed -> if (result.value.exitCode == 0) {
+                null
+            } else {
+                "TypeScript statement conversion failed: ${result.value.stderr.trim()}"
+            }
+        }
+    }
+
+    private fun readAdmittedStatementLines(): List<AdmittedStatementLines> {
+        val report = workspace.rawDirectory.resolve("admitted-statement-lines.ndjson")
+        if (Files.isRegularFile(report)) {
+            val records = mutableListOf<AdmittedStatementLines>()
+            try {
+                // Split on the ASCII line delimiter before decoding UTF-8. A truncated
+                // multibyte character must only invalidate its own record.
+                Files.newBufferedReader(report, Charsets.ISO_8859_1).useLines { lines ->
+                    lines.mapNotNull(::decodeStatementLine).toCollection(records)
+                }
+            } catch (_: IOException) {
+                // Retain records read before the I/O error.
+            }
+            return records
+        }
+
+        val legacyReport = workspace.rawDirectory.resolve("admitted-statement-lines.txt")
+        return try {
+            PropertyManifestJson.json.decodeFromString<List<AdmittedStatementLines>>(Files.readString(legacyReport))
+        } catch (_: IOException) {
+            emptyList()
+        } catch (_: SerializationException) {
+            emptyList()
+        }
+    }
+
+    private fun decodeStatementLine(line: String): AdmittedStatementLines? {
+        return try {
+            val bytes = ByteBuffer.wrap(line.toByteArray(Charsets.ISO_8859_1))
+            val record = Charsets.UTF_8.newDecoder().decode(bytes).toString()
+            PropertyManifestJson.json.decodeFromString<AdmittedStatementLines>(record)
+        } catch (_: CharacterCodingException) {
+            null
+        } catch (_: SerializationException) {
+            null
+        }
     }
 
     private fun propertyEntryPointPaths(): Set<String> {
@@ -554,6 +630,7 @@ internal class FastCheckCoverageSession private constructor(
         private const val VERSION_SHUTDOWN_GRACE_MILLIS = 100L
         private const val MAX_VERSION_OUTPUT_BYTES = 1_000
 
+        private const val DEFAULT_STATEMENT_CONVERSION_TIMEOUT_MILLIS = 60_000L
         private const val BRANCH_CONVERSION_TIMEOUT_MILLIS = 10_000L
         private const val BRANCH_SHUTDOWN_GRACE_MILLIS = 500L
         private const val MAX_BRANCH_REPORT_BYTES = 10_000_000

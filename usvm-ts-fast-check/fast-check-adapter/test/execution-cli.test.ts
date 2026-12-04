@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
@@ -51,6 +51,33 @@ export function predicate(_value: boolean): boolean { return helper(false) === 2
     assert.deepEqual(branches.files.find(file => file.path.endsWith('/helper.ts'))?.branches
       .map(branch => branch.arms.map(arm => arm.hits)), [[0, 1]]);
     assert.equal(await readFile(path.join(raw, 'admitted-count.txt'), 'utf8'), '1');
+  } finally {
+    await rm(sourceRoot, { recursive: true, force: true });
+  }
+});
+
+test('a failed optional statement spool preserves the property result and raw coverage', async () => {
+  const sourceRoot = await realpath(await mkdtemp(path.join(tmpdir(), 'usvm-statement-spool-')));
+  const raw = path.join(sourceRoot, 'raw');
+  try {
+    await writeFile(path.join(sourceRoot, 'property.ts'), 'export function predicate(value: boolean) { return value; }');
+    await mkdir(path.join(raw, 'statement-inputs.ndjson'), { recursive: true });
+    const request = executionRequest(sourceRoot);
+    request.admittedCoverage = true;
+    request.timeoutMillis = 5_000;
+
+    const invocation = await invokeCli(JSON.stringify(request), { coverageDirectory: raw, timeoutMillis: 10_000 });
+
+    assert.equal(invocation.exitCode, 0, invocation.stderr);
+    const response = JSON.parse(invocation.stdout) as { status: string; result: { status: string; numRuns: number } };
+    assert.equal(response.status, 'ok');
+    assert.equal(response.result.status, 'success');
+    assert.equal(response.result.numRuns, 1);
+    assert.equal(await readFile(path.join(raw, 'admitted-count.txt'), 'utf8'), '1');
+    const reportName = (await readdir(raw)).find(name => name.endsWith('-usvm.json'));
+    assert.ok(reportName);
+    const report = JSON.parse(await readFile(path.join(raw, reportName), 'utf8')) as { result: { url: string }[] };
+    assert.ok(report.result.some(script => script.url.endsWith('/property.ts')));
   } finally {
     await rm(sourceRoot, { recursive: true, force: true });
   }
