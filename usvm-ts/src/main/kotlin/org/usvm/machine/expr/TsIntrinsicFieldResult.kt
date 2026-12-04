@@ -27,6 +27,12 @@ internal fun TsContext.tryReadIntrinsicField(
     instance: UHeapRef,
     field: EtsFieldSignature,
 ): TsIntrinsicFieldResult<UExpr<*>> {
+    val byteMetadata = readByteMetadata(scope, instance, field.name)
+    if (byteMetadata != TsIntrinsicFieldResult.NotApplicable) return byteMetadata
+
+    val rangeErrorName = readByteRangeErrorName(scope, instance, field.name)
+    if (rangeErrorName != null) return TsIntrinsicFieldResult.Handled(rangeErrorName)
+
     val regularExpression = intrinsicRegExpReference(scope, instance)
     if (regularExpression != null) {
         return TsIntrinsicFieldResult.from(readRegExpField(scope, regularExpression, field.name))
@@ -51,6 +57,9 @@ internal fun TsContext.tryWriteIntrinsicField(
     field: EtsFieldSignature,
     value: UExpr<*>,
 ): TsIntrinsicFieldResult<Unit> {
+    val byteWrite = tryWriteByteNamedProperty(scope, instance, field.name, value)
+    if (byteWrite != TsIntrinsicFieldResult.NotApplicable) return byteWrite
+
     val regularExpression = intrinsicRegExpReference(scope, instance)
     if (regularExpression != null) {
         return TsIntrinsicFieldResult.from(writeRegExpField(scope, regularExpression, field.name, value))

@@ -57,6 +57,12 @@ internal fun TsExprResolver.handleAssignToArrayIndex(
 
     // Resolve the index.
     val resolvedIndex = resolve(lhv.index) ?: return null
+    when (val access = tryWriteByteElement(scope, ref = array, index = resolvedIndex, value = expr)) {
+        is TsIntrinsicFieldResult.Handled -> return access.value
+        TsIntrinsicFieldResult.Stopped -> return null
+        TsIntrinsicFieldResult.NotApplicable -> {}
+    }
+
     val storageType = scope.calcOnState { arrayStorageType(array, lhv.array.type) }
     if (storageType == EtsStringType) {
         return handleStringPropertyWrite()
