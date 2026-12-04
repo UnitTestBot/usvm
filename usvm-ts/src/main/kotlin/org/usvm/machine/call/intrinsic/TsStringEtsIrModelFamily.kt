@@ -209,41 +209,6 @@ internal object TsStringEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         }
     }
 
-    private val asciiReceiverDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
-        with(state.ctx) {
-            val receiverGuard = receiverDomain.evaluate(state, call, inputs)
-            if (receiverGuard == falseExpr) {
-                return@TsEtsIrUnknownCallModelDomainGuard falseExpr
-            }
-
-            val receiver = inputs.first().asExpr(addressSort)
-            val characters = state.memory.read(mkStringBackingLValue(receiver))
-                .asExpr(addressSort)
-            val length = state.memory.read(mkStringBackingLengthLValue(characters))
-            val characterGuards = (0 until MAX_ASCII_CASE_LENGTH).map { index ->
-                val symbolicIndex = mkBv(index)
-                val codeUnit = state.memory.read(
-                    mkStringBackingElementLValue(ref = characters, index = symbolicIndex)
-                )
-                val isOutsideLength = mkBvSignedGreaterOrEqualExpr(symbolicIndex, length)
-                val asciiMax = mkBv(ASCII_MAX_CODE_UNIT, bv16Sort)
-                val isAscii = mkBvUnsignedLessOrEqualExpr(codeUnit, asciiMax)
-                mkOr(
-                    isOutsideLength,
-                    isAscii,
-                )
-            }
-
-            val maximumLength = mkBv(MAX_ASCII_CASE_LENGTH)
-            val withinLengthLimit = mkBvSignedLessOrEqualExpr(length, maximumLength)
-            mkAnd(
-                receiverGuard,
-                withinLengthLimit,
-                *characterGuards.toTypedArray(),
-            )
-        }
-    }
-
     override val models: List<TsUnknownCallModel> by lazy {
         listOf(
             sourceModel(
@@ -330,18 +295,8 @@ internal object TsStringEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 inputAdapter = receiverOnlyAdapter,
                 domainGuard = receiverDomain,
             ),
-            sourceModel(
-                id = "ts.string.toUpperCase",
-                methodName = "toUpperCase",
-                inputAdapter = receiverOnlyAdapter,
-                domainGuard = asciiReceiverDomain,
-            ),
-            sourceModel(
-                id = "ts.string.toLowerCase",
-                methodName = "toLowerCase",
-                inputAdapter = receiverOnlyAdapter,
-                domainGuard = asciiReceiverDomain,
-            ),
+            TsStringCaseModel.UPPER,
+            TsStringCaseModel.LOWER,
             arrayPrimitiveModel(
                 methodName = "allocateStrings",
                 arity = 1,
@@ -398,7 +353,7 @@ internal object TsStringEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             if (methodName != "charAt" && methodName != "slice" && methodName != "substring") {
                 add(PRIMITIVE_CODE_UNIT_AT_ID)
             }
-            if (methodName in setOf("toUpperCase", "toLowerCase", "replaceAll")) {
+            if (methodName == "replaceAll") {
                 add(PRIMITIVE_FROM_CODE_UNIT_ID)
             }
             if (methodName in setOf("trim", "trimStart", "trimEnd")) {
@@ -602,6 +557,4 @@ internal object TsStringEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
     private const val PRIMITIVE_IS_WHITESPACE_ID = "ts.string.primitive.isWhitespace"
     private const val PRIMITIVE_COPY_NORMALIZED_RANGE_ID = "ts.string.primitive.copyNormalizedRange"
     private const val MATH_FLOOR_MODEL_ID = "ts.math.floor"
-    private const val MAX_ASCII_CASE_LENGTH = 16
-    private const val ASCII_MAX_CODE_UNIT = 0x7f
 }
