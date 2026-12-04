@@ -19,6 +19,7 @@ import org.usvm.util.jsString
 import java.nio.file.Path
 import kotlin.io.path.readText
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -31,13 +32,7 @@ class TsStringIndexingTest : TsMethodTestRunner() {
     override val tsOptions = TsOptions(maxArraySize = 4)
 
     override val runner: (EtsMethod, UMachineOptions) -> List<TsTest> = { method, machineOptions ->
-        TsMachine(scene = scene, options = machineOptions, tsOptions = tsOptions).use { machine ->
-            val analysis = machine.analyzeWithOutcome(listOf(method))
-
-            assertEquals(TsAnalysisStopReason.EXHAUSTED, analysis.stopReason)
-            assertTrue(analysis.unsupportedPaths.isEmpty(), "${method.name}: ${analysis.unsupportedPaths}")
-            analysis.states.map { state -> TsTestResolver().resolve(method, state) }
-        }
+        runIndexingTests(method, machineOptions, tsOptions)
     }
 
     init {
@@ -113,6 +108,45 @@ class TsStringIndexingTest : TsMethodTestRunner() {
                 result.number == expected
             }),
         )
+    }
+
+    @Test
+    fun `boxed numeric array element indexes a string`() {
+        val runtime = tsOptions.copy(eraseTypeAssertions = true)
+        val cases = runIndexingTests(method("boxedNumericIndex"), options, runtime)
+        val expectedReturns = cases.map { assertIs<TsTestValue.TsNumber>(it.returnValue).number }.toSet()
+        assertTrue(expectedReturns.containsAll(setOf(1.0, 2.0)))
+
+        val script = buildString {
+            appendLine(source.readText())
+            for (test in cases) {
+                val expected = assertIs<TsTestValue.TsNumber>(test.returnValue).number
+                if (expected == 0.0) continue
+                val positions = assertIs<TsTestValue.TsArray<*>>(test.before.parameters.single())
+                val elements = positions.values.joinToString { value -> jsValue(value) }
+                val call = "new StringIndexing().boxedNumericIndex([$elements])"
+                appendLine("if ($call !== $expected) throw Error('boxedNumericIndex');")
+            }
+        }
+        assertNodeReplay(
+            source = script,
+            directory = directory,
+            name = "boxed-string-index",
+            timeoutMessage = "Boxed string index replay timed out",
+        )
+    }
+
+    @Test
+    fun `boxed nonnumeric string keys are reported as unsupported`() {
+        val runtime = tsOptions.copy(eraseTypeAssertions = true)
+        val analysis = TsMachine(scene = scene, options = options, tsOptions = runtime).use { machine ->
+            machine.analyzeWithMetadata(methods = listOf(method("boxedPossiblyUndefinedIndex")))
+        }
+
+        assertFalse(analysis.engineFailed)
+        assertTrue(analysis.states.isNotEmpty())
+        val limitationReported = analysis.unsupportedPaths.any { "STRING_INDEX_PROPERTY_KEY" in it }
+        assertTrue(limitationReported, analysis.unsupportedPaths.toString())
     }
 
     @Test
@@ -244,6 +278,18 @@ class TsStringIndexingTest : TsMethodTestRunner() {
             timeoutMessage = "String indexing replay timed out",
             failureContext = script.take(1000),
         )
+    }
+
+    private fun runIndexingTests(
+        method: EtsMethod,
+        machineOptions: UMachineOptions,
+        runtime: TsOptions,
+    ): List<TsTest> = TsMachine(scene = scene, options = machineOptions, tsOptions = runtime).use { machine ->
+        val analysis = machine.analyzeWithOutcome(listOf(method))
+
+        assertEquals(TsAnalysisStopReason.EXHAUSTED, analysis.stopReason)
+        assertTrue(analysis.unsupportedPaths.isEmpty(), "${method.name}: ${analysis.unsupportedPaths}")
+        analysis.states.map { state -> TsTestResolver().resolve(method, state) }
     }
 
     private fun method(name: String): EtsMethod = getMethod(methodName = name, className = "StringIndexing")
