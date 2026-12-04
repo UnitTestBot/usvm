@@ -1,6 +1,10 @@
 package org.usvm.ts.pbt.fastcheck
 
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
+import org.usvm.ts.pbt.FastCheckDiagnosticCode
+import org.usvm.ts.pbt.backend.CoverageScope
+import org.usvm.ts.pbt.backend.PropertyCoverageArtifact
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.WitnessTarget
 import org.usvm.ts.pbt.manifest.toManifest
@@ -79,7 +83,7 @@ class FastCheckWitnessTimeoutTest {
     }
 
     @Test
-    fun `expired branch conversion budget returns timeout before reading its report`() {
+    fun `expired collection budget returns timeout before reading the primary report`() {
         var remaining = 5_000L
         val preparation = FastCheckCoverageSession.prepareWithinBudget(
             nodeExecutable = "node",
@@ -94,6 +98,62 @@ class FastCheckWitnessTimeoutTest {
             val result = it.readArtifact()
 
             assertIs<FastCheckOperationResult.TimedOut>(result)
+        }
+    }
+
+    @Test
+    fun `branch deadline retains admitted statements from a published report`() {
+        val request = request().copy(
+            coverageRequest = PropertyCoverageRequest(
+                scopes = setOf(CoverageScope.PROPERTY_ENTRY_POINTS),
+                admittedOnly = true,
+            ),
+        )
+        var readingReport = false
+        var budgetReads = 0
+        val preparation = FastCheckCoverageSession.prepareWithinBudget(
+            nodeExecutable = "node",
+            adapterEntryPoint = FastCheckRuntime.executionEntryPoint(),
+            request = request,
+            remainingMillis = { if (!readingReport || budgetReads++ == 0) 5_000L else 0L },
+        )
+        val session = assertIs<FastCheckOperationResult.Completed<FastCheckCoverageSession>>(preparation).value
+
+        session.use {
+            val reports = it.adapterCommand.single { argument -> argument.startsWith("--reports-dir=") }
+            val raw = it.adapterCommand.single { argument -> argument.startsWith("--temp-directory=") }
+            val reportDirectory = Files.createDirectories(Path.of(reports.substringAfter('=')))
+            val rawDirectory = Files.createDirectories(Path.of(raw.substringAfter('=')))
+            val path = JsonPrimitive(testResourcesRoot().resolve(request.manifest.predicate.module).toString())
+            val range = """{"start":{"line":1,"column":0},"end":{"line":1,"column":1}}"""
+            reportDirectory.resolve("coverage-final.json").writeText(
+                """
+                {$path: {
+                    "path": $path,
+                    "statementMap": {"0": $range}, "s": {"0": 3},
+                    "fnMap": {}, "f": {},
+                    "branchMap":{"0":{"type":"branch","loc":$range,"locations":[$range]}}, "b":{"0":[3]}
+                }}
+                """.trimIndent()
+            )
+            rawDirectory.resolve("coverage-1-1-1.json").writeText("""{"result":[]}""")
+            val admittedCount = rawDirectory.resolve("admitted-count.txt")
+            admittedCount.writeText("3")
+            readingReport = true
+
+            val result = it.readArtifact()
+
+            val artifact = assertIs<FastCheckOperationResult.Completed<PropertyCoverageArtifact>>(result).value
+            assertEquals(3, artifact.admittedInvocations)
+            val file = artifact.files.single()
+            assertEquals(3L, file.statements.single().hits)
+            assertTrue(file.branches.isEmpty())
+            assertEquals(FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT, artifact.diagnostics.single().code)
+
+            Files.delete(admittedCount)
+            budgetReads = 0
+
+            assertIs<FastCheckOperationResult.TimedOut>(it.readArtifact())
         }
     }
 
