@@ -1,19 +1,15 @@
+import { appendFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { Session, type Debugger, type Profiler } from 'node:inspector';
 import { parentPort, workerData } from 'node:worker_threads';
 import { mergeProcessCovs } from '@bcoe/v8-coverage';
-import type { AdmittedStatementLines } from './admitted-statement-lines.js';
 
 export interface ExecutionCoverageSnapshot {
   kind: 'coverage';
   admittedInvocations: number;
   result: Profiler.ScriptCoverage[];
-  statementLines: AdmittedStatementLines[];
   scripts: Record<string, { lineLengths: number[]; sourceMapUrl?: string }>;
 }
-
-// The statement pass is supplementary and runs before c8 publishes its report.
-// Bound the amount of generated source and inline map it can parse per run.
-const MAX_STATEMENT_MAP_CHARACTERS = 256 * 1024;
 
 const port = parentPort;
 if (port === null) throw new Error('Coverage collector requires a worker');
@@ -59,8 +55,9 @@ async function takeSnapshot(command: 'reset' | 'admit' | 'take'): Promise<Execut
   }
   const result = command === 'take' && workerData.admittedOnly === true ? admitted : coverage.result;
   const scripts: ExecutionCoverageSnapshot['scripts'] = Object.create(null);
-  const statementLines: AdmittedStatementLines[] = [];
-  let statementCharactersRemaining = MAX_STATEMENT_MAP_CHARACTERS;
+  const collectStatementInputs = command === 'take' && workerData.admittedOnly === true;
+  const rawDirectory: string = workerData.rawDirectory;
+  if (collectStatementInputs) mkdirSync(rawDirectory, { recursive: true });
   for (const script of command === 'take' ? result : []) {
     if (!script.url.startsWith('file:')) continue;
 
@@ -68,16 +65,11 @@ async function takeSnapshot(command: 'reset' | 'admit' | 'take'): Promise<Execut
       'Debugger.getScriptSource', { scriptId: scriptIds.get(script.url) ?? script.scriptId },
     );
     const sourceMapUrl = parsedScripts.get(scriptIds.get(script.url) ?? script.scriptId)?.sourceMapURL;
-    // Work from the actual generated script in the passive isolate, before c8
-    // turns the report into a line map and before the separate branch converter.
-    const isTypeScript = /\.(?:ts|tsx|mts|cts)$/u.test(script.url);
-    const statementCharacters = scriptSource.length + (sourceMapUrl?.length ?? 0);
-    const fitsStatementBudget = statementCharacters <= statementCharactersRemaining;
-    if (workerData.admittedOnly === true && isTypeScript && fitsStatementBudget) {
-      statementCharactersRemaining -= statementCharacters;
-      const { admittedStatementLines } = await import('./admitted-statement-lines.js');
-      const evidence = admittedStatementLines(script, scriptSource, sourceMapUrl);
-      if (evidence !== undefined) statementLines.push(evidence);
+    if (collectStatementInputs && /\.(?:ts|tsx|mts|cts)$/u.test(script.url)) {
+      // Persist the actual generated code while the inspector is still attached.
+      // The consumer converts it only after the property result is available.
+      const input = { url: script.url, source: scriptSource, sourceMapUrl };
+      appendFileSync(path.join(rawDirectory, 'statement-inputs.ndjson'), JSON.stringify(input) + '\n');
     }
 
     scripts[script.url] = {
@@ -92,7 +84,7 @@ async function takeSnapshot(command: 'reset' | 'admit' | 'take'): Promise<Execut
     session.disconnect();
   }
 
-  return { kind: 'coverage', result, scripts, admittedInvocations, statementLines };
+  return { kind: 'coverage', result, scripts, admittedInvocations };
 }
 
 function post<T = unknown>(method: string, params: object = {}): Promise<T> {

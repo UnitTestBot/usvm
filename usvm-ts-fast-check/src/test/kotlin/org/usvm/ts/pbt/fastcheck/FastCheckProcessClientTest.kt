@@ -130,14 +130,9 @@ class FastCheckProcessClientTest {
             for (expireBeforeBranchConversion in listOf(false, true)) {
                 marker.deleteIfExists()
                 val result = if (expireBeforeBranchConversion) {
-                    var startedReadingReport = false
+                    var readsAfterProperty = 0
                     client.check(request = request, remainingMillis = {
-                        if (Files.exists(marker) && startedReadingReport) {
-                            0L
-                        } else {
-                            startedReadingReport = Files.exists(marker)
-                            10_000L
-                        }
+                        if (Files.exists(marker) && readsAfterProperty++ >= 2) 0L else 10_000L
                     })
                 } else {
                     backend.run(property, configuration)

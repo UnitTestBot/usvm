@@ -139,8 +139,9 @@ class FastCheckWitnessTimeoutTest {
             rawDirectory.resolve("coverage-1-1-1.json").writeText("""{"result":[]}""")
             val admittedCount = rawDirectory.resolve("admitted-count.txt")
             admittedCount.writeText("3")
-            val statementEvidence = rawDirectory.resolve("admitted-statement-lines.txt")
-            statementEvidence.writeText("""[{"path":$path,"hits":{"1":3},"partial":false}]""")
+            val statementEvidence = rawDirectory.resolve("admitted-statement-lines.ndjson")
+            val completedFile = """{"path":$path,"hits":{"1":3},"partial":false}"""
+            statementEvidence.writeText(completedFile + "\n" + """{"path":""")
             readingReport = true
 
             val result = it.readArtifact()
