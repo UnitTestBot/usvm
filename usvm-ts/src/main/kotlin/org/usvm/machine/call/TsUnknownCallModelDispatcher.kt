@@ -6,6 +6,8 @@ import org.usvm.api.makeFreshUnknownCallResult
 import org.usvm.api.setMockMethodCallResult
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
+import org.usvm.machine.call.intrinsic.TsObjectOwnPropertyModels
+import org.usvm.machine.expr.invalidateBytesAfterResidual
 import org.usvm.machine.expr.invalidateCollectionAfterResidual
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.state.TsMethodResult
@@ -37,9 +39,11 @@ class TsModelUnknownCallDispatcher(
     override fun dispatch(scope: TsStepScope, call: TsUnknownCall): TsUnknownCallOutcome {
         val (application, residualPolicy) = scope.calcOnState {
             val catalog = this@TsModelUnknownCallDispatcher.models
-            val hasDirectTarget = catalog.select(call) != null
-            // A direct target retains precedence even when its model rejects the call or is already active.
-            val modelCall = if (hasDirectTarget) {
+            val objectCall = TsObjectOwnPropertyModels.canonicalModelCall(this, call)
+            val modelCall = if (objectCall != null && catalog.select(objectCall) != null) {
+                objectCall
+            } else if (catalog.select(call) != null) {
+                // Direct lookup retains precedence for receivers outside the SDK Object boundary.
                 call
             } else {
                 TsDateEtsIrModelFamily.canonicalModelCall(this, call) ?: call
@@ -77,6 +81,7 @@ class TsModelUnknownCallDispatcher(
             TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN -> {
                 val result = makeFreshUnknownCallResult(scope, call) ?: return TsUnknownCallOutcome.PATH_STOPPED
                 scope.doWithState {
+                    invalidateBytesAfterResidual()
                     invalidateCollectionAfterResidual(call)
                     setMockMethodCallResult(call.callee, result)
                     newStmt(call.callSite)
@@ -136,6 +141,7 @@ class TsModelUnknownCallDispatcher(
 
         if (residualGuard != null && residualPolicy == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN) {
             guardedStateChanges += residualGuard to {
+                invalidateBytesAfterResidual()
                 invalidateCollectionAfterResidual(call)
                 setMockMethodCallResult(call.callee, requireNotNull(freshResidualResult))
                 newStmt(call.callSite)
