@@ -156,7 +156,9 @@ class FastCheckWitnessTimeoutTest {
             budgetReads = 0
 
             val legacyResult = it.readArtifact()
-            val legacyArtifact = assertIs<FastCheckOperationResult.Completed<PropertyCoverageArtifact>>(legacyResult).value
+            val legacyArtifact = assertIs<FastCheckOperationResult.Completed<PropertyCoverageArtifact>>(
+                legacyResult
+            ).value
             assertTrue(legacyArtifact.files.single().statements.isEmpty())
             val hasPartialStatements = legacyArtifact.diagnostics.any { diagnostic ->
                 diagnostic.code == FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL
