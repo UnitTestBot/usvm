@@ -35,6 +35,18 @@ private fun isCoverageSource(root: Path, path: Path): Boolean {
 
 private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
     .digest(bytes)
-    .joinToString("") { byte -> "%02x".format(byte) }
+    .let { digest ->
+        buildString(capacity = digest.size * 2) {
+            for (byte in digest) {
+                val value = byte.toUByte().toInt()
+                append(HEX_DIGITS[value ushr BITS_PER_HEX_DIGIT])
+                append(HEX_DIGITS[value and HEX_DIGIT_MASK])
+            }
+        }
+    }
+
+private const val BITS_PER_HEX_DIGIT = 4
+private const val HEX_DIGIT_MASK = 0xf
+private const val HEX_DIGITS = "0123456789abcdef"
 
 private val EXCLUDED_DIRECTORIES = setOf("node_modules", ".git", ".gradle", "build", "dist")
