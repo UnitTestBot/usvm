@@ -13,6 +13,7 @@ fun main(args: Array<String>) {
         "class-start-smoke" -> runClassStartSmoke(args.drop(1))
         "class-symbolic-probe" -> runClassSymbolicProbe(args.drop(1))
         "class-replay-input" -> runSavedInputReplay(args.drop(1))
+        "class-experiment-missing-input-method" -> runSavedInputReplay(args.drop(1), experiment = true)
         "class-prepare" -> runClassPrepare(args.drop(1))
         "class-preflight" -> runClassPreflight(args.drop(1))
         "class-cell" -> runClassCell(args.drop(1))
@@ -110,6 +111,7 @@ private fun usage(): String = """
       calls class-start-smoke <startup-manifest.json> <class-id> <output-directory>
       calls class-symbolic-probe <startup-manifest.json> <class-id> <output-directory>
       calls class-replay-input <startup-manifest.json> <class-id> <probe-directory> <state-id> <timeout-ms> <output.json>
+      calls class-experiment-missing-input-method <startup-manifest.json> <class-id> <probe-directory> <state-id> <timeout-ms> <observation.json> <output.json>
       calls class-prepare <class-manifest.json> <prepared-directory>
       calls class-preflight <prepared-directory> <class-id> <preflight-ms>
       calls class-cell <prepared-directory> <class-id> <profile> <seed> <budget-ms> <output-directory>
