@@ -16,6 +16,7 @@ interface V8Range {
 }
 
 interface V8Function {
+  functionName: string;
   ranges: V8Range[];
   isBlockCoverage: boolean;
 }
@@ -361,9 +362,16 @@ function convertIf(
     return { kind: 'unsupported', reason };
   }
 
-  const conditionHits = countAt(node.getStart(ast), ast, coverage, map);
-  const trueHits = countAt(trueBody.getStart(ast), ast, coverage, map);
-  const falseHits = countAt(falseBody.getStart(ast), ast, coverage, map);
+  const offsetAt = (sourceOffset: number) => exactGeneratedOffset(sourceOffset, ast, coverage, map);
+  const owner = findCoverageOwner(node, ast, coverage.script.functions, offsetAt);
+  if (owner === undefined) {
+    return { kind: 'ambiguous', reason: 'V8 counters do not identify the branch execution scope' };
+  }
+
+  const count = (statement: ts.Statement) => countAt(offsetAt(statement.getStart(ast)), owner);
+  const conditionHits = count(node);
+  const trueHits = count(trueBody);
+  const falseHits = count(falseBody);
 
   if (conditionHits === undefined || trueHits === undefined || falseHits === undefined ||
       trueHits < 0 || falseHits < 0 || trueHits + falseHits !== conditionHits) {
@@ -389,7 +397,7 @@ function convertIf(
   return { branch, kind: 'ambiguous' };
 }
 
-function countAt(
+function exactGeneratedOffset(
   sourceOffset: number,
   ast: ts.SourceFile,
   coverage: ScriptCoverage,
@@ -415,19 +423,51 @@ function countAt(
     return undefined;
   }
 
-  const offset = lineLengths.slice(0, generated.line - 1).reduce((sum, length) => sum + length + 1, 0) +
+  return lineLengths.slice(0, generated.line - 1).reduce((sum, length) => sum + length + 1, 0) +
     generated.column;
-  const functions = coverage.script.functions.filter(fn => fn.isBlockCoverage &&
-    fn.ranges.length > 0 && contains(fn.ranges[0] as V8Range, offset));
-  const orderedFunctions = functions.sort((left, right) =>
-    rangeLength(left.ranges[0] as V8Range) - rangeLength(right.ranges[0] as V8Range),
-  );
-  const functionCoverage = orderedFunctions[0];
-  if (functionCoverage === undefined) return undefined;
-  if (orderedFunctions[1] !== undefined &&
-      rangeLength(orderedFunctions[1].ranges[0] as V8Range) === rangeLength(functionCoverage.ranges[0] as V8Range)) {
-    return undefined;
+}
+
+function findCoverageOwner(
+  node: ts.IfStatement,
+  ast: ts.SourceFile,
+  functions: V8Function[],
+  offsetAt: (sourceOffset: number) => number | undefined,
+): V8Function | undefined {
+  const offset = offsetAt(node.getStart(ast));
+  if (offset === undefined) return undefined;
+
+  const containing = functions.flatMap(fn => {
+    const root = fn.ranges[0];
+    return root !== undefined && contains(root, offset) ? [{ fn, root }] : [];
+  }).sort((left, right) => rangeLength(left.root) - rangeLength(right.root));
+  const candidate = containing[0];
+  if (candidate === undefined || !candidate.fn.isBlockCoverage) return undefined;
+  const other = containing[1];
+  if (other !== undefined && rangeLength(other.root) === rangeLength(candidate.root)) return undefined;
+
+  // Precise snapshots can omit uncalled functions entirely. A containing V8
+  // range alone cannot distinguish their bodies from their enclosing scope.
+  for (let scope = node.parent; scope !== undefined; scope = scope.parent) {
+    if (ts.isClassStaticBlockDeclaration(scope)) {
+      // V8 groups all static initializers of one class under one function.
+      // An outer initializer starts before the nested class that it evaluates.
+      const classStart = offsetAt(scope.parent.getStart(ast));
+      const ownsClass = classStart !== undefined && candidate.root.startOffset > classStart;
+      return ownsClass && candidate.fn.functionName === '<static_initializer>' ? candidate.fn : undefined;
+    }
+    if (ts.isFunctionLike(scope) && 'body' in scope && scope.body !== undefined && ts.isBlock(scope.body)) {
+      const closingBrace = offsetAt(scope.body.getEnd() - 1);
+      return closingBrace !== undefined && candidate.root.endOffset === closingBrace + 1
+        ? candidate.fn : undefined;
+    }
+    if (ts.isModuleBlock(scope)) return undefined;
   }
+
+  return candidate.root.startOffset === 0 && candidate.fn.functionName === '' ? candidate.fn : undefined;
+}
+
+function countAt(offset: number | undefined, functionCoverage: V8Function): number | undefined {
+  if (offset === undefined) return undefined;
 
   const ranges = functionCoverage.ranges.filter(range => contains(range, offset));
   const orderedRanges = ranges.sort((left, right) => rangeLength(left) - rangeLength(right));
