@@ -165,6 +165,48 @@ def freeze(manifest_path, output, distribution, adapter, node):
     return frozen
 
 
+def admitted_goal_coverage(candidate, native):
+    coverage = native.get("coverage") or {}
+    identity = coverage.get("identity") or {}
+    provenance = coverage.get("provenance") or {}
+    roots = provenance.get("sourceRoots", [])
+    sources = candidate.get("sources", [])
+    manifest = candidate.get("manifestSha256")
+    if len(roots) != 1 or not sources or not manifest:
+        return False
+
+    source_hashes = {str(Path(roots[0]) / source["module"]): source["sha256"] for source in sources}
+    return native.get("admission") == "ADMITTED" and not native.get("diagnostic") \
+        and coverage.get("propertyId") == candidate.get("propertyId") \
+        and coverage.get("admittedInvocations") == 1 \
+        and provenance.get("request", {}).get("admittedOnly") is True \
+        and identity.get("manifestSha256") == manifest and identity.get("sourceSha256") == source_hashes
+
+
+def crossed_goal_replays(result, completed_keys):
+    input_key = lambda inputs: json.dumps(inputs, sort_keys=True)
+    trace = (result.get("symbolic") or {}).get("edgeGuidance") or {}
+    confirmed_keys = {
+        input_key(item["inputs"])
+        for item in trace.get("replays", [])
+        if item.get("crossedBeforeCompletion") and item["status"] == "CONFIRMED"
+    } - completed_keys
+    replays = {}
+    unchecked = set()
+    for item in result.get("symbolicGoalReplays", []):
+        candidate = item["candidate"]
+        key = input_key(candidate["inputs"])
+        native = item["replay"]
+        eligible = key in confirmed_keys and key not in replays and not item.get("predictedOutcomes") \
+            and candidate["provenance"] == "usvm:goal-crossing" and item["completedWithinDeadline"] \
+            and native["outcome"] == "HOLDS" and admitted_goal_coverage(candidate, native)
+        if eligible:
+            replays[key] = item
+        else:
+            unchecked.add(key)
+    return list(replays.values()), len(unchecked | (confirmed_keys - replays.keys()))
+
+
 def replay_inputs(artifact):
     result = artifact["result"]
     concrete = result.get("concrete")
@@ -205,6 +247,11 @@ def replay_inputs(artifact):
                 continue
             invocations.append({"inputs": replay["candidate"]["inputs"],
                                 "admission": native["admission"], "outcome": native["outcome"]})
+        completed_keys = {json.dumps(item["inputs"], sort_keys=True) for item in symbolic.get("completedInputs", [])}
+        goal_replays, unchecked = crossed_goal_replays(result, completed_keys)
+        omissions["symbolicUncheckedInputs"] += unchecked
+        invocations.extend({"inputs": item["candidate"]["inputs"], "admission": "ADMITTED", "outcome": "HOLDS"}
+                           for item in goal_replays)
         batches.append({"id": "symbolic", "inputs": invocations, "isolateInputs": True})
     if concrete is None and result["mode"] != "SYMBOLIC_ONLY":
         omissions["pbtUnavailableInputs"] += 1
@@ -249,7 +296,8 @@ def verify_campaign_identity(request, artifact):
         captured_sources = {source["module"]: source["sha256"] for source in capture.get("verifiedSources", [])}
         if concrete["seed"] != request["configuration"]["seed"] or captured_sources != expected_sources:
             raise ValueError("Captured PBT inputs do not match the requested seed and sources")
-    for replay in result.get("symbolicInputReplays", []):
+    replays = result.get("symbolicInputReplays", []) + result.get("symbolicGoalReplays", [])
+    for replay in replays:
         candidate = replay["candidate"]
         sources = {source["module"]: source["sha256"] for source in candidate["sources"]}
         if candidate["propertyId"] != property_id or sources != expected_sources:
@@ -297,6 +345,9 @@ def budget_prefix_complete(artifact, omissions):
     replays = result.get("symbolicInputReplays", [])
     replayed = {input_key(item["candidate"]["inputs"]) for item in replays}
     if set(expected_outcomes) != replayed:
+        return False
+    _, unchecked_goals = crossed_goal_replays(result, set(expected_outcomes))
+    if unchecked_goals:
         return False
     for replay in replays:
         predictions = set(replay.get("predictedOutcomes", []))
