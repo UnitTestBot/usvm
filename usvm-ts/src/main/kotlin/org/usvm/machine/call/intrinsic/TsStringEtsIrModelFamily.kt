@@ -246,6 +246,7 @@ internal object TsStringEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
 
     override val models: List<TsUnknownCallModel> by lazy {
         listOf(
+            TsStringPadStartModel,
             sourceModel(
                 id = "ts.string.split",
                 methodName = "split",
