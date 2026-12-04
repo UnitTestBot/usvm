@@ -183,9 +183,13 @@ private fun TsContext.resolveDeclaredField(
     }
 
     val declaredLiteralField = objectClass?.fields?.singleOrNull { it.hasStringName(field.name) }
+    val constructorField = objectClass == null && constructorOwnFieldOwner(scope, instance, field.name) != null
+    if (constructorField && !wasWritten) return mkUndefinedValue()
+
     val writtenSort = scope.calcOnState { writtenObjectLiteralFieldSorts[instance to field.name] }
     val declaredLiteralSort = declaredLiteralField?.let { typeToSort(it.type) }
-    val storageSort = writtenSort ?: declaredLiteralSort ?: resolvedFieldSort(
+    val constructorFieldSort = if (constructorField) unresolvedSort else null
+    val storageSort = writtenSort ?: declaredLiteralSort ?: constructorFieldSort ?: resolvedFieldSort(
         scope = scope,
         instance = instance,
         field = field,
@@ -193,7 +197,7 @@ private fun TsContext.resolveDeclaredField(
         hierarchy = hierarchy,
     )
     val declaredType = when {
-        objectClass != null && writtenSort != null -> null
+        constructorField || (objectClass != null && writtenSort != null) -> null
         objectClass != null -> declaredLiteralField?.type
         else -> (resolvedField as? TsResolutionResult.Unique)?.property?.type
     }
