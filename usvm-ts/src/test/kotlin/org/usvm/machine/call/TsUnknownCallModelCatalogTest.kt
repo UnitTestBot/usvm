@@ -185,6 +185,8 @@ class TsUnknownCallModelCatalogTest {
             "ts.array.every",
             "ts.array.fill",
             "ts.array.filter",
+            "ts.array.find",
+            "ts.array.findIndex",
             "ts.array.forEach",
             "ts.array.fromIterable",
             "ts.array.fromLength",

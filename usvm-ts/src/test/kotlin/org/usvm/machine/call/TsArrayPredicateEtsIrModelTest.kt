@@ -51,7 +51,14 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
     fun `old model selection leaves each predicate residual`() {
         val predicates = modeledOperations.values.toSet()
         val previousIds = TsBuiltInUnknownCallModels.catalog().modelIds.toSet() - predicates
-        for (method in listOf("someStopsOnTruthy", "everyStopsOnFalsy", "filterCompactsVisitedValues")) {
+        val operations = listOf(
+            "someStopsOnTruthy",
+            "everyStopsOnFalsy",
+            "filterCompactsVisitedValues",
+            "findVisitsHolesAndReturnsOriginalValue",
+            "findIndexVisitsTruncatedSlots",
+        )
+        for (method in operations) {
             val result = analyze(method, selectedIds = previousIds)
 
             assertTrue(result.values.isEmpty(), method)
@@ -161,6 +168,10 @@ class TsArrayPredicateEtsIrModelTest : TsMethodTestRunner() {
         "everyUsesOriginalLength" to "ts.array.every",
         "filterCompactsVisitedValues" to "ts.array.filter",
         "filterCallsNamedImport" to "ts.array.filter",
+        "findVisitsHolesAndReturnsOriginalValue" to "ts.array.find",
+        "findIndexVisitsTruncatedSlots" to "ts.array.findIndex",
+        "findIndexIgnoresAppendedSlots" to "ts.array.findIndex",
+        "findReturnsUndefinedWithoutMatch" to "ts.array.find",
         "callbackThrows" to "ts.array.some",
     )
 }

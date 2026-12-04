@@ -456,7 +456,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 arity = 2,
                 implementation = ::allocateArrayLike,
             ),
-        ) + listOf("some", "every", "filter").map { methodName ->
+        ) + listOf("some", "every", "filter", "find", "findIndex").map { methodName ->
             sourceModel(
                 id = "ts.array.$methodName",
                 methodName = methodName,
@@ -691,7 +691,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
 }
 
 private fun sourceModelDependencies(methodName: String): Set<String> = buildSet {
-    if (methodName in setOf("reverse", "unshift", "map", "forEach", "some", "every", "filter")) {
+    if (methodName in setOf("reverse", "unshift", "map", "forEach", "some", "every", "filter", "find", "findIndex")) {
         add("ts.array.primitive.prepareOwnSlots")
         add("ts.array.primitive.hasOwnSlot")
     }

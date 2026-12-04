@@ -141,6 +141,27 @@ export class ArrayModels {
         return result;
     }
 
+    static find(receiver: any[], callback: (value: any, index: number, array: any[]) => any): any {
+        return ArrayModels.findMatch(receiver, callback, false);
+    }
+
+    static findIndex(receiver: any[], callback: (value: any, index: number, array: any[]) => any): number {
+        return ArrayModels.findMatch(receiver, callback, true);
+    }
+
+    private static findMatch(receiver: any[], callback: (value: any, index: number, array: any[]) => any,
+                             returnIndex: boolean): any {
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
+        const length = receiver.length;
+        let index = 0;
+        while (index < length) {
+            const value = ArrayModelPrimitives.hasOwnSlot(receiver, index) ? receiver[index] : undefined;
+            if (callback(value, index, receiver)) return returnIndex ? index : value;
+            index++;
+        }
+        return returnIndex ? -1 : undefined;
+    }
+
     static fromLength(length: number): any[] {
         return ArrayModelPrimitives.allocate(length);
     }

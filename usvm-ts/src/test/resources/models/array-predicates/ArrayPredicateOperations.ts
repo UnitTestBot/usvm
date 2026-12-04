@@ -71,6 +71,53 @@ export class ArrayPredicateOperations {
         return kept.length === 2 && kept[0] === 3 && kept[1] === 5 ? 1 : 0;
     }
 
+    static findVisitsHolesAndReturnsOriginalValue(): number {
+        const values = [3, 5, 7, 11];
+        delete values[1];
+        const observed = { visited: 0 };
+
+        const match = values.find((value, index, receiver) => {
+            if (receiver !== values || index === 3) throw 108;
+            observed.visited = observed.visited * 10 + index + 1;
+            if (index === 0) receiver[2] = 13;
+            if (index === 1 && value !== undefined) throw 109;
+            if (index !== 2) return "";
+            receiver[2] = 17;
+            return "found";
+        });
+
+        return match === 13 && observed.visited === 123 && values[2] === 17 ? 1 : 0;
+    }
+
+    static findIndexVisitsTruncatedSlots(): number {
+        const values = [3, 5, 7, 11];
+        const observed = { visited: 0 };
+
+        const match = values.findIndex((value, index, receiver) => {
+            observed.visited = observed.visited * 10 + index + 1;
+            if (index === 0) receiver.length = 1;
+            if (index > 0 && value !== undefined) throw 110;
+            return index === 2;
+        });
+
+        return match === 2 && observed.visited === 123 && values.length === 1 ? 1 : 0;
+    }
+
+    static findIndexIgnoresAppendedSlots(): number {
+        const values = [3, 5];
+        const match = values.findIndex((value, index, receiver) => {
+            if (index === 0) receiver[2] = 7;
+            return value === 7;
+        });
+
+        return match === -1 && values.length === 3 ? 1 : 0;
+    }
+
+    static findReturnsUndefinedWithoutMatch(): number {
+        const values = [3, 5];
+        return values.find(() => false) === undefined ? 1 : 0;
+    }
+
     static callbackThrows(): number {
         const observed = { total: 0 };
         try {
