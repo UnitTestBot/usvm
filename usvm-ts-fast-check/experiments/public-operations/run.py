@@ -155,9 +155,13 @@ def captured_pbt(concrete, expected_sources):
     if sources != expected_sources:
         raise ValueError("The campaign capture does not match the frozen sources")
 
-    missing = sum(capture.get(field, 0) for field in ("droppedInvocations", "pendingInvocations", "unsupportedInputs"))
+    missing = capture["droppedInvocations"] + capture["pendingInvocations"]
+    unsupported_records = 0
     inputs = []
     for record in capture["records"]:
+        if record["input"].get("status") != "captured":
+            unsupported_records += 1
+            continue
         if record["admission"] == "rejected":
             continue
         value = record["input"].get("value", {})
@@ -167,6 +171,7 @@ def captured_pbt(concrete, expected_sources):
             missing += 1
             continue
         inputs.append({"inputs": value["elements"], "admission": "ADMITTED", "outcome": outcome})
+    missing += max(capture["unsupportedInputs"], unsupported_records)
     return inputs, missing
 
 
@@ -220,7 +225,17 @@ def campaign(options, case, prepared, folder, mode, seed, budget):
 
 
 def complete(batch):
-    return bool(batch) and not batch["failed"] and not batch["omitted"]
+    return bool(batch) and batch["verified"] == batch["offered"] and not batch["failed"] and not batch["omitted"]
+
+
+def measurement_status(baseline, shared, continuations=None):
+    if not complete(shared):
+        return "PREFIX_INCOMPLETE"
+    if not complete(baseline):
+        return "INCOMPLETE"
+    if continuations is None:
+        return "NO_UNVISITED_CONTRACT"
+    return "MEASURED" if all(complete(continuations.get(arm)) for arm in ("pbt", "usvm")) else "INCOMPLETE"
 
 
 def select_operations(specimen, universe, hits):
@@ -277,7 +292,7 @@ def measure(options, specimen, recipe, seeds):
     summary["selected"] = selected
     save(folder / "selection.json", {"selected": selected, "prefixIds": sorted(hits)})
     if not selected:
-        return dict(summary, status="NO_UNVISITED_CONTRACT")
+        return dict(summary, status=measurement_status(baseline, shared))
 
     expanded = install_contract(specimen, case, selected)
     counted = prepare(expanded, recipe)
@@ -302,7 +317,8 @@ def measure(options, specimen, recipe, seeds):
     usvm = summary["continuations"]["usvm"]
     if complete(pbt["batch"]) and complete(usvm["batch"]):
         summary["usvmAgainstExpandedPbtPp"] = 100 * (len(usvm["union"]) - len(pbt["union"])) / summary["statements"]
-    return dict(summary, status="MEASURED")
+    comparison_batches = {arm: result["batch"] for arm, result in summary["continuations"].items()}
+    return dict(summary, status=measurement_status(baseline, shared, comparison_batches))
 
 
 def main():
@@ -332,7 +348,7 @@ def main():
             results[slug] = {"status": "HARNESS_ERROR", "diagnostic": str(error)}
         save(options.output / "summary.json", results)
         print(slug, results[slug]["status"], flush=True)
-    if any(result["status"] == "HARNESS_ERROR" for result in results.values()):
+    if any(result["status"] not in ("MEASURED", "NO_UNVISITED_CONTRACT") for result in results.values()):
         sys.exit(1)
 
 
