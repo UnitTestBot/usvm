@@ -5,6 +5,7 @@ import io
 import json
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -108,10 +109,10 @@ def prepare(case, recipe):
     }
 
 
-def run_process(command, folder, name, timeout):
+def run_process(command, folder, name, timeout, *, cwd=None):
     with (folder / f"{name}.stdout").open("wb") as stdout, (folder / f"{name}.stderr").open("wb") as stderr:
         try:
-            completed = subprocess.run(command, cwd=folder, timeout=timeout, stdout=stdout, stderr=stderr)
+            completed = subprocess.run(command, cwd=cwd or folder, timeout=timeout, stdout=stdout, stderr=stderr)
             return {"exitCode": completed.returncode}
         except subprocess.TimeoutExpired:
             return {"timeoutSeconds": timeout}
@@ -189,8 +190,11 @@ def campaign(options, case, prepared, folder, mode, seed, budget):
         command["statementCoverageFeedback"] = True
     save(request, command)
 
-    launcher = options.distribution / "bin/usvm-ts-fast-check"
-    process = run_process([launcher, "campaign-file", request, output], folder, "campaign", budget / 1000 + 10)
+    library = options.distribution / "lib"
+    launcher = [options.java, f"-Dorg.usvm.ts.pbt.fastcheck.runtime={options.adapter}",
+                "-cp", str(library / "*"), "org.usvm.ts.pbt.cli.FastCheckCliKt"]
+    process = run_process([*launcher, "campaign-file", request, output], folder, "campaign",
+                          budget / 1000 + 10, cwd=options.distribution)
     cell = {"process": process, "mode": mode, "universeSha256": prepared["universe"]["sha256"], "batches": {}}
     if not output.exists():
         cell["status"] = "NO_CAMPAIGN"
@@ -302,10 +306,16 @@ def main():
     parser.add_argument("--distribution", required=True, type=Path, help="Compatible installed campaign CLI")
     parser.add_argument("--output", required=True, type=Path, help="New output directory")
     parser.add_argument("--node", default="node")
+    parser.add_argument("--java", default="java")
+    parser.add_argument("--adapter", type=Path, help="Override the distribution's bundled FastCheck adapter")
     parser.add_argument("--case", action="append", help="Optional subject slug, repeatable")
     options = parser.parse_args()
     options.distribution = options.distribution.resolve()
-    options.adapter = options.distribution / "lib/fast-check-adapter"
+    options.adapter = (options.adapter or options.distribution / "lib/fast-check-adapter").resolve()
+    if not options.java.startswith("/"):
+        options.java = shutil.which(options.java) or parser.error("Java executable not found")
+    if not options.node.startswith("/"):
+        options.node = shutil.which(options.node) or parser.error("Node executable not found")
     options.output = options.output.resolve()
     options.output.mkdir(parents=True)
     manifest = load(HERE / "manifest.json")
