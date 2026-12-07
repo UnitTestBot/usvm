@@ -32,7 +32,7 @@ def symbolic_artifact(outcome="HOLDS"):
                                          "completedWithinDeadline": True, "predictedOutcomes": [outcome]}]}}
 
 
-def auxiliary_artifact():
+def auxiliary_artifact(*, named=False):
     source = {"module": "p.ts", "line": 1, "column": 1}
     sources = [{"module": "p.ts", "sha256": "a" * 64}]
     left = {"id": "left", "assertionId": "bound", "operandId": "left", "source": source,
@@ -44,6 +44,9 @@ def auxiliary_artifact():
                 "inputs": [{"name": name, "domain": {"kind": "integer", "min": 0, "max": 10}} for name in ("a", "b")],
                 "assertions": [{"id": "bound", "source": source, "testedCall": source,
                                 "operands": [{"id": name, "source": source} for name in ("left", "right")]}]}
+    if named:
+        property["predicate"]["checkResultExportName"] = "predicate_checks"
+
     manifest = dict(property, propertyId="p")
     manifest.pop("id")
     target_id = "bound:left:STRICT_EQUAL:right"
@@ -277,7 +280,7 @@ class ExperimentTest(unittest.TestCase):
 
 
     def test_auxiliary_original_fault_requires_its_named_original_check_and_preserves_false(self):
-        artifact = auxiliary_artifact()
+        artifact = auxiliary_artifact(named=True)
         confirmation = artifact["result"]["relationGuidance"]["attempts"][0]["confirmation"]
         confirmation["status"] = "CONFIRMED_PROPERTY_VIOLATION"
         confirmation["originalReplay"].update(outcome="FALSE", failure={"checkId": "bound"}, targetMatched=True)
@@ -293,10 +296,45 @@ class ExperimentTest(unittest.TestCase):
         self.assertFalse(driver.confirmed_original_violation(artifact))
         self.assertIsNone(driver.confirmed_auxiliary_input(artifact, artifact["result"]["relationGuidance"]["attempts"][0]))
         confirmation["originalReplay"]["targetMatched"] = True
-        confirmation["originalReplay"]["failure"]["checkId"] = "other"
-        batches, omissions = driver.replay_inputs(artifact)
-        self.assertEqual(batches[0]["inputs"], [])
-        self.assertEqual(omissions["auxiliaryUncheckedInputs"], 1)
+        for check_id in (None, "other"):
+            with self.subTest(check_id=check_id):
+                confirmation["originalReplay"]["failure"]["checkId"] = check_id
+
+                batches, omissions = driver.replay_inputs(artifact)
+
+                self.assertEqual(batches[0]["inputs"], [])
+                self.assertEqual(omissions["auxiliaryUncheckedInputs"], 1)
+                self.assertFalse(driver.confirmed_original_violation(artifact))
+
+
+    def test_auxiliary_original_fault_without_companion_requires_no_named_attribution(self):
+        for outcome in ("FALSE", "THREW"):
+            with self.subTest(outcome=outcome):
+                artifact = auxiliary_artifact()
+                attempt = artifact["result"]["relationGuidance"]["attempts"][0]
+                confirmation = attempt["confirmation"]
+                native = confirmation["originalReplay"]
+                confirmation["status"] = "CONFIRMED_PROPERTY_VIOLATION"
+                native["outcome"] = outcome
+                if outcome == "THREW":
+                    native["failure"] = {"kind": "property", "errorName": "Error", "message": "original failure"}
+                artifact["result"]["confirmation"] = confirmation
+
+                batches, omissions = driver.replay_inputs(artifact)
+
+                self.assertEqual(batches[0]["inputs"], [
+                    {"inputs": attempt["witness"]["inputs"], "admission": "ADMITTED", "outcome": outcome},
+                ])
+                self.assertEqual(omissions["auxiliaryUncheckedInputs"], 0)
+                self.assertTrue(driver.confirmed_original_violation(artifact))
+
+                native.setdefault("failure", {"kind": "property"})["checkId"] = "bound"
+
+                batches, omissions = driver.replay_inputs(artifact)
+
+                self.assertEqual(batches[0]["inputs"], [])
+                self.assertEqual(omissions["auxiliaryUncheckedInputs"], 1)
+                self.assertFalse(driver.confirmed_original_violation(artifact))
 
 
     def test_auxiliary_receipts_require_trusted_registration_selected_point_and_complete_binding(self):
@@ -346,7 +384,7 @@ class ExperimentTest(unittest.TestCase):
 
 
     def test_canonical_auxiliary_fault_keeps_its_role_and_requires_the_timely_named_attempt(self):
-        artifact = auxiliary_artifact()
+        artifact = auxiliary_artifact(named=True)
         attempt = artifact["result"]["relationGuidance"]["attempts"][0]
         attempt["confirmation"]["status"] = "CONFIRMED_PROPERTY_VIOLATION"
         attempt["confirmation"]["originalReplay"].update(outcome="FALSE", failure={"checkId": "bound"})

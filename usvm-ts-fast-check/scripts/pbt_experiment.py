@@ -267,8 +267,13 @@ def _confirmed_auxiliary_replay(artifact, attempt):
         for event in confirmation.get("contextualRefutations", [])
     ) and any(event.get("binding") == binding and event.get("guard") is True and event.get("holds") is False
               for event in native.get("events", []))
-    declared_checks = {assertion["id"] for assertion in artifact["property"].get("assertions", [])}
-    original_check_matches = not declared_checks or (native.get("failure") or {}).get("checkId") in declared_checks
+    property = artifact["property"]
+    has_check_companion = property["predicate"].get("checkResultExportName") is not None
+    check_id = (native.get("failure") or {}).get("checkId")
+    if has_check_companion:
+        original_check_matches = any(assertion["id"] == check_id for assertion in property.get("assertions", []))
+    else:
+        original_check_matches = check_id is None
     original_fault = confirmation.get("status") == "CONFIRMED_PROPERTY_VIOLATION" \
         and native.get("outcome") in ("FALSE", "THREW") and original_check_matches
     hypothesis_refuted = confirmation.get("status") == "CONFIRMED_HYPOTHESIS_REFUTATION" and native.get("outcome") == "HOLDS"
