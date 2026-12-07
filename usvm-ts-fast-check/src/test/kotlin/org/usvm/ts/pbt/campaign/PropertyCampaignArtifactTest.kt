@@ -9,6 +9,7 @@ import org.usvm.ts.pbt.backend.CoverageScope
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyFailureKind
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
+import org.usvm.ts.pbt.backend.WitnessReduction
 import org.usvm.ts.pbt.backend.WitnessReductionStatus
 import org.usvm.ts.pbt.backend.WitnessReplayConfiguration
 import org.usvm.ts.pbt.backend.WitnessReplayStatus
@@ -157,7 +158,7 @@ class PropertyCampaignArtifactTest {
     }
 
     @Test
-    fun `saved unsupported native replay retains the original unconfirmed candidate`() {
+    fun `complete predicate confirmation and legacy unsupported evidence both retain their original candidate`() {
         val property = symbolicProperty().copy(
             assertions = listOf(
                 PropertyAssertion(
@@ -174,11 +175,25 @@ class PropertyCampaignArtifactTest {
 
         val restored = saveAndRead(artifact)
 
+        val confirmation = assertNotNull(restored.result.confirmation)
         assertNotNull(restored.result.symbolic?.inputs)
-        assertEquals(restored.result.symbolic?.inputs, restored.result.confirmation?.candidate?.inputs)
-        assertEquals(WitnessReplayStatus.UNSUPPORTED_REPLAY, restored.result.confirmation?.status)
-        assertFalse(restored.result.confirmedViolation)
+        assertEquals(restored.result.symbolic?.inputs, confirmation.candidate.inputs)
+        assertEquals(WitnessReplayStatus.CONFIRMED_PROPERTY_VIOLATION, confirmation.status)
+        assertNull(confirmation.originalReplay?.failure?.checkId)
+        assertTrue(restored.result.confirmedViolation)
         assertEquals(artifact, restored)
+
+        val unsupported = confirmation.copy(
+            status = WitnessReplayStatus.UNSUPPORTED_REPLAY,
+            originalReplay = null,
+            reducedReplay = null,
+            reduction = WitnessReduction(status = WitnessReductionStatus.NOT_ELIGIBLE),
+        )
+        val legacy = artifact.copy(result = artifact.result.copy(confirmation = unsupported))
+        val restoredLegacy = saveAndRead(legacy)
+
+        assertEquals(legacy, restoredLegacy)
+        assertFalse(restoredLegacy.result.confirmedViolation)
     }
 
     @Test

@@ -118,6 +118,7 @@ class ExperimentTest(unittest.TestCase):
     def test_confirmed_named_fault_uses_the_original_input_and_check_receipt(self):
         artifact = symbolic_artifact("FALSE")
         artifact["property"]["assertions"] = [{"id": "named"}]
+        artifact["property"]["predicate"]["checkResultExportName"] = "companion"
         raw = artifact["result"]["symbolicInputReplays"][0]
         candidate = copy.deepcopy(raw["candidate"])
         candidate["target"]["id"] = "named"
@@ -137,6 +138,38 @@ class ExperimentTest(unittest.TestCase):
 
         self.assertEqual(batches[0]["inputs"], [])
         self.assertEqual(omissions["symbolicUncheckedInputs"], 1)
+
+
+    def test_complete_predicate_receipt_with_assertion_metadata_requires_no_named_attribution(self):
+        artifact = symbolic_artifact("FALSE")
+        artifact["property"]["assertions"] = [{"id": "predicate"}, {"id": "named"}]
+        raw = artifact["result"]["symbolicInputReplays"][0]
+        candidate = copy.deepcopy(raw["candidate"])
+        native = copy.deepcopy(raw["replay"])
+        artifact["result"]["confirmation"] = {
+            "status": "CONFIRMED_PROPERTY_VIOLATION", "candidate": candidate, "originalReplay": native,
+        }
+
+        batches, omissions = driver.replay_inputs(artifact)
+
+        self.assertEqual(batches[0]["inputs"], [{"inputs": candidate["inputs"], "admission": "ADMITTED", "outcome": "FALSE"}])
+        self.assertFalse(any(omissions.values()))
+
+        native["failure"] = {"checkId": "predicate"}
+        self.assertIsNone(driver.confirmed_symbolic_input(artifact))
+
+        candidate["target"]["binding"] = {
+            "pointId": "different", "contextId": "original", "revision": "v1", "occurrence": 0,
+        }
+        self.assertIsNone(driver.confirmed_symbolic_input(artifact))
+
+        candidate["target"]["binding"]["pointId"] = "predicate"
+        self.assertIsNotNone(driver.confirmed_symbolic_input(artifact))
+
+        del native["failure"]
+        del candidate["target"]["binding"]
+        candidate["target"]["id"] = "named"
+        self.assertIsNone(driver.confirmed_symbolic_input(artifact))
 
 
     def test_functional_quota_and_early_success_are_not_full_budget_results(self):

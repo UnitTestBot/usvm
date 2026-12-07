@@ -465,7 +465,8 @@ class PropertyCampaignRunner(
             coverageRequest = configuration.coverageRequest,
             shrink = shrinkWitness,
         )
-        return if (property.assertions.isEmpty()) {
+        val hasNamedDiagnostics = property.predicate.checkResultExportName != null && property.assertions.isNotEmpty()
+        return if (!hasNamedDiagnostics) {
             backend.confirmWitness(property, candidate, replayConfiguration, deadline)
         } else {
             backend.confirmOriginalWitness(property, candidate, replayConfiguration, deadline)

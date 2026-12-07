@@ -353,12 +353,12 @@ internal class FastCheckWitnessCoordinator(
         val target = candidate.target
         val binding = target.binding
         val declaredCheck = property.assertions.any { assertion -> assertion.id == target.id }
-        val diagnosticCheck = property.predicate.checkResultExportName != null && declaredCheck
-        val unselectedOriginalCheck = allowOriginalCheck && property.predicate.checkResultExportName != null &&
-            target.id == property.predicate.exportName
+        val hasCompanion = property.predicate.checkResultExportName != null
+        val diagnosticCheck = hasCompanion && declaredCheck
+        val completePredicate = target.id == property.predicate.exportName &&
+            (!hasCompanion || property.assertions.isEmpty() || allowOriginalCheck)
         val validCheck = target.role != WitnessRole.PROPERTY || if (binding == null) {
-            unselectedOriginalCheck || diagnosticCheck ||
-                property.assertions.isEmpty() && target.id == property.predicate.exportName
+            diagnosticCheck || completePredicate
         } else {
             binding.pointId == target.id && declaredCheck
         }
