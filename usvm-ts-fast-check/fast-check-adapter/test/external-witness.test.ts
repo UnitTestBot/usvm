@@ -142,6 +142,55 @@ test('external integer actually shrinks through native fast-check and retains th
   assert.deepEqual(result.inputs, [encodeJsValue(10)]);
 });
 
+test('complete predicate replays and reduces with assertion metadata even when an id equals its export', async () => {
+  const original = request('threshold');
+  const manifest = {
+    ...original.manifest,
+    assertions: ['threshold', 'metadata-only'].map((id) => ({ id, source: { module, line: 1, column: 1 }, operands: [] })),
+  };
+  const selected = { ...original, manifest };
+
+  const expected = (await executeWitness(selected)).witnessReplay;
+  const reduction = (await executeWitness({ ...selected, witness: { ...selected.witness, mode: 'reduce', expected } })).witnessReduction;
+  const final = (await executeWitness({ ...selected, witness: { ...selected.witness, inputs: reduction?.inputs } })).witnessReplay;
+
+  assert.equal(expected?.outcome, 'FALSE');
+  assert.equal(expected?.targetMatched, true);
+  assert.equal(expected?.failure?.checkId, undefined);
+  assert.equal(reduction?.status, 'EXHAUSTED');
+  assert.deepEqual(reduction?.inputs, [encodeJsValue(10)]);
+  assert.equal(final?.targetMatched, true);
+  assert.equal(final?.failure?.checkId, undefined);
+
+  const target: WitnessTarget = { id: 'metadata-only', role: 'PROPERTY' };
+  await assert.rejects(executeWitness({ ...selected, witness: { ...selected.witness, target } }),
+    (error: unknown) => error instanceof ProtocolError && error.code === 'protocol.request.invalid');
+});
+
+test('a companion keeps the colliding export id scoped to its named diagnostic', async () => {
+  const original = request('boundedThreshold');
+  const selected = {
+    ...original,
+    manifest: {
+      ...original.manifest,
+      predicate: { ...original.manifest.predicate, checkResultExportName: 'boundedThresholdCompanion' },
+      assertions: [original.manifest.predicate.exportName, 'earlier'].map((id) => ({ id, source: { module, line: 1, column: 1 }, operands: [] })),
+    },
+  };
+
+  const expected = (await executeWitness(selected)).witnessReplay;
+  const earlier = (await executeWitness({ ...selected, witness: { ...selected.witness, inputs: [encodeJsValue(0)] } })).witnessReplay;
+  const reduction = (await executeWitness({ ...selected, witness: { ...selected.witness, mode: 'reduce', expected } })).witnessReduction;
+
+  assert.equal(expected?.targetMatched, true);
+  assert.equal(expected?.failure?.checkId, original.manifest.predicate.exportName);
+  assert.equal(earlier?.outcome, 'FALSE');
+  assert.equal(earlier?.targetMatched, false);
+  assert.equal(earlier?.failure?.checkId, 'earlier');
+  assert.equal(reduction?.status, 'EXHAUSTED');
+  assert.deepEqual(reduction?.inputs, [encodeJsValue(15)]);
+});
+
 test('a different failed named check cannot replace the target while shrinking', async () => {
   const result = await reduced('namedChecks', { id: 'threshold-check', role: 'PROPERTY', binding: binding('threshold-check') });
 

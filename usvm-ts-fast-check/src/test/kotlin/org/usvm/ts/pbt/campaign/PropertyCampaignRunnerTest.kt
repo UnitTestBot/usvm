@@ -7,6 +7,7 @@ import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyFailureKind
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.backend.PropertyRunStatus
+import org.usvm.ts.pbt.backend.WitnessOracleOutcome
 import org.usvm.ts.pbt.backend.WitnessReductionStatus
 import org.usvm.ts.pbt.backend.WitnessReplayDeadline
 import org.usvm.ts.pbt.backend.WitnessReplayStatus
@@ -20,6 +21,7 @@ import org.usvm.ts.pbt.model.PropertyAssertion
 import org.usvm.ts.pbt.model.PropertyDefinition
 import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.model.PropertyInput
+import org.usvm.ts.pbt.model.PropertyOperand
 import org.usvm.ts.pbt.model.PropertySourcePoint
 import org.usvm.ts.pbt.model.TypeScriptEntryPoint
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
@@ -152,26 +154,35 @@ class PropertyCampaignRunnerTest {
     }
 
     @Test
-    fun `named checks without an executable binding retain the unconfirmed symbolic candidate`() {
-        val named = property().copy(
+    fun `assertion metadata sharing the export name permits complete predicate confirmation and reduction`() {
+        val original = property()
+        val source = PropertySourcePoint(module = MODULE, line = 5, column = 1)
+        val withMetadata = original.copy(
             assertions = listOf(
                 PropertyAssertion(
-                    id = "not-forty-two",
-                    source = PropertySourcePoint(module = MODULE, line = 5, column = 1),
+                    id = original.predicate.exportName,
+                    source = source,
+                    operands = listOf(PropertyOperand(id = "value", source = source)),
                 ),
             ),
         )
 
         val result = runner.run(
-            property = named,
+            property = withMetadata,
             mode = PropertyCampaignMode.SYMBOLIC_ONLY,
             configuration = configuration,
         )
 
         assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, result.symbolic?.status)
-        assertNotNull(result.symbolic?.inputs)
-        assertEquals(WitnessReplayStatus.UNSUPPORTED_REPLAY, result.confirmation?.status)
-        assertFalse(result.confirmedViolation)
+        val confirmation = assertNotNull(result.confirmation)
+        assertEquals(WitnessReplayStatus.CONFIRMED_PROPERTY_VIOLATION, confirmation.status)
+        assertEquals(original.predicate.exportName, confirmation.candidate.target.id)
+        assertEquals(WitnessOracleOutcome.FALSE, confirmation.originalReplay?.outcome)
+        assertNull(confirmation.originalReplay?.failure?.checkId)
+        assertEquals(WitnessReductionStatus.EXHAUSTED, confirmation.reduction.status)
+        assertEquals(listOf(JsConcreteValue.number(42.0)), confirmation.reduction.inputs)
+        assertNull(confirmation.reducedReplay?.failure?.checkId)
+        assertTrue(result.confirmedViolation)
     }
 
     @Test

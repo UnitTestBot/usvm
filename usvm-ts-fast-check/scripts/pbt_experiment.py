@@ -178,12 +178,18 @@ def confirmed_symbolic_input(artifact):
     assertions = artifact["property"].get("assertions", [])
     named_ids = {assertion["id"] for assertion in assertions}
     target_id = target.get("id")
-    original_check_matches = target_id in named_ids and (native.get("failure") or {}).get("checkId") == target_id \
-        if assertions else target_id == artifact["property"]["predicate"]["exportName"]
+    predicate = artifact["property"]["predicate"]
+    check_id = (native.get("failure") or {}).get("checkId")
+    binding = target.get("binding")
+    has_companion = predicate.get("checkResultExportName") is not None
+    bound_check = binding is not None and binding.get("pointId") == target_id
+    named_match = target_id in named_ids and check_id == target_id and (has_companion or bound_check)
+    complete_match = (not has_companion or not assertions) and binding is None \
+        and target_id == predicate["exportName"] and check_id is None
     valid = confirmation.get("status") == "CONFIRMED_PROPERTY_VIOLATION" \
         and not confirmation.get("diagnostic") and candidate.get("propertyId") == result.get("propertyId") \
         and target.get("role", "PROPERTY") == "PROPERTY" \
-        and original_check_matches and native.get("outcome") in ("FALSE", "THREW") \
+        and (named_match or complete_match) and native.get("outcome") in ("FALSE", "THREW") \
         and target.get("expectedOutcome") == native.get("outcome") \
         and native.get("targetMatched") is True and candidate.get("inputs") == symbolic.get("inputs") \
         and candidate.get("inputs") is not None and native_coverage_matches(candidate, native)

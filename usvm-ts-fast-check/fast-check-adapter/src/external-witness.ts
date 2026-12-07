@@ -132,13 +132,12 @@ export async function executeWitness(value: unknown, coverage?: ExecutionCoverag
     );
   }
   const declaredCheck = request.manifest.assertions?.some((check) => check.id === target.id) === true;
-  const diagnosticCheck = request.manifest.predicate.checkResultExportName !== undefined && declaredCheck;
-  const originalCheckObservation = operation.mode === 'replay' && target.binding === undefined
-    && target.id === request.manifest.predicate.exportName
-    && request.manifest.predicate.checkResultExportName !== undefined;
+  const hasCompanion = request.manifest.predicate.checkResultExportName !== undefined;
+  const diagnosticCheck = hasCompanion && declaredCheck;
+  const completePredicate = target.id === request.manifest.predicate.exportName
+    && (!hasCompanion || (request.manifest.assertions?.length ?? 0) === 0 || operation.mode === 'replay');
   const validOriginalCheck = target.role !== 'PROPERTY' || (target.binding === undefined
-    ? originalCheckObservation || diagnosticCheck
-      || (request.manifest.assertions?.length ?? 0) === 0 && target.id === request.manifest.predicate.exportName
+    ? diagnosticCheck || completePredicate
     : target.binding.pointId === target.id && declaredCheck);
   if (!validOriginalCheck) {
     throw protocolError(adapterDiagnostic.protocolRequestInvalid, 'Original named check requires a companion or executable binding', 'witness.target');
