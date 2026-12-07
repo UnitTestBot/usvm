@@ -168,13 +168,13 @@ test('complete predicate replays and reduces with assertion metadata even when a
 });
 
 test('a companion keeps the colliding export id scoped to its named diagnostic', async () => {
-  const original = request('threshold');
+  const original = request('boundedThreshold');
   const selected = {
     ...original,
     manifest: {
       ...original.manifest,
-      predicate: { ...original.manifest.predicate, checkResultExportName: 'thresholdCompanion' },
-      assertions: ['threshold', 'earlier'].map((id) => ({ id, source: { module, line: 1, column: 1 }, operands: [] })),
+      predicate: { ...original.manifest.predicate, checkResultExportName: 'boundedThresholdCompanion' },
+      assertions: [original.manifest.predicate.exportName, 'earlier'].map((id) => ({ id, source: { module, line: 1, column: 1 }, operands: [] })),
     },
   };
 
@@ -183,7 +183,7 @@ test('a companion keeps the colliding export id scoped to its named diagnostic',
   const reduction = (await executeWitness({ ...selected, witness: { ...selected.witness, mode: 'reduce', expected } })).witnessReduction;
 
   assert.equal(expected?.targetMatched, true);
-  assert.equal(expected?.failure?.checkId, 'threshold');
+  assert.equal(expected?.failure?.checkId, original.manifest.predicate.exportName);
   assert.equal(earlier?.outcome, 'FALSE');
   assert.equal(earlier?.targetMatched, false);
   assert.equal(earlier?.failure?.checkId, 'earlier');

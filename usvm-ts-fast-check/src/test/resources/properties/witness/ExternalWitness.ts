@@ -9,12 +9,16 @@ export function threshold(value: number): boolean {
     return value < 10;
 }
 
-export function thresholdCompanion(value: number): { passed: boolean; checkId: string } {
+export function boundedThreshold(value: number): boolean {
+    return value >= 10 && value < 15;
+}
+
+export function boundedThresholdCompanion(value: number): { passed: boolean; checkId: string } {
     if (value < 10) {
         return { passed: false, checkId: 'earlier' };
     }
 
-    return { passed: value < 15, checkId: 'threshold' };
+    return { passed: boundedThreshold(value), checkId: 'boundedThreshold' };
 }
 
 export function namedChecks(value: number): boolean {
