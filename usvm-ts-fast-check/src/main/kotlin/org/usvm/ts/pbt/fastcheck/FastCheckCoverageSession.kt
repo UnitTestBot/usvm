@@ -11,6 +11,8 @@ import org.usvm.ts.pbt.backend.CoverageProvenance
 import org.usvm.ts.pbt.backend.CoverageScope
 import org.usvm.ts.pbt.backend.PropertyCoverageArtifact
 import org.usvm.ts.pbt.backend.PropertyRunResult
+import org.usvm.ts.pbt.backend.SourceRange
+import org.usvm.ts.pbt.backend.StatementCoverage
 import org.usvm.ts.pbt.coverage.CoverageArtifactException
 import org.usvm.ts.pbt.coverage.IstanbulCoverageContext
 import org.usvm.ts.pbt.coverage.decodeIstanbulCoverageReport
@@ -220,7 +222,13 @@ internal class FastCheckCoverageSession private constructor(
                 val hits = source?.hits?.get(statement.location.start.line) ?: return@mapNotNull null
                 statement.copy(hits = hits)
             }
-            file.copy(statements = statements)
+
+            // Reserve all of Istanbul's IDs even when ambiguous lines were dropped.
+            val firstBodyId = (file.statements.maxOfOrNull { it.statementId } ?: -1) + 1
+            val bodies = source?.inlineBodies.orEmpty().mapIndexed { index, body ->
+                StatementCoverage(statementId = firstBodyId + index, location = body.location, hits = body.hits)
+            }
+            file.copy(statements = statements + bodies)
         }
 
         return artifact.copy(files = files, diagnostics = diagnostics)
@@ -667,4 +675,8 @@ private data class AdmittedStatementLines(
     val path: String,
     val hits: Map<Int, Long>,
     val partial: Boolean,
+    val inlineBodies: List<InlineBodyCoverage> = emptyList(),
 )
+
+@Serializable
+private data class InlineBodyCoverage(val location: SourceRange, val hits: Long)
