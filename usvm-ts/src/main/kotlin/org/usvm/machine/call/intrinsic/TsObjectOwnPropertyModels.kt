@@ -32,6 +32,7 @@ import org.usvm.machine.call.TsUnknownCallTarget
 import org.usvm.machine.expr.PROTOTYPE_PROPERTY_NAME
 import org.usvm.machine.expr.deletedFieldLValue
 import org.usvm.machine.expr.hasPreviousPropertyDeletion
+import org.usvm.machine.expr.mayHaveUnknownOwnProperties
 import org.usvm.machine.expr.toEcmaScriptString
 import org.usvm.machine.expr.writtenPropertyLValue
 import org.usvm.machine.state.TsState
@@ -271,6 +272,8 @@ internal object TsObjectOwnPropertyModels : TsBuiltInUnknownCallModelFamily {
     }
 
     private fun TsState.literalWrittenNames(reference: UConcreteHeapRef): List<String>? {
+        if (mayHaveUnknownOwnProperties(reference)) return null
+
         val type = memory.typeStreamOf(reference).singleOrNull() as? EtsClassType ?: return null
         val clazz = ctx.scene.projectClasses.singleOrNull { it.signature == type.signature } ?: return null
         if (clazz.category != EtsClassCategory.OBJECT) return null
