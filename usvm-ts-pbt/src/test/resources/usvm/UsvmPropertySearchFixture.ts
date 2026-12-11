@@ -70,6 +70,27 @@ export function mixedUnsupportedProperty(value: number): boolean {
   return Math.sin(value) > 0;
 }
 
+export function failedCastProperty(_value: number): boolean {
+  const missing = null as never;
+  return missing === null;
+}
+
+export function mixedCastProperty(value: number): boolean {
+  if (value === 0) {
+    return true;
+  }
+
+  return failedCastProperty(value);
+}
+
+export function violatedCastProperty(value: number): boolean {
+  if (value === 0) {
+    return false;
+  }
+
+  return failedCastProperty(value);
+}
+
 export function caughtDirectProperty(_value: number): boolean {
   try {
     throw "expected";

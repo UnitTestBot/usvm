@@ -1,6 +1,7 @@
 package org.usvm.ts.pbt.usvm
 
 import io.ksmt.utils.asExpr
+import org.jacodb.ets.model.EtsAssignStmt
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.model.EtsType
 import org.usvm.PathSelectionStrategy
@@ -12,6 +13,7 @@ import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.machine.TsMachine
 import org.usvm.machine.TsMachineAnalysisResult
 import org.usvm.machine.TsOptions
+import org.usvm.machine.TsStepFailure
 import org.usvm.machine.state.TsEntryPointGuardOutcome
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
@@ -228,7 +230,7 @@ class UsvmPropertySearcher(
                 manifest = manifest,
                 status = UsvmPropertySearchStatus.ENGINE_FAILURE,
                 capability = capability,
-                additionalDiagnostic = diagnostic(
+                additionalDiagnostic = analysis.firstStepFailure?.let(::stepFailureDiagnostic) ?: diagnostic(
                     code = PbtDiagnosticCode.USVM_ENGINE_FAILURE,
                     message = "The symbolic engine could not execute every reachable property path",
                     path = "predicate",
@@ -237,6 +239,25 @@ class UsvmPropertySearcher(
         }
 
         return null
+    }
+
+    private fun stepFailureDiagnostic(failure: TsStepFailure): CapabilityDiagnostic {
+        val statement = failure.statement
+        val operation = if (statement is EtsAssignStmt) statement.rhv else statement
+        val location = statement.location
+        val method = location.method.signature
+        val origin = location.origin
+        val path = if (origin != null) {
+            "${origin.fileName}:${origin.startLine + 1}:${origin.startColumn + 1}"
+        } else {
+            "${method.enclosingClass.file.fileName}#${method.name}[${location.index}]"
+        }
+
+        return diagnostic(
+            code = PbtDiagnosticCode.USVM_ENGINE_FAILURE,
+            message = "${failure.errorType} while executing ${operation.javaClass.simpleName} in $method",
+            path = path,
+        )
     }
 
     private fun classifyPreconditionFailure(
