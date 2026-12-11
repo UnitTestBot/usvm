@@ -54,6 +54,30 @@ test('related numeric input sampling preserves domain bounds and nondeterministi
   assert.ok(samples.some(([, , , flag]) => flag === true));
 });
 
+test('source neighbors can change one coordinate when the domains have no shared literal', () => {
+  const manifest = {
+    propertyId: 'example.disjoint',
+    predicate: { module: 'example.ts', exportName: 'property', executionKind: 'sync' as const },
+    inputs: [
+      { name: 'a', domain: { kind: 'integer', min: 1, max: 100_000 } },
+      { name: 'flag', domain: { kind: 'boolean' } },
+      { name: 'b', domain: { kind: 'integer', min: -100_000, max: -1 } },
+    ],
+  };
+  const arbitrary = buildPropertyArbitrary(manifest, 'source-neighbors', [0, 12_345, 802.5, 999_999]);
+  const options = { seed: 37, numRuns: 500 };
+
+  const samples = fc.sample(arbitrary, options);
+
+  assert.deepEqual(samples, fc.sample(arbitrary, options));
+  assert.ok(samples.every(([a, flag, b]) => boundedInteger(a, 1, 100_000)
+    && typeof flag === 'boolean' && boundedInteger(b, -100_000, -1)));
+  for (const value of [12_344, 12_345, 12_346]) {
+    assert.ok(samples.some(([a]) => a === value));
+    assert.ok(samples.some(([, , b]) => b === -value));
+  }
+});
+
 test('wide numeric signatures sample overlapping and disjoint domains within their bounds', () => {
   const width = 256;
   const manifest = {

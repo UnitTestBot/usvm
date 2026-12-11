@@ -69,7 +69,7 @@ export async function loadEntryPoint(
   tsconfig?: string,
 ): Promise<LoadedEntryPoint> {
   registerTypeScriptLoader(tsconfig);
-  const modulePath = await resolveModule(reference.module, sourceRoots, referencePath);
+  const { file: modulePath } = await resolveModule(reference.module, sourceRoots, referencePath);
   const moduleNamespace = await importTypeScriptModule(modulePath, referencePath);
 
   if (!(reference.exportName in moduleNamespace)) {
@@ -143,7 +143,7 @@ export async function verifySourceHash(
   expectedSha256: string,
   sourceRoots: string[],
 ): Promise<void> {
-  const modulePath = await resolveModule(module, sourceRoots, 'observationRequest.sources');
+  const { file: modulePath } = await resolveModule(module, sourceRoots, 'observationRequest.sources');
   const actual = createHash('sha256').update(await readFile(modulePath)).digest('hex');
   if (actual !== expectedSha256) {
     throw protocolError(
@@ -154,11 +154,17 @@ export async function verifySourceHash(
   }
 }
 
-async function resolveModule(
+export interface ResolvedModule {
+  file: string;
+  root: string;
+  rootIndex: number;
+}
+
+export async function resolveModule(
   module: string,
   sourceRoots: string[],
   referencePath: string,
-): Promise<string> {
+): Promise<ResolvedModule> {
   if (sourceRoots.length === 0) {
     throw protocolError(
       adapterDiagnostic.sourceRootInvalid,
@@ -167,7 +173,7 @@ async function resolveModule(
     );
   }
 
-  const matches: string[] = [];
+  const matches: ResolvedModule[] = [];
   for (let index = 0; index < sourceRoots.length; index += 1) {
     const sourceRoot = sourceRoots[index];
 
@@ -202,7 +208,7 @@ async function resolveModule(
     }
 
     const candidateStat = await stat(realCandidate);
-    if (candidateStat.isFile()) matches.push(realCandidate);
+    if (candidateStat.isFile()) matches.push({ file: realCandidate, root: realSourceRoot, rootIndex: index });
   }
 
   if (matches.length === 0) {
@@ -221,7 +227,7 @@ async function resolveModule(
     );
   }
 
-  return matches[0] as string;
+  return matches[0]!;
 }
 
 async function requireDirectory(sourceRoot: string, index: number): Promise<string> {

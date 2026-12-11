@@ -147,6 +147,29 @@ throw `PbtBackendException`.
 Generation, replay, explicit examples, checking, and shrinking use the same invocation path and follow the
 [property execution contract](PROPERTY_EXECUTION_CONTRACT.md).
 
+### Numeric sampling profiles
+
+Leave `PropertyRunConfiguration.inputSampling` unset for ordinary generation. `PropertyInputSampling.RELATED_NUMBERS`
+also samples shared values and nearby pairs. `PropertyInputSampling.SOURCE_NEIGHBORS` mixes that generator with
+values from numeric literals in the TypeScript sources. It can replace one numeric argument or repeat a shared
+literal across numeric arguments, optionally shifting one argument by exactly 1 in either direction. It tries
+both signs, filters by the declared domain, excludes negative zero from integer inputs, and keeps up to 256
+eligible anchors per range. The independent generator remains reachable. Explicit examples, joint generators
+and properties without top-level integer or number inputs keep their usual behavior.
+
+The source profile scans the **whole predicate and precondition modules**, including code outside their
+entry points. It follows static relative TypeScript imports and re-exports breadth first in source order
+within each importing root. It skips type-only dependencies and declaration files. Package names, path
+aliases and dynamic loads are outside this scan. The scan limits are 64 queued module paths, 4 MiB of
+source bytes and 4,096 distinct finite magnitudes. Oversized modules are skipped.
+
+`PropertyRunResult.sourceSampling` lists the inspected files in order with their zero-based canonical
+source-root index, relative path and SHA-256. `truncated` signals that a scan limit was reached. The report
+describes generator inputs. It cannot establish runtime reachability or attribute a hit to symbolic search.
+For seed/path replay keep the same sampler, examples, source bytes and resolution order. Charge source
+scanning to the run budget. Compare a hybrid with full-budget PBT using the same profile and check that the
+two runs share the same generation prefix before assigning any gain to USVM.
+
 ## Per-property TypeScript coverage
 
 Coverage is a backend capability, not part of `PropertyDefinition` or `PropertyManifest`.

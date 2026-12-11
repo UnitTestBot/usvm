@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tsImport } from 'tsx/esm/api';
 import { installObservationHook, ObservationRecorder, type ObservationRequest } from '../src/observe-property.js';
 import { encodeJsValue, ProtocolError } from '../src/js-value.js';
@@ -27,8 +27,152 @@ test('related numeric sampling uses normal generation, shrinking and seed/path r
 
     const { result } = await executeProperty(request);
     assert.equal(result.status, 'failure');
+    assert.equal(result.sourceSampling, undefined);
     assert.ok(result.numShrinks > 0);
     assert.deepEqual(result.counterexample, [encodeJsValue(100), encodeJsValue(100)]);
+    assert.ok(result.replayPath);
+
+    const replay = await executeProperty({ ...request, seed: result.seed, replayPath: result.replayPath });
+
+    assert.deepEqual(replay.result.counterexample, result.counterexample);
+    assert.deepEqual(replay.result.failure, result.failure);
+  });
+});
+
+test('source neighbors follow local imports and report just the files sampled in source order', async () => {
+  await withPropertyModule(async (sourceRoot) => {
+    const sources = {
+      'properties.ts': `
+        import { value } from './bridge.js';
+        export const inputs: number[][] = [];
+        export function predicate(a: number, b: number) {
+          inputs.push([a, b]);
+          return a !== 9_001 || b !== value || Number.isInteger(b);
+        }
+      `,
+      'bridge.ts': "export { value } from './subject';",
+      'subject.ts': 'export const value = -0x1234; const zero = -0;',
+      'unrelated.ts': 'throw new Error("not imported"); const decoy = 82_757;',
+    };
+    for (const [module, source] of Object.entries(sources)) await writeFile(path.join(sourceRoot, module), source);
+    const otherRoot = path.join(sourceRoot, '..', 'other');
+    await mkdir(otherRoot);
+    await writeFile(path.join(otherRoot, 'subject.ts'), 'export const value = 75_109;');
+
+    const domain = { kind: 'integer', min: -100_000, max: 100_000 };
+    const request = executionRequest(sourceRoot, 'predicate', { inputDomains: [domain, domain] });
+    request.inputSampling = 'source-neighbors';
+    request.sourceRoots.unshift(otherRoot);
+    request.numRuns = 600;
+    const hashes = Object.entries(sources).map(([module, source]) => ({
+      module, sha256: createHash('sha256').update(source).digest('hex'),
+    }));
+
+    await executeProperty(request);
+    const property = await import(pathToFileURL(path.join(sourceRoot, 'properties.ts')).href);
+    const inputs: number[][] = property.inputs;
+    const samples = inputs.splice(0);
+
+    const { result } = await executeProperty(request);
+
+    assert.equal(samples.length, request.numRuns);
+    assert.deepEqual(inputs, samples);
+    assert.equal(result.status, 'success');
+    assert.deepEqual(result.sourceSampling, {
+      sources: hashes.slice(0, 3).map(source => ({ ...source, rootIndex: 1 })),
+      truncated: false,
+    });
+    assert.ok(samples.every(values => values.every(value => !Object.is(value, -0))));
+    assert.ok(!samples.some(([a, b]) => a === 82_757 && b === 82_757));
+    for (const anchor of [9001, -9001, 0x1234, -0x1234]) {
+      assert.ok(samples.some(([a, b]) => a === anchor && b === anchor));
+    }
+    assert.ok(samples.some(([a, b]) => a === 9001 && Math.abs(b! - a) === 1));
+  });
+});
+
+test('source selection reads entry points first, skips type imports and stops at the literal cap', async () => {
+  await withPropertyModule(async (sourceRoot) => {
+    const { sourceLiterals } = await import('../src/source-literals.js');
+    await writeFile(path.join(sourceRoot, 'properties.ts'), [
+      "import { type T } from './ignored';",
+      "export { values } from './values';",
+      'export const start = 10_000;',
+    ].join('\n'));
+    await writeFile(path.join(sourceRoot, 'pre.ts'), 'export const start = 20_000;');
+    await writeFile(path.join(sourceRoot, 'ignored.ts'), 'export type T = 99999;');
+    const numbers = Array.from({ length: 4100 }, (_, i) => i);
+    await writeFile(path.join(sourceRoot, 'values.ts'), 'export const values = [' + numbers.join(',') + '];');
+    const { manifest, sourceRoots } = executionRequest(sourceRoot, 'predicate', {
+      precondition: { module: 'pre.ts', exportName: 'admit', executionKind: 'sync' },
+    });
+
+    const { sampling, magnitudes } = await sourceLiterals(manifest, sourceRoots);
+
+    assert.deepEqual(sampling.sources.map(source => source.module), ['properties.ts', 'pre.ts', 'values.ts']);
+    assert.equal(sampling.truncated, true);
+    assert.deepEqual(magnitudes, [10000, 20000, ...numbers.slice(0, 4094)]);
+  });
+});
+
+test('source sampling leaves joint generators and nonnumeric properties unchanged', async () => {
+  await withPropertyModule(async (sourceRoot) => {
+    const boolean = executionRequest(sourceRoot, 'alwaysTrue', { inputDomain: { kind: 'boolean' } });
+    const joint = executionRequest(sourceRoot, 'alwaysTrue', {
+      inputDomains: [
+        { kind: 'array', element: { kind: 'boolean' }, minLength: 1, maxLength: 3 },
+        { kind: 'integer', min: 0, max: 2 },
+      ],
+    });
+    joint.manifest.generator = {
+      id: 'values.valid-index', kind: 'array-index', arrayInputIndex: 0, indexInputIndex: 1,
+    };
+
+    for (const request of [boolean, joint]) {
+      const ordinary = await executeProperty(request);
+      const biased = await executeProperty({ ...request, inputSampling: 'source-neighbors' });
+
+      assert.equal(biased.result.sourceSampling, undefined);
+      assert.deepEqual(semanticResult(biased.result), semanticResult(ordinary.result));
+    }
+  });
+});
+
+test('source neighbors reject a local dependency resolving outside the source root before evaluation', async () => {
+  await withPropertyModule(async (sourceRoot) => {
+    const target = path.join(sourceRoot, '..', 'outside.ts');
+    await writeFile(target, 'throw new Error("unexpected evaluation");');
+    await symlink(target, path.join(sourceRoot, 'link.ts'));
+    await writeFile(path.join(sourceRoot, 'properties.ts'), `
+      import './link.js';
+      export function predicate() { return true; }
+    `);
+    const request = executionRequest(sourceRoot, 'predicate');
+    request.inputSampling = 'source-neighbors';
+
+    await assert.rejects(executeProperty(request), error =>
+      error instanceof ProtocolError && error.code === 'entrypoint.module.outside-root');
+  });
+});
+
+test('source neighbors find local imports and preserve shrinking and seed/path replay', async () => {
+  await withPropertyModule(async (sourceRoot) => {
+    await writeFile(path.join(sourceRoot, 'limit.ts'), 'export const limit = 78_912;');
+    await writeFile(path.join(sourceRoot, 'properties.ts'), `
+      import { limit } from './limit';
+      export function predicate(x: number) { return x < limit / 2 || x > limit; }
+    `);
+    const request = executionRequest(sourceRoot, 'predicate', {
+      inputDomain: { kind: 'integer', min: 0, max: 2_000_000_000 },
+    });
+    request.inputSampling = 'source-neighbors';
+    request.numRuns = 150;
+
+    const { result } = await executeProperty(request);
+
+    assert.equal(result.failure?.kind, 'property');
+    assert.ok(result.numShrinks > 0);
+    assert.deepEqual(result.counterexample, [encodeJsValue(39_456)]);
     assert.ok(result.replayPath);
 
     const replay = await executeProperty({ ...request, seed: result.seed, replayPath: result.replayPath });
