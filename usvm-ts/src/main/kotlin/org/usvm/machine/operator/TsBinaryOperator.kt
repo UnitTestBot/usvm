@@ -1,5 +1,7 @@
 package org.usvm.machine.operator
 
+import io.ksmt.expr.KBvToFpExpr
+import io.ksmt.expr.KFp64Value
 import io.ksmt.sort.KFp64Sort
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.cast
@@ -1410,6 +1412,32 @@ sealed interface TsBinaryOperator {
             lhs: UExpr<KFp64Sort>,
             rhs: UExpr<KFp64Sort>,
         ): UExpr<KFp64Sort> {
+            val signedIntDividend = lhs as? KBvToFpExpr<*>
+            val literalDivisor = (rhs as? KFp64Value)?.value
+            val integerDivisor = literalDivisor?.toInt()
+            val hasExactInt32Operands = signedIntDividend != null && signedIntDividend.signed &&
+                signedIntDividend.value.sort == bv32Sort && integerDivisor != null && integerDivisor != 0 &&
+                literalDivisor == integerDivisor.toDouble()
+            if (hasExactInt32Operands) {
+                // This conversion to Number is exact for every signed 32-bit integer.
+                // Preserve JavaScript's negative zero for negative exact multiples.
+                val dividend = requireNotNull(signedIntDividend).value.asExpr(bv32Sort)
+                val divisor = mkBv(requireNotNull(integerDivisor))
+                val remainder = mkBvSignedRemExpr(dividend, divisor)
+                val zero = mkBv(0)
+                val isNegativeZero = mkAnd(mkBvSignedLessExpr(dividend, zero), mkEq(remainder, zero))
+
+                val negativeZero = mkFpZero(signBit = true, sort = fp64Sort)
+                val floatingRemainder = mkBvToFpExpr(
+                    sort = fp64Sort,
+                    roundingMode = fpRoundingModeSortDefaultValue(),
+                    value = remainder.asExpr(bv32Sort),
+                    signed = true,
+                )
+
+                return mkIte(condition = isNegativeZero, trueBranch = negativeZero, falseBranch = floatingRemainder)
+            }
+
             // IEEE remainder rounds the quotient to nearest; JavaScript truncates it toward zero.
             // Correct the nonzero IEEE result only when it has the opposite sign to the dividend.
             val remainder = mkFpRemExpr(lhs, rhs)
