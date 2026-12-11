@@ -180,14 +180,19 @@ internal class UsvmEdgeGuidance(
     fun rememberCrossing(state: TsState, resolveInputs: () -> List<JsConcreteValue>?) {
         if (feedback.nativeCrossingReplay == null || crossingCandidates.size >= feedback.crossingInputLimit) return
 
-        val pendingEdges = availableGoals().filterTo(linkedSetOf()) { it is Goal.Edge && it !in crossingSnapshots }
-        val crossed = traversedGoals(state, pendingEdges)
+        // An exact statement can be selected without an exact CFG edge (for example a switch arm).
+        // Snapshot at its site, without rescanning the path for every pending statement on every step.
+        val atSite = goalsBySite[state.currentStatement].orEmpty()
+        val pending = availableGoals().filterTo(linkedSetOf()) { goal ->
+            goal !in crossingSnapshots && (goal is Goal.Edge || goal in atSite)
+        }
+        val crossed = traversedGoals(state, pending)
         if (crossed.isEmpty()) return
 
         crossingSnapshots += crossed
         val inputs = resolveInputs()
         if (inputs == null) {
-            diagnostics += "Could not resolve the original inputs after a symbolic edge crossing"
+            diagnostics += "Could not resolve the original inputs at a symbolic coverage goal"
             return
         }
         crossingCandidates.getOrPut(inputs) { linkedSetOf() }.addAll(crossed)
