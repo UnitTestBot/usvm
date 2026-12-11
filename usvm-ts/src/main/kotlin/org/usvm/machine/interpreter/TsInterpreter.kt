@@ -48,6 +48,7 @@ import org.usvm.machine.TsEntryPointGuardResultStmt
 import org.usvm.machine.TsGraph
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsOptions
+import org.usvm.machine.TsStepFailure
 import org.usvm.machine.TsVirtualMethodCallStmt
 import org.usvm.machine.call.TsUnknownCallDispatcher
 import org.usvm.machine.call.TsUnknownCallFailureReason
@@ -104,11 +105,11 @@ class TsInterpreter(
 ) : UInterpreter<TsState>() {
 
     private val forkBlackList: UForkBlackList<TsState, EtsStmt> = UForkBlackList.createDefault()
-    internal var stepFailed: Boolean = false
+    internal var firstStepFailure: TsStepFailure? = null
         private set
 
     internal fun resetStepFailure() {
-        stepFailed = false
+        firstStepFailure = null
     }
 
     override fun step(state: TsState): StepResult<TsState> {
@@ -208,23 +209,30 @@ class TsInterpreter(
                 forkedStates = scope.stepResult().forkedStates,
                 originalStateAlive = true,
             )
+        } catch (e: NotImplementedError) {
+            // Kotlin TODO() throws an Error. Do not also catch VM errors or other fatal failures.
+            recordStepFailure(state, stmt, e)
         } catch (e: Exception) {
-            stepFailed = true
-            if (throwExceptionOnStepFailure) {
-                throw e
-            }
-
-            logger.error {
-                "Exception: $e\n${e.stackTrace.take(5).joinToString("\n") { "    $it" }}"
-            }
-
-            // Preserve the failed prefix and any forks whose callbacks already completed.
-            // The machine stops this state separately from unsupported or returned paths.
-            state.engineFailureReason = "${e::class.java.name}: ${e.message}"
-            return scope.stepResult()
+            recordStepFailure(state, stmt, e)
         }
 
         return scope.stepResult()
+    }
+
+    private fun recordStepFailure(state: TsState, stmt: EtsStmt, failure: Throwable) {
+        if (throwExceptionOnStepFailure) throw failure
+
+        if (firstStepFailure == null) {
+            firstStepFailure = TsStepFailure(errorType = failure.javaClass.name, statement = stmt)
+        }
+
+        logger.error {
+            "Exception: $failure\n${failure.stackTrace.take(5).joinToString("\n") { "    $it" }}"
+        }
+
+        // Preserve the failed prefix and any forks whose callbacks already completed.
+        // The machine stops this state separately from unsupported or returned paths.
+        state.engineFailureReason = "${failure.javaClass.name}: ${failure.message}"
     }
 
     private fun visitVirtualMethodCall(scope: TsStepScope, stmt: TsVirtualMethodCallStmt) = with(ctx) {
