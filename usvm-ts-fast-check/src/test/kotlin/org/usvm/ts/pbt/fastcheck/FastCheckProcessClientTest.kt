@@ -143,8 +143,13 @@ class FastCheckProcessClientTest {
                 val coverage = assertNotNull(result.coverage)
                 assertEquals(1, coverage.admittedInvocations)
                 val file = coverage.files.single()
-                val hits = file.statements.associate { statement -> statement.location.start.line to statement.hits }
+                val hits = file.statements.filter { it.location.start.column == 0 }
+                    .associate { statement -> statement.location.start.line to statement.hits }
                 assertScopedStatementHits(source, hits)
+                val inlineLine = source.lines().indexOfFirst { it.contains("same line, untaken") } + 1
+                val inlineBody = file.statements.single { it.location.start.line == inlineLine }
+                assertEquals(0L, inlineBody.hits)
+                assertEquals(source.lines()[inlineLine - 1].indexOf("trace.push"), inlineBody.location.start.column)
                 assertTrue(coverage.diagnostics.any { it.code == FastCheckDiagnosticCode.COVERAGE_STATEMENT_PARTIAL })
                 val branchTimedOut = coverage.diagnostics.any {
                     it.code == FastCheckDiagnosticCode.COVERAGE_COLLECTION_TIMEOUT

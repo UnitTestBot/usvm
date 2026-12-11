@@ -6,10 +6,14 @@ import ts from 'typescript';
 export interface AdmittedStatementLines {
   path: string;
   hits: Record<number, number>;
+  inlineBodies: {
+    location: { start: { line: number; column: number }; end: { line: number; column: number } };
+    hits: number;
+  }[];
   partial: boolean;
 }
 
-/** V8 range evidence at mapped TypeScript statement starts, aggregated by source line. */
+/** V8 evidence for source lines and separately mapped inline bodies. */
 export function admittedStatementLines(
   script: Profiler.ScriptCoverage,
   generatedSource: string,
@@ -49,9 +53,14 @@ export function admittedStatementLines(
   const scriptCount = scopeCount(scriptOwners);
   const matchedFunctions = new Set(scriptOwners);
   const owners: Interval<(offset: number) => number | undefined>[] = [];
+  const generatedThenStarts = new Set<number>();
   let unmatchedObservedFunction = false;
 
   function collectOwners(node: ts.Node): void {
+    if (ts.isIfStatement(node) && ts.isExpressionStatement(node.thenStatement)) {
+      generatedThenStarts.add(node.thenStatement.getStart(generated));
+    }
+
     if (ts.isFunctionLike(node) && 'body' in node && node.body !== undefined) {
       const start = node.getStart(generated);
       const bodyStart = node.body.getStart(generated);
@@ -91,7 +100,26 @@ export function admittedStatementLines(
   const ownerAt = innermostAt(owners);
 
   const lines = new Map<number, number | undefined>();
+  const inlineBodies: AdmittedStatementLines['inlineBodies'] = [];
   const lineStarts = generated.getLineStarts();
+
+  // The condition can run without the body. Use the body's own source range
+  // on both misses and hits so a later replay can confirm the same goal.
+  function recordInlineBody(anchor: ts.Node, offset: number, hits: number): void {
+    if (!generatedThenStarts.has(offset) || !ts.isExpressionStatement(anchor)) return;
+    const parent = anchor.parent;
+    if (!ts.isIfStatement(parent) || parent.thenStatement !== anchor) return;
+
+    const guard = original.getLineAndCharacterOfPosition(parent.getStart(original));
+    const start = original.getLineAndCharacterOfPosition(anchor.getStart(original));
+    const end = original.getLineAndCharacterOfPosition(anchor.getEnd());
+    if (guard.line !== start.line || end.line !== start.line) return;
+
+    const line = start.line + 1;
+    const location = { start: { line, column: start.character }, end: { line, column: end.character } };
+    inlineBodies.push({ location, hits });
+  }
+
   function visit(node: ts.Node): void {
     const isRuntimeStatement = ts.isStatement(node) && !ts.isBlock(node) && !ts.isDeclarationStatement(node);
     const isConciseArrowBody = node.parent !== undefined && ts.isArrowFunction(node.parent) && node.parent.body === node && !ts.isBlock(node);
@@ -112,6 +140,8 @@ export function admittedStatementLines(
             const offset = lineStart + mapped.column;
             const countInScope = ownerAt(offset) ?? scriptCount;
             count = countInScope(offset);
+
+            if (count !== undefined) recordInlineBody(anchor, offset, count);
           }
         }
       }
@@ -129,7 +159,7 @@ export function admittedStatementLines(
   for (const [line, count] of lines) {
     if (count !== undefined) hits[line] = count;
   }
-  return { path, hits, partial: Object.keys(hits).length !== lines.size };
+  return { path, hits, inlineBodies, partial: Object.keys(hits).length !== lines.size };
 }
 
 function scopeCount(candidates: Profiler.FunctionCoverage[]): (offset: number) => number | undefined {

@@ -2,11 +2,14 @@ package org.usvm.ts.pbt.fastcheck
 
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.usvm.ts.pbt.FastCheckDiagnosticCode
 import org.usvm.ts.pbt.backend.CoverageScope
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.backend.PropertyRunStatus
+import org.usvm.ts.pbt.backend.SourcePosition
+import org.usvm.ts.pbt.backend.SourceRange
 import org.usvm.ts.pbt.manifest.toManifest
 import org.usvm.ts.pbt.model.BooleanDomain
 import org.usvm.ts.pbt.model.PropertyDefinition
@@ -14,6 +17,7 @@ import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.model.PropertyInput
 import org.usvm.ts.pbt.model.TypeScriptEntryPoint
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.readText
@@ -23,6 +27,67 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class FastCheckStatementConversionTest {
+    @Test
+    fun `inline assignments have separate counts with and without a following statement`(@TempDir directory: Path) {
+        val property = PropertyDefinition(
+            id = PropertyId("example.inline-statements"),
+            inputs = listOf(PropertyInput(name = "value", domain = BooleanDomain)),
+            predicate = TypeScriptEntryPoint(module = "property.ts", exportName = "predicate"),
+        )
+        val configuration = PropertyRunConfiguration(
+            seed = 42,
+            numRuns = 1,
+            timeoutMillis = 5_000,
+            coverageRequest = PropertyCoverageRequest(
+                scopes = setOf(CoverageScope.PROPERTY_ENTRY_POINTS),
+                admittedOnly = true,
+            ),
+        )
+        val backend = FastCheckBackend(sourceRoots = listOf(directory))
+
+        for (taken in listOf(false, true)) {
+            val source = """
+                class Box {
+                    height = 1;
+                    depth = 1;
+                    clean(value: boolean) {
+                        if (value) this.height = 0;
+                        if (value) this.depth = 0;
+                    }
+                }
+                export function predicate(_input: boolean): boolean {
+                    const box = new Box();
+                    box.clean(false);
+                    box.clean($taken);
+                    const expected = $taken ? 0 : 1;
+                    return box.height === expected && box.depth === expected;
+                }
+            """.trimIndent()
+            directory.resolve("property.ts").writeText(source)
+
+            val result = backend.run(property, configuration)
+
+            assertEquals(PropertyRunStatus.SUCCESS, result.status)
+            val statements = assertNotNull(result.coverage).files.single().statements
+            assertEquals(statements.size, statements.distinctBy { it.statementId }.size)
+            val expectedHits = if (taken) 1L else 0L
+            for (body in listOf("this.height = 0;", "this.depth = 0;")) {
+                val range = inlineRange(source, body)
+                assertEquals(expectedHits, statements.single { it.location == range }.hits, body)
+            }
+        }
+    }
+
+    private fun inlineRange(source: String, body: String): SourceRange {
+        val lines = source.lines()
+        val index = lines.indexOfFirst { it.contains(body) }
+        val column = lines[index].indexOf(body)
+        return SourceRange(
+            start = SourcePosition(line = index + 1, column = column),
+            end = SourcePosition(line = index + 1, column = column + body.length),
+        )
+    }
+
     @Test
     fun `large TypeScript statement reports use the remaining coverage budget`() {
         val directory = createTempDirectory(prefix = "large-admitted-statements-")
