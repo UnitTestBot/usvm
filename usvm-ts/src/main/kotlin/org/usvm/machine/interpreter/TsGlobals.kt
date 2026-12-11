@@ -8,6 +8,7 @@ import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.utils.DEFAULT_ARK_CLASS_NAME
 import org.jacodb.ets.utils.DEFAULT_ARK_METHOD_NAME
+import org.jacodb.ets.utils.getDeclaredLocals
 import org.usvm.UBoolSort
 import org.usvm.UHeapRef
 import org.usvm.collection.field.UFieldLValue
@@ -40,6 +41,17 @@ fun EtsFile.getGlobals(): List<EtsLocal> {
         .filterIsInstance<EtsAssignStmt>()
         .mapNotNull { it.lhv as? EtsLocal }
         .distinct()
+}
+
+/** Implicit globals also appear in the frontend's local list, but have no source declaration. */
+internal fun EtsMethod.isUnboundGlobal(name: String): Boolean {
+    val file = enclosingClass?.declaringFile ?: return false
+    val sourceBinding = parameters.any { it.name == name } ||
+        getDeclaredLocals().any { it.name == name } ||
+        file.getGlobals().any { it.name == name } ||
+        file.importInfos.any { it.name == name }
+
+    return !sourceBinding
 }
 
 private fun TsContext.mkGlobalsInitializedFlag(

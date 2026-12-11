@@ -358,7 +358,7 @@ private fun TsState.mathRound(value: UExpr<KFp64Sort>): UExpr<KFp64Sort> = with(
     mkIte(preserveInput, value, signedRounded)
 }
 
-private const val MAX_SAFE_INTEGER: Double = 9_007_199_254_740_991.0
+internal const val MAX_SAFE_INTEGER: Double = 9_007_199_254_740_991.0
 private const val NEGATIVE_ZERO: Double = -0.0
 private const val ROUNDING_THRESHOLD: Double = 0.5
 private const val ROUNDING_INCREMENT: Double = 1.0

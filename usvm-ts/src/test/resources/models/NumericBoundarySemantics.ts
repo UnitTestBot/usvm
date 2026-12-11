@@ -2,6 +2,25 @@
 // noinspection JSUnusedGlobalSymbols
 
 export class NumericBoundarySemantics {
+    safeIntegerLimit(positive: boolean): number {
+        if (positive) return Number.MAX_SAFE_INTEGER;
+        return Number.MIN_SAFE_INTEGER;
+    }
+
+    shadowedNumberLimit(): number {
+        const Number = { MAX_SAFE_INTEGER: 17 };
+        return Number.MAX_SAFE_INTEGER;
+    }
+
+    typedNumberLimit(): number {
+        const custom: any = { MIN_SAFE_INTEGER: -23 };
+        return this.readLimit(custom);
+    }
+
+    private readLimit(Number: typeof globalThis.Number): number {
+        return Number.MIN_SAFE_INTEGER;
+    }
+
     mixedNumericUndefinedLiteral(): number {
         const values: any[] = [123, undefined];
         return values[0] === 123 && values[1] === undefined ? 1 : 0;
