@@ -9,10 +9,9 @@ import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsPtrCallExpr
 import org.jacodb.ets.model.EtsStringType
 import org.jacodb.ets.model.EtsValue
-import org.jacodb.ets.utils.getDeclaredLocals
 import org.usvm.UExpr
 import org.usvm.machine.TsRuntimeFeatureLimitationReason
-import org.usvm.machine.interpreter.getGlobals
+import org.usvm.machine.interpreter.isUnboundGlobal
 
 /** Recognize the implicit builtin, excluding source bindings with the same lib declaration type. */
 internal fun TsExprResolver.isBuiltInStringConverter(expr: EtsPtrCallExpr): Boolean {
@@ -37,13 +36,7 @@ internal fun TsExprResolver.isBuiltInStringConverter(expr: EtsPtrCallExpr): Bool
         parameter.type == EtsAnyType && parameter.isOptional && !parameter.isRest
     if (!builtinSignature) return false
 
-    val file = method.enclosingClass?.declaringFile ?: return false
-    val sourceBinding = method.parameters.any { it.name == pointer.name } ||
-        method.getDeclaredLocals().any { it.name == pointer.name } ||
-        file.getGlobals().any { it.name == pointer.name } ||
-        file.importInfos.any { it.name == pointer.name }
-
-    return !sourceBinding
+    return method.isUnboundGlobal(pointer.name)
 }
 
 /** String identity and existing exact primitive conversions; broader ToPrimitive remains explicit. */

@@ -32,8 +32,11 @@ import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isFalse
 import org.usvm.isTrue
 import org.usvm.machine.TsContext
+import org.usvm.machine.call.intrinsic.MAX_SAFE_INTEGER
+import org.usvm.machine.call.isBuiltinGlobalType
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.interpreter.ensureStaticsInitialized
+import org.usvm.machine.interpreter.isUnboundGlobal
 import org.usvm.machine.types.EtsAuxiliaryType
 import org.usvm.machine.types.EtsFakeType
 import org.usvm.machine.types.TsUnresolvedValue
@@ -66,6 +69,9 @@ internal fun TsExprResolver.handleInstanceFieldRef(
     }
 
     val instanceLocal = value.instance
+
+    val safeIntegerLimit = readSafeIntegerLimit(value)
+    if (safeIntegerLimit != null) return mkFp64(safeIntegerLimit)
 
     // Resolve the instance.
     val rawInstance: UHeapRef = run {
@@ -117,6 +123,22 @@ internal fun TsExprResolver.handleInstanceFieldRef(
 
     // Read the field.
     return resolveField(scope, instanceLocal, instance, value.field, hierarchy)
+}
+
+private fun TsExprResolver.readSafeIntegerLimit(value: EtsInstanceFieldRef): Double? {
+    val limit = when (value.field.name) {
+        "MAX_SAFE_INTEGER" -> MAX_SAFE_INTEGER
+        "MIN_SAFE_INTEGER" -> -MAX_SAFE_INTEGER
+        else -> return null
+    }
+
+    val owner = value.instance
+    val nativeField = owner.name == "Number" && owner.type.isBuiltinGlobalType(expectedName = "Number") &&
+        value.field.enclosingClass == EtsClassSignature.UNKNOWN && value.field.type == EtsNumberType
+    if (!nativeField) return null
+
+    val method = scope.calcOnState { lastEnteredMethod }
+    return limit.takeIf { method.isUnboundGlobal(owner.name) }
 }
 
 internal fun TsContext.resolveField(
