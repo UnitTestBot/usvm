@@ -33,6 +33,24 @@ class NumericBoundarySemanticsTest : TsMethodTestRunner() {
     override val scene = EtsScene(listOf(sourceFile))
 
     @Test
+    fun `native Number exposes both safe integer limits`() {
+        val limit = 9_007_199_254_740_991.0
+
+        discoverProperties<TsTestValue.TsBoolean, TsTestValue.TsNumber>(
+            method = method("safeIntegerLimit"),
+            { positive, result -> positive.value && result.number == limit },
+            { positive, result -> !positive.value && result.number == -limit },
+            invariants = arrayOf({ positive, result -> result.number == if (positive.value) limit else -limit }),
+        )
+    }
+
+    @Test
+    fun `local and parameter bindings named Number keep their own limits`() {
+        discoverNumber("shadowedNumberLimit", expected = 17.0)
+        discoverNumber("typedNumberLimit", expected = -23.0)
+    }
+
+    @Test
     fun `allocated arrays preserve mixed runtime kinds and aliases`() {
         discoverNumber("mixedNumericUndefinedLiteral", expected = 1.0)
         discoverNumber("mixedBooleanNullLiteral", expected = 1.0)
