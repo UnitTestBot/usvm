@@ -12,7 +12,7 @@ data class UsvmCoverageFeedback(
     val initialCoverage: PropertyCoverageArtifact?,
     val nativeReplay: ((inputs: List<JsConcreteValue>) -> WitnessNativeReplay?)? = null,
     val replay: (inputs: List<JsConcreteValue>) -> PropertyRunResult? = { null },
-    /** Also replay original inputs available on paths that have crossed an edge and remain in progress. */
+    /** Also replay original inputs available at edges or enabled statement goals on unfinished paths. */
     val nativeCrossingReplay: ((List<JsConcreteValue>, List<UsvmCompletedInput>) -> WitnessNativeReplay?)? = null,
     val crossingInputLimit: Int = 0,
     /** Also guide on exactly mapped source statement records with zero native hits. */

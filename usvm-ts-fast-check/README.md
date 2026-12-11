@@ -77,3 +77,12 @@ Run the backend checks with:
 env -u ARKANALYZER_DIR ETS_IR_PROVIDER=ts-frontend \
   ./gradlew --no-daemon :usvm-ts-fast-check:check
 ```
+
+### Coverage from unfinished paths
+
+In a coverage feedback campaign, set `completedInputLimit` above zero to retain bounded crossing
+candidates. With `statementCoverageFeedback` enabled this also applies to exactly mapped, unhit
+statements, including switch arms without an exact CFG edge. An original input captured at a
+selected site may survive a later search cutoff. Completed inputs and the original violation
+take precedence. Only a timely, admitted replay of the original predicate with a matching native
+hit can confirm the goal. Inspect `symbolicGoalReplays` separately from completed symbolic inputs.
