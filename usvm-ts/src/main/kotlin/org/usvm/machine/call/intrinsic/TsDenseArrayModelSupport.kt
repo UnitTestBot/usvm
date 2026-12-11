@@ -11,6 +11,7 @@ import org.usvm.machine.call.TsEtsIrUnknownCallModelDomainGuard
 import org.usvm.machine.call.TsEtsIrUnknownCallModelInputAdapter
 import org.usvm.machine.call.TsUnknownCall
 import org.usvm.machine.call.resolvedInstanceInputs
+import org.usvm.machine.expr.isNativeBoolean
 import org.usvm.machine.state.TsState
 import org.usvm.util.arrayStorageType
 import org.usvm.util.mkArrayLengthLValue
@@ -50,7 +51,10 @@ internal object TsDenseArrayModelSupport {
         val arguments = call.arguments.map { it.resolved ?: return@TsEtsIrUnknownCallModelInputAdapter null }
         val callback = arguments.firstOrNull() as? UConcreteHeapRef
             ?: return@TsEtsIrUnknownCallModelInputAdapter null
-        if (callback !in state.associatedFunction) return@TsEtsIrUnknownCallModelInputAdapter null
+        val isNativeBooleanFilter = call.callee.name == "filter" && state.ctx.isNativeBoolean(callback)
+        if (callback !in state.associatedFunction && !isNativeBooleanFilter) {
+            return@TsEtsIrUnknownCallModelInputAdapter null
+        }
         val thisArgument = arguments.getOrNull(1) ?: state.ctx.mkUndefinedValue()
         if (thisArgument != state.ctx.mkUndefinedValue()) return@TsEtsIrUnknownCallModelInputAdapter null
 

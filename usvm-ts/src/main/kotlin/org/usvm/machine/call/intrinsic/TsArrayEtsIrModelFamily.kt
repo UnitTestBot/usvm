@@ -27,6 +27,7 @@ import org.usvm.machine.call.TsUnknownCallModelSuccessor
 import org.usvm.machine.call.TsUnknownCallTarget
 import org.usvm.machine.call.loadBundledEtsIrUnknownCallModelArtifact
 import org.usvm.machine.call.resolvedInstanceInputs
+import org.usvm.machine.expr.isNativeBoolean
 import org.usvm.machine.expr.mkFpToUint32AfterValidation
 import org.usvm.machine.expr.mkValidArrayLength
 import org.usvm.machine.state.TsState
@@ -62,8 +63,10 @@ internal val trackedArrayDomain = TsEtsIrUnknownCallModelDomainGuard { state, ca
 private val strictCallbackDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
     val callback = inputs.getOrNull(1) as? UConcreteHeapRef
     val callbackMethod = callback?.let { state.associatedFunction[it]?.method }
+    val isNativeBooleanFilter = call.callee.name == "filter" &&
+        callback != null && state.ctx.isNativeBoolean(callback)
     // Sloppy functions receive the global object for an omitted thisArg.
-    if (callbackMethod?.isStrictMode != true) {
+    if (callbackMethod?.isStrictMode != true && !isNativeBooleanFilter) {
         return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
     }
 
@@ -342,6 +345,8 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             inputAdapter = arrayConstructorAdapter,
             requiredModelIds = setOf(PRIMITIVE_ALLOCATE_ID),
         )
+        val includesAdapter = includesSearchAdapter(optionalFromIndexAdapter)
+        val includesDomain = includesSearchDomain(arrayDomain)
 
         listOf(
             arrayConstructorModel,
@@ -382,7 +387,8 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             sourceModel(
                 id = "ts.array.includes",
                 methodName = "includes",
-                inputAdapter = optionalFromIndexAdapter,
+                inputAdapter = includesAdapter,
+                domainGuard = includesDomain,
             ),
             sourceModel(
                 id = "ts.array.lastIndexOf",

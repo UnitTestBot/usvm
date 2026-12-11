@@ -194,9 +194,9 @@ class CallFallbackBaselineTest {
     }
 
     @Test
-    fun `native Boolean conversion is an unresolved pointer call that prunes the state`() {
-        assertPointerCall("booleanConverterPrunes")
-        assertFalse(reachesReturn("booleanConverterPrunes"))
+    fun `native Boolean conversion applies truthiness without stopping the state`() {
+        assertPointerCall("booleanConverterUsesTruthiness")
+        assertTrue(reachesReturn("booleanConverterUsesTruthiness"))
     }
 
     @Test

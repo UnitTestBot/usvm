@@ -121,11 +121,21 @@ class TsSequenceEtsIrModelTest {
     }
 
     @Test
-    fun `typed default searches fall back without array presence metadata`() {
-        val result = analyze(methodName = "numericDefaultSearchFallsBack")
+    fun `includes finds zero in a numeric literal with known slots`() {
+        val result = analyze(methodName = "numericDefaultSearchInLiteral")
+
+        assertTrue(assertIs<TsTestValue.TsBoolean>(result.values.single()).value)
+        assertTrue("ts.array.includes" in result.modelIds)
+    }
+
+    @Test
+    fun `search for numeric zero on an input with unknown slot presence stays residual`() {
+        val result = analyze(methodName = "numericDefaultSearchInInput")
 
         assertTrue(result.values.isEmpty())
-        assertEquals(TsUnknownCallOutcome.PATH_STOPPED, result.events.last().outcome)
+        val event = result.events.single()
+        assertEquals("includes", event.callee.name)
+        assertEquals(TsUnknownCallOutcome.PATH_STOPPED, event.outcome)
     }
 
     @Test
@@ -188,21 +198,20 @@ class TsSequenceEtsIrModelTest {
     }
 
     @Test
-    fun `numeric holes reject includes undefined without presence metadata`() {
-        val result = analyze(methodName = "numericHoleDoesNotIncludeUndefined")
+    fun `includes finds undefined in a known numeric hole`() {
+        val result = analyze(methodName = "numericHoleIncludesUndefined")
 
-        assertTrue(result.values.isEmpty())
-        assertEquals(TsUnknownCallOutcome.PATH_STOPPED, result.events.last().outcome)
+        assertTrue(assertIs<TsTestValue.TsBoolean>(result.values.single()).value)
+        assertTrue("ts.array.includes" in result.modelIds)
     }
 
     @Test
-    fun `symbolic typed-default search uses residual fallback`() {
+    fun `no symbolic number matches a known numeric hole`() {
         val result = analyze(methodName = "numericHoleWithSymbolicSearch")
 
-        assertTrue(result.values.isNotEmpty())
-        assertTrue(result.values.all { value -> !assertIs<TsTestValue.TsBoolean>(value).value })
-        assertTrue(result.events.any { it.outcome == TsUnknownCallOutcome.MODEL_APPLIED })
-        assertTrue(result.events.any { it.outcome == TsUnknownCallOutcome.PATH_STOPPED })
+        assertEquals(setOf(TsTestValue.TsBoolean(value = false)), result.values.toSet())
+        assertTrue("ts.array.includes" in result.modelIds)
+        assertTrue(result.events.all { it.outcome == TsUnknownCallOutcome.MODEL_APPLIED })
     }
 
     @Test

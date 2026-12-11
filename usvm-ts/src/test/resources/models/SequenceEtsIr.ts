@@ -88,8 +88,12 @@ export class SequenceEtsIr {
         return [NaN].includes(NaN);
     }
 
-    numericDefaultSearchFallsBack(): boolean {
+    numericDefaultSearchInLiteral(): boolean {
         return [0].includes(0);
+    }
+
+    numericDefaultSearchInInput(values: number[]): boolean {
+        return values.includes(0);
     }
 
     arrayOffsetsAreNormalized(): number {
@@ -136,7 +140,7 @@ export class SequenceEtsIr {
         return values.indexOf(0);
     }
 
-    numericHoleDoesNotIncludeUndefined(): boolean {
+    numericHoleIncludesUndefined(): boolean {
         const values = new Array<number>(1);
         return values.includes(undefined);
     }

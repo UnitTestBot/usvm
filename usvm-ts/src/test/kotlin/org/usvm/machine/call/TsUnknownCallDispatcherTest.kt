@@ -410,9 +410,9 @@ class TsUnknownCallDispatcherTest {
                 reachesReturn = true,
             ),
             Case(
-                "booleanConverterPrunes",
-                TsUnknownCallFailureReason.POINTER_TARGET_NOT_FOUND,
-                reachesReturn = false,
+                "booleanConverterUsesTruthiness",
+                reasons = emptyList(),
+                reachesReturn = true,
             ),
         )
 

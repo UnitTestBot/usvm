@@ -85,6 +85,7 @@ import org.jacodb.ets.model.EtsType
 import org.jacodb.ets.model.EtsTypeOfExpr
 import org.jacodb.ets.model.EtsUnaryExpr
 import org.jacodb.ets.model.EtsUnaryPlusExpr
+import org.jacodb.ets.model.EtsUnclearRefType
 import org.jacodb.ets.model.EtsUndefinedConstant
 import org.jacodb.ets.model.EtsUnionType
 import org.jacodb.ets.model.EtsUnknownType
@@ -1376,6 +1377,8 @@ class TsExprResolver(
 
             is TsMethodResult.NoCall -> {
                 val ptr = resolveCallPointer(expr.ptr) ?: return null
+                if (isNativeBoolean(ptr)) return callNativeBoolean(expr.args)
+
                 val captured = (ptr as? UConcreteHeapRef)?.let { scope.calcOnState { capturedInstanceCalls[it] } }
                 if (captured != null) return handleCapturedInstanceCall(expr, captured)
 
@@ -1879,7 +1882,9 @@ class TsSimpleValueResolver(
         }
 
         val currentMethod = scope.calcOnState { lastEnteredMethod }
-        if (local !in currentMethod.getDeclaredLocals() && local.type is EtsFunctionType) {
+        val isGlobalThis = local.name == "globalThis" && (local.type as? EtsUnclearRefType)?.name == local.name
+        val mayBeBuiltin = isGlobalThis || local.type is EtsFunctionType
+        if (mayBeBuiltin && local !in currentMethod.getDeclaredLocals()) {
             val currentFile = currentMethod.enclosingClass?.declaringFile
             val defaultClass = currentFile?.classes?.firstOrNull { it.name == DEFAULT_ARK_CLASS_NAME }
             val defaultMethod = defaultClass?.methods?.firstOrNull { it.name == DEFAULT_ARK_METHOD_NAME }
@@ -1889,11 +1894,25 @@ class TsSimpleValueResolver(
             val hasSourceBinding = isParameter || isGlobal || isImported
             if (hasSourceBinding) return resolveLocal(local)
 
+            // A symbolic local would let writes through globalThis silently bypass built-in bindings.
+            if (isGlobalThis) {
+                scope.doWithState { terminateAsUnsupported(reason = "The globalThis object is not modeled") }
+                return null
+            }
+
             if (local.name == "Symbol") {
                 throw UnsupportedOperationException("Builtin Symbol values are not modeled")
             }
 
             if (local.name == "Math") return resolveLocal(local)
+
+            val nativeBoolean = ctx.nativeBooleanGlobal(scope, local, currentMethod)
+            if (nativeBoolean != null) {
+                if (!ctx.booleanBindingWasWritten(scope, nativeBoolean)) return nativeBoolean
+
+                scope.doWithState { terminateAsUnsupported(reason = "The Boolean binding may have been replaced") }
+                return null
+            }
 
             val sdkConstructor = ctx.scene.sdkConstructorForGlobal(local)
             if (sdkConstructor != null) return ctx.classConstructorRef(sdkConstructor.signature, scope)
