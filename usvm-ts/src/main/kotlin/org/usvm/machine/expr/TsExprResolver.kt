@@ -369,7 +369,7 @@ class TsExprResolver(
             val referenceGuard = if (value.isFakeObject()) value.getFakeType(scope).refTypeExpr else trueExpr
             val valid = mkOr(mkNot(referenceGuard), mkNotNullOrUndefined(reference))
             scope.fork(valid, blockOnFalseState = {
-                throwException("Cannot convert null or undefined to object")
+                this.throwTypeError()
             }) ?: return null
         }
         value

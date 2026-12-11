@@ -64,6 +64,7 @@ import org.usvm.machine.expr.handleAssignToInstanceField
 import org.usvm.machine.expr.handleAssignToLocal
 import org.usvm.machine.expr.handleAssignToProperty
 import org.usvm.machine.expr.handleAssignToStaticField
+import org.usvm.machine.expr.handleCopyDataProperties
 import org.usvm.machine.expr.handleDefineDataProperty
 import org.usvm.machine.expr.mkTruthyExpr
 import org.usvm.machine.expr.normalizeThrownValue
@@ -184,13 +185,11 @@ class TsInterpreter(
                 is EtsReturnStmt -> visitReturnStmt(scope, stmt)
                 is EtsAssignStmt -> visitAssignStmt(scope, stmt)
                 is EtsDefineDataPropertyStmt -> visitDefineDataProperty(scope, stmt)
-                is EtsDefineAccessorStmt, is EtsCopyDataPropertiesStmt -> {
-                    throw UnsupportedOperationException("Unsupported frontend statement: $stmt")
-                }
+                is EtsCopyDataPropertiesStmt -> visitCopyDataProperties(scope, stmt)
                 is EtsCallStmt -> visitCallStmt(scope, stmt)
                 is EtsThrowStmt -> visitThrowStmt(scope, stmt)
                 is EtsNopStmt -> visitNopStmt(scope, stmt)
-                is EtsRawStmt -> {
+                is EtsDefineAccessorStmt, is EtsRawStmt -> {
                     throw UnsupportedOperationException("Unsupported frontend statement: $stmt")
                 }
                 else -> {
@@ -734,6 +733,12 @@ class TsInterpreter(
                 error("LHV of type ${lhv::class.java} is not supported in %dflt::%dflt: $lhv")
             }
         }
+    }
+
+    private fun visitCopyDataProperties(scope: TsStepScope, stmt: EtsCopyDataPropertiesStmt) {
+        exprResolverWithScope(scope).handleCopyDataProperties(stmt) ?: return
+        val nextStmt = stmt.nextStmt ?: return
+        scope.doWithState { newStmt(nextStmt) }
     }
 
     private fun visitDefineDataProperty(scope: TsStepScope, stmt: EtsDefineDataPropertyStmt) {
