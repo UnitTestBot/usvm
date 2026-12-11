@@ -54,10 +54,22 @@ class UsvmEdgeFeedbackContractTest {
         val positiveSearch = search(property, positive.coverage) { null }
         val negativeSearch = search(property, negative.coverage) { null }
 
-        val positiveSelection = assertNotNull(positiveSearch.edgeGuidance).selections
-            .first { it.pendingStates > 1 && it.distance == 0 }
-        val negativeSelection = assertNotNull(negativeSearch.edgeGuidance).selections
-            .first { it.pendingStates > 1 && it.distance == 0 }
+        val traces = listOf(assertNotNull(positiveSearch.edgeGuidance), assertNotNull(negativeSearch.edgeGuidance))
+        val reroutes = traces.sumOf { trace ->
+            val counts = assertNotNull(trace.selectionCounts)
+            val changed = trace.selections.count { decision ->
+                decision.coverageTurnHeadId != null && decision.coverageTurnHeadId != decision.stateId
+            }
+
+            assertEquals(0, trace.omittedSelections)
+            assertEquals(changed.toLong(), counts.multiStateReroutes)
+            assertTrue(counts.singleStateCoverageTurns > 0)
+            counts.multiStateReroutes
+        }
+        assertTrue(reroutes > 0)
+
+        val positiveSelection = traces.first().selections.first { it.pendingStates > 1 && it.distance == 0 }
+        val negativeSelection = traces.last().selections.first { it.pendingStates > 1 && it.distance == 0 }
         assertEquals(false, positiveSelection.goal?.outcome)
         assertEquals(true, negativeSelection.goal?.outcome)
         assertTrue(positiveSelection.goal in positiveSelection.traversedGoals)
@@ -112,7 +124,9 @@ class UsvmEdgeFeedbackContractTest {
         val roots = listOf(root)
         val backend = FastCheckBackend(sourceRoots = roots)
         val scene = loadEtsProjectAutoConvert(root, provider = EtsIrProvider.TS_FRONTEND)
-        val property = property().copy(predicate = TypeScriptEntryPoint(module = "predicate.ts", exportName = "property"))
+        val property = property().copy(
+            predicate = TypeScriptEntryPoint(module = "predicate.ts", exportName = "property"),
+        )
         val initial = backend.run(property, configuration)
         val manifest = property.toManifest()
         val mapping = PropertyEtsMapper(scene = scene, sourceRoots = roots).map(manifest, initial.coverage)
@@ -243,6 +257,11 @@ class UsvmEdgeFeedbackContractTest {
             val result = search(property, evidence) { error("No exact goals should request replay") }
 
             val trace = assertNotNull(result.edgeGuidance)
+            val counts = assertNotNull(trace.selectionCounts)
+
+            assertTrue(counts.multiStateFallbacks > 0)
+            assertEquals(0L, counts.multiStateReroutes)
+            assertEquals(0L, counts.multiStateAgreements)
             assertEquals(status, trace.evidenceStatus)
             assertTrue(trace.initialGoals.isEmpty())
             assertTrue(trace.initialCovered.isEmpty())

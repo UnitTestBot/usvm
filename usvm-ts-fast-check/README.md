@@ -52,7 +52,14 @@ as uncovered after that limit. At least half of scheduling turns remain availabl
 
 Inspect `run.symbolic?.edgeGuidance` for initial coverage/goals, actual selected states and traversed goals,
 evidence revisions, replay outcomes/additions, remaining goals and diagnostics. Selection history is bounded to
-4096 entries with an explicit omitted count. `run.elapsedMillis` and `run.budgetMillis` report the shared wall-time
+4096 entries with an explicit omitted count. The five counters in `selectionCounts` include omitted turns.
+Scheduled original turns and single-state coverage turns are counted separately. On a coverage turn with
+multiple states, a missing goal counts as a fallback. Otherwise the selected state either agrees with the BFS
+head or differs from it (a reroute). Each recorded coverage turn includes the pre-rotation `coverageTurnHeadId`.
+This comparison describes the current queue. Use a separate sequential run to measure end-to-end gains.
+Older artifacts have unknown counts.
+
+`run.elapsedMillis` and `run.budgetMillis` report the shared wall-time
 budget; replay entries report native replay costs. FastCheck receives at most one third of the total budget.
 After frontend preparation, one third of the remaining time is reserved for final witness replay and shrinking;
 feedback replays use at most one third of the symbolic allocation. Mapping, startup, search and replay use the

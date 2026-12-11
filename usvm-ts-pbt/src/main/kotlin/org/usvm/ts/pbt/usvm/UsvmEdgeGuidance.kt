@@ -50,11 +50,10 @@ internal class UsvmEdgeGuidance(
     private val crossingSnapshots = hashSetOf<Goal>()
     private val crossingCandidates = linkedMapOf<List<JsConcreteValue>, MutableSet<Goal>>()
     private val replayedInputs = hashSetOf<List<JsConcreteValue>>()
-    private val selections = mutableListOf<UsvmEdgeSelection>()
+    private val history = SelectionHistory(limit = MAX_RECORDED_SELECTIONS)
     private val replays = mutableListOf<UsvmEdgeReplay>()
     private val diagnostics = mutableListOf<String>()
     private var revision = 0
-    private var omittedSelections = 0
     private val evidenceStatus: UsvmCoverageEvidenceStatus
     private val initialCovered: Set<Goal>
     private val initialGoals: Set<Goal>
@@ -386,8 +385,9 @@ internal class UsvmEdgeGuidance(
         remainingGoals = pendingGoals().edges(),
         attemptedGoals = attempted.edges(),
         attemptLimitPerGoal = MAX_REPLAY_ATTEMPTS_PER_GOAL,
-        selections = selections.toList(),
-        omittedSelections = omittedSelections,
+        selections = history.selections.toList(),
+        omittedSelections = history.omitted,
+        selectionCounts = history.counts(),
         replays = replays.toList(),
         diagnostics = diagnostics.toList(),
         initialStatementGoals = initialGoals.statements(),
@@ -460,14 +460,22 @@ internal class UsvmEdgeGuidance(
             val originalTurn = turn % 2L == 1L
             val guidedState = if (originalTurn) null else coverage.peek()
             val goal = guidedState?.let { nearestGoal(it) }
-            val state = if (goal == null) original.peek() else requireNotNull(guidedState)
+            val head = original.peek()
+            val state = if (goal == null) head else requireNotNull(guidedState)
+            val coverageTurnHeadId = if (originalTurn) null else head.id
             original.remove(state)
             original.add(listOf(state))
             turn += 1
 
-            if (selections.size < MAX_RECORDED_SELECTIONS) {
+            history.record(
+                pendingStates = states.size,
+                coverageTurnHeadId = coverageTurnHeadId,
+                selectedId = state.id,
+                hasGoal = goal != null,
+            ) {
                 val traversed = traversedGoals(state)
-                selections += UsvmEdgeSelection(
+                UsvmEdgeSelection(
+                    coverageTurnHeadId = coverageTurnHeadId,
                     evidenceRevision = revision,
                     stateId = state.id,
                     statement = state.currentStatement.toString(),
@@ -479,8 +487,6 @@ internal class UsvmEdgeGuidance(
                     traversedGoals = traversed.edges(),
                     traversedStatementGoals = traversed.statements(),
                 )
-            } else {
-                omittedSelections += 1
             }
             return state
         }
@@ -536,4 +542,47 @@ internal class UsvmEdgeGuidance(
         const val MAX_DISTANCE_STATEMENTS = 20_000
         const val MAX_REPLAY_ATTEMPTS_PER_GOAL = 2
     }
+}
+
+/** Reading the current BFS head is local to this decision. Earlier guidance may have changed the queue. */
+internal class SelectionHistory(private val limit: Int) {
+    val selections = mutableListOf<UsvmEdgeSelection>()
+    var omitted = 0
+        private set
+
+    private var original = 0L
+    private var single = 0L
+    private var fallback = 0L
+    private var agreement = 0L
+    private var reroute = 0L
+
+    fun record(
+        pendingStates: Int,
+        coverageTurnHeadId: UInt?,
+        selectedId: UInt,
+        hasGoal: Boolean,
+        describe: () -> UsvmEdgeSelection,
+    ) {
+        when {
+            coverageTurnHeadId == null -> original++
+            pendingStates == 1 -> single++
+            !hasGoal -> fallback++
+            coverageTurnHeadId == selectedId -> agreement++
+            else -> reroute++
+        }
+
+        if (selections.size < limit) {
+            selections += describe()
+        } else {
+            omitted++
+        }
+    }
+
+    fun counts() = UsvmSelectionCounts(
+        originalTurns = original,
+        singleStateCoverageTurns = single,
+        multiStateFallbacks = fallback,
+        multiStateAgreements = agreement,
+        multiStateReroutes = reroute,
+    )
 }
