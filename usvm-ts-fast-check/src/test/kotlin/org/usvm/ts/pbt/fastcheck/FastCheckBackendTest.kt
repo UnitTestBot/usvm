@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test
 import org.usvm.ts.pbt.backend.CoverageScope
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyFailureKind
+import org.usvm.ts.pbt.backend.PropertyInputSampling
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.backend.PropertyRunStatus
 import org.usvm.ts.pbt.model.ArrayDomain
@@ -35,6 +36,31 @@ class FastCheckBackendTest {
 
         assertEquals(PropertyRunStatus.SUCCESS, result.status)
         assertEquals(20, result.numRuns)
+    }
+
+    @Test
+    fun `source sampling reports the predicate module and replays the generated failure`() {
+        val definition = property(
+            predicate = "isNotSeven",
+            domain = IntegerDomain(min = 0, max = 1_000_000_000),
+        )
+        val options = configuration.copy(
+            inputSampling = PropertyInputSampling.SOURCE_NEIGHBORS,
+            numRuns = 150,
+            timeoutMillis = 10_000,
+        )
+
+        val result = backend.run(definition, options)
+        val replayPath = assertNotNull(result.replayPath)
+        val replay = backend.run(definition, options.copy(seed = result.seed, replayPath = replayPath))
+
+        assertEquals(listOf(JsConcreteValue.number(7.0)), result.counterexample)
+        assertEquals(result.counterexample, replay.counterexample)
+
+        val evidence = assertNotNull(result.sourceSampling)
+        assertEquals(MODULE, evidence.sources.single().module)
+        assertEquals(0, evidence.sources.single().rootIndex)
+        assertEquals(evidence, replay.sourceSampling)
     }
 
     @Test
