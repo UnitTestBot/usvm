@@ -106,6 +106,28 @@ class PropertyExecutionConformanceTest {
     }
 
     @Test
+    fun `erased assertions preserve null when replaying a symbolic counterexample`() {
+        val property = property(
+            predicateExport = "assertedPlaceholder",
+            domain = IntegerDomain(min = 0, max = 100),
+        )
+        val manifest = property.toManifest()
+
+        val search = searcher.search(manifest, mapper.map(manifest), exactCapability)
+        val inputs = assertNotNull(search.inputs, search.toString())
+        val replay = backend.run(
+            property = property,
+            configuration = configuration.copy(examples = listOf(inputs)),
+        )
+
+        assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, search.status)
+        assertEquals(UsvmPropertyViolationTarget.PREDICATE_FALSE, search.target)
+        assertEquals(listOf(JsConcreteValue.number(42.0)), inputs)
+        assertEquals(PropertyFailureKind.PROPERTY, replay.failure?.kind)
+        assertEquals(inputs, replay.counterexample)
+    }
+
+    @Test
     fun `symbolic candidates retain inputs from before predicate mutation`() {
         val domain = ArrayDomain(
             element = IntegerDomain(min = 1, max = 1),

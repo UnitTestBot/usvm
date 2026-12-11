@@ -36,7 +36,7 @@ class UsvmPropertySearcher(
         solverType = SolverType.YICES,
         pathSelectionStrategies = listOf(PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM),
     ),
-    private val tsOptions: TsOptions = TsOptions(),
+    private val tsOptions: TsOptions = TsOptions(eraseTypeAssertions = true),
     projectionOptions: UsvmProjectionOptions = UsvmProjectionOptions(),
 ) {
     private val machineOptions = machineOptions.copy(stateCollectionStrategy = StateCollectionStrategy.ALL)
