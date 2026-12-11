@@ -61,6 +61,18 @@ data class UsvmEdgeSelection(
     val traversedGoals: Set<UsvmCoverageEdge>,
     val statementGoal: UsvmCoverageStatement? = null,
     val traversedStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
+    /** BFS head before a coverage turn, including fallback. Absent on original turns and in older traces. */
+    val coverageTurnHeadId: UInt? = null,
+)
+
+/** Disjoint counts across the entire search, including decisions omitted from the bounded trace. */
+@Serializable
+data class UsvmSelectionCounts(
+    val originalTurns: Long,
+    val singleStateCoverageTurns: Long,
+    val multiStateFallbacks: Long,
+    val multiStateAgreements: Long,
+    val multiStateReroutes: Long,
 )
 
 /** Concrete confirmation outcomes; none except CONFIRMED can add edges. */
@@ -107,4 +119,6 @@ data class UsvmEdgeGuidanceTrace(
     val confirmedStatements: Set<UsvmCoverageStatement> = emptySet(),
     val remainingStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
     val attemptedStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
+    /** Null when the producer did not track the original queue head. */
+    val selectionCounts: UsvmSelectionCounts? = null,
 )
