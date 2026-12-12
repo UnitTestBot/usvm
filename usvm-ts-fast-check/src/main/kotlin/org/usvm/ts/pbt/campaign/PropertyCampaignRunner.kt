@@ -90,6 +90,7 @@ class PropertyCampaignRunner(
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
         statementCoverageFeedback: Boolean = false,
+        maxApproachReroutesPerGoal: Int? = null,
     ): PropertyCampaignArtifact = runArtifact(
         property = property,
         mode = mode,
@@ -99,6 +100,7 @@ class PropertyCampaignRunner(
         shrinkWitness = shrinkWitness,
         completedInputLimit = completedInputLimit,
         statementCoverageFeedback = statementCoverageFeedback,
+        maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
         externalDeadlineEpochMillis = null,
         publicationReserveMillis = 0,
     )
@@ -113,6 +115,7 @@ class PropertyCampaignRunner(
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
         statementCoverageFeedback: Boolean = false,
+        maxApproachReroutesPerGoal: Int? = null,
         externalDeadlineEpochMillis: Long?,
         publicationReserveMillis: Long = 0,
     ): PropertyCampaignArtifact {
@@ -126,6 +129,11 @@ class PropertyCampaignRunner(
         }
         validateControls(mode, configuration, validationReserveMillis, pbtAllocationMillis)
         val guided = mode == PropertyCampaignMode.COVERAGE_FEEDBACK
+        if (maxApproachReroutesPerGoal != null) {
+            require(guided && maxApproachReroutesPerGoal >= 0) {
+                "An approach limit must be non-negative and requires coverage-feedback mode"
+            }
+        }
         require(!statementCoverageFeedback || guided) {
             "Statement coverage feedback requires coverage-feedback mode"
         }
@@ -155,6 +163,7 @@ class PropertyCampaignRunner(
             shrinkWitness = shrinkWitness,
             completedInputLimit = completedInputLimit,
             statementCoverageFeedback = statementCoverageFeedback,
+            maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
             result = PropertyCampaignResult(
                 propertyId = property.id,
                 mode = mode,
@@ -233,6 +242,7 @@ class PropertyCampaignRunner(
                         initialCoverage = concrete?.coverage,
                         nativeReplay = requireNotNull(inputReplays)::replayForGuidance,
                         includeStatements = statementCoverageFeedback,
+                        maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
                         crossingInputLimit = completedInputLimit,
                         nativeCrossingReplay = inputReplays.takeIf { completedInputLimit > 0 }?.let {
                             it::replayCrossedGoal

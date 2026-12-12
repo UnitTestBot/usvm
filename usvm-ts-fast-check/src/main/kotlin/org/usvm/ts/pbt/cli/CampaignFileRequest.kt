@@ -30,6 +30,7 @@ internal data class CampaignFileRequest(
     val externalDeadlineEpochMillis: Long? = null,
     val publicationReserveMillis: Long = 0,
     val statementCoverageFeedback: Boolean = false,
+    val maxApproachReroutesPerGoal: Int? = null,
     val solverType: SolverType = SolverType.YICES,
     val solverTimeoutMillis: Long? = null,
 ) {
@@ -68,6 +69,7 @@ internal fun runCampaignFile(
         externalDeadlineEpochMillis = request.externalDeadlineEpochMillis,
         publicationReserveMillis = request.publicationReserveMillis,
         statementCoverageFeedback = request.statementCoverageFeedback,
+        maxApproachReroutesPerGoal = request.maxApproachReroutesPerGoal,
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)

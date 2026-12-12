@@ -365,10 +365,29 @@ class UsvmEdgeFeedbackContractTest {
         assertTrue(assertNotNull(result.edgeGuidance).selections.isEmpty())
     }
 
+    @Test
+    fun `disabling approaches still confirms a crossing and retains original exploration`() {
+        val property = property()
+        val initial = backend.run(property, configuration)
+
+        val result = search(property, initial.coverage, approachLimit = 0) { inputs ->
+            backend.run(property, configuration.copy(examples = listOf(inputs)))
+        }
+
+        val trace = assertNotNull(result.edgeGuidance)
+        assertTrue(trace.initialGoals.isNotEmpty())
+        assertEquals(0L, trace.approachReroutes)
+        assertTrue(trace.selections.all { it.distance == null || it.distance == 0 })
+        assertTrue(trace.replays.any { it.status == UsvmEdgeReplayStatus.CONFIRMED })
+        assertTrue(trace.remainingGoals.isEmpty())
+        assertEquals(UsvmPropertySearchStatus.NO_VIOLATION_REACHED, result.status)
+    }
+
     private fun search(
         property: PropertyDefinition,
         coverage: PropertyCoverageArtifact?,
         nativeReplay: ((List<JsConcreteValue>) -> WitnessNativeReplay?)? = null,
+        approachLimit: Int? = null,
         replay: (List<JsConcreteValue>) -> PropertyRunResult?,
     ): UsvmPropertySearchResult {
         val manifest = property.toManifest()
@@ -384,6 +403,7 @@ class UsvmEdgeFeedbackContractTest {
                 initialCoverage = coverage,
                 nativeReplay = nativeReplay,
                 replay = replay,
+                maxApproachReroutesPerGoal = approachLimit,
             ),
         )
     }
