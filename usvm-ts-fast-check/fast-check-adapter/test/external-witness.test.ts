@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { convertV8IfBranches } from '../src/coverage-branches.js';
 import { executeWitness, type WitnessNativeReplay, type WitnessTarget } from '../src/external-witness.js';
 import { encodeJsValue, ProtocolError } from '../src/js-value.js';
 
@@ -38,6 +41,40 @@ async function reduced(predicate: string, target?: WitnessTarget) {
 
   return result;
 }
+
+test('admitted replay emits branch and statement evidence from the same conversion', async () => {
+  const raw = await mkdtemp(path.join(os.tmpdir(), 'usvm-witness-report-'));
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const input = { ...request('namedChecks'), admittedCoverage: true };
+
+  try {
+    const replay = spawnSync(process.execPath, [
+      '--enable-source-maps',
+      path.join(src, 'execution-coverage-bootstrap.js'),
+      path.join(src, 'execution-cli.js'),
+    ], {
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+      env: { ...process.env, NODE_V8_COVERAGE: '', USVM_V8_COVERAGE_DIRECTORY: raw },
+    });
+    assert.equal(replay.status, 0, replay.stderr);
+    assert.equal(JSON.parse(replay.stdout).status, 'ok');
+
+    const combined = spawnSync(process.execPath, [path.join(src, 'admitted-statement-converter.js'), raw, root], {
+      input: JSON.stringify([path.join(root, module)]),
+      encoding: 'utf8',
+    });
+
+    assert.equal(combined.status, 0, combined.stderr);
+    const reference = await convertV8IfBranches(raw, [root]);
+    assert.deepEqual(JSON.parse(combined.stdout), reference);
+    assert.ok(reference.files.some(file => file.branches.some(branch => branch.arms.some(arm => arm.hits > 0))));
+    const lines = await readFile(path.join(raw, 'admitted-statement-lines.ndjson'), 'utf8');
+    assert.equal(JSON.parse(lines).path, path.join(root, module));
+  } finally {
+    await rm(raw, { recursive: true, force: true });
+  }
+});
 
 test('external integer actually shrinks through native fast-check and retains the original failure', async () => {
   const result = await reduced('threshold');
