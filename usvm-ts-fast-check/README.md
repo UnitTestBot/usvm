@@ -23,6 +23,13 @@ Loops, `switch`, conditional expressions, logical short-circuit ranges, and func
 reinterpreted as `if` arms. The converter does not instrument the TypeScript program or execute it a second time.
 The DSL's `BOTH` mode uses exact admitted coverage to guide the original property search as described below.
 
+Each fixed-input replay still starts a fresh supervised Node process. On systems with an executable
+`/usr/bin/env`, c8 sets up the passive collector directly for admitted replays. Other systems keep the Node
+launcher. When the remaining budget fits within the ten-second branch conversion limit, one converter loads
+TypeScript for both reports. It writes each statement record before reconstructing branches. A timeout can
+therefore preserve complete statement records without accepting late branch evidence. Longer budgets keep
+the independent branch limit and the full time available for statement conversion.
+
 ## PBT edge feedback in `BOTH`
 
 `DslPropertyRunner.run(program, engine = PropertyEngine.BOTH, configuration = ...)` first runs FastCheck and then

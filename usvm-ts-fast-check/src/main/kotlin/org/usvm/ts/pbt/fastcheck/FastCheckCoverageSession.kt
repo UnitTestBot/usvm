@@ -70,8 +70,21 @@ internal class FastCheckCoverageSession private constructor(
             if (CoverageScope.DEPENDENCIES in coverageRequest.scopes) {
                 add("--exclude-node-modules=false")
             }
-            add(nodeExecutable)
-            add(workspace.adapterRoot.resolve("dist/src/coverage-launcher.js").toString())
+
+            val admittedWitness = request.witness?.mode == "replay" && coverageRequest.admittedOnly
+            val directBootstrap = admittedWitness && Files.isExecutable(ENV_COMMAND)
+            if (directBootstrap) {
+                // As in coverage-launcher, disable the native exit collector before the fresh isolate starts.
+                add(ENV_COMMAND.toString())
+                add("NODE_V8_COVERAGE=")
+                add("USVM_V8_COVERAGE_DIRECTORY=${workspace.rawDirectory}")
+                add(nodeExecutable)
+                add("--enable-source-maps")
+                add(workspace.adapterRoot.resolve("dist/src/execution-coverage-bootstrap.js").toString())
+            } else {
+                add(nodeExecutable)
+                add(workspace.adapterRoot.resolve("dist/src/coverage-launcher.js").toString())
+            }
             add(adapterEntryPoint.toString())
         }
 
@@ -138,18 +151,24 @@ internal class FastCheckCoverageSession private constructor(
             )
 
             val artifactWithDiagnostics = finalArtifact.copy(diagnostics = diagnostics)
-            val coveredArtifact = if (coverageRequest.admittedOnly) {
-                applyAdmittedStatementEvidence(artifactWithDiagnostics)
+            val typeScriptFiles = if (coverageRequest.admittedOnly) {
+                finalArtifact.files.map { it.path }.filter(::isTypeScript)
             } else {
+                emptyList()
+            }
+            val conversion = convertAdmittedStatements(typeScriptFiles)
+            val coveredArtifact = if (typeScriptFiles.isEmpty()) {
                 artifactWithDiagnostics
+            } else {
+                applyAdmittedStatementEvidence(artifactWithDiagnostics, conversion.failure)
             }
 
             val branchReport = if (coveredArtifact.files.isEmpty()) {
                 FastCheckOperationResult.Completed(
-                    value = RawBranchReport(files = emptyList(), diagnostics = emptyList())
+                    value = RawBranchReport(files = emptyList(), diagnostics = emptyList()),
                 )
             } else {
-                convertBranches()
+                convertBranches(conversion.branches)
             }
             val branchTimeout = branchReport as? FastCheckOperationResult.TimedOut
             val admittedInvocations = if (coverageRequest.admittedOnly) {
@@ -196,11 +215,10 @@ internal class FastCheckCoverageSession private constructor(
         return count.toInt()
     }
 
-    private fun applyAdmittedStatementEvidence(artifact: PropertyCoverageArtifact): PropertyCoverageArtifact {
-        val sourceFiles = artifact.files.map { it.path }.filter(::isTypeScript)
-        if (sourceFiles.isEmpty()) return artifact
-
-        val converterFailure = convertAdmittedStatements(sourceFiles)
+    private fun applyAdmittedStatementEvidence(
+        artifact: PropertyCoverageArtifact,
+        converterFailure: String?,
+    ): PropertyCoverageArtifact {
         val evidence = readAdmittedStatementLines().groupBy { it.path }
         val diagnostics = artifact.diagnostics.toMutableList()
         val files = artifact.files.map { file ->
@@ -237,41 +255,52 @@ internal class FastCheckCoverageSession private constructor(
     private fun isTypeScript(path: String): Boolean =
         path.substringAfterLast('.', missingDelimiterValue = "") in TYPESCRIPT_EXTENSIONS
 
-    private fun convertAdmittedStatements(sourceFiles: List<String>): String? {
+    private fun convertAdmittedStatements(sourceFiles: List<String>): StatementConversion {
+        if (sourceFiles.isEmpty()) return StatementConversion()
+
         val input = workspace.rawDirectory.resolve("statement-inputs.ndjson")
-        if (!Files.isRegularFile(input)) return null
+        if (!Files.isRegularFile(input)) return StatementConversion()
 
         val timeoutMillis = remainingMillis?.invoke() ?: DEFAULT_STATEMENT_CONVERSION_TIMEOUT_MILLIS
-        if (timeoutMillis <= 0) return "Coverage deadline expired before TypeScript statement conversion"
+        if (timeoutMillis <= 0) {
+            return StatementConversion(failure = "Coverage deadline expired before TypeScript statement conversion")
+        }
 
+        // Share one TypeScript load only when the full remaining budget also fits the branch converter cap.
+        val combine = request.witness?.mode == "replay" && timeoutMillis <= BRANCH_CONVERSION_TIMEOUT_MILLIS
         val converter = workspace.adapterRoot.resolve("dist/src/admitted-statement-converter.js")
+        val command = listOf(nodeExecutable, converter.toString(), workspace.rawDirectory.toString())
         val transport = FastCheckProcessTransport(
             nodeExecutable = nodeExecutable,
             maxRequestBytes = MAX_BRANCH_REPORT_BYTES,
-            maxStdoutBytes = 1,
+            maxStdoutBytes = if (combine) MAX_BRANCH_REPORT_BYTES else 1,
             maxStderrBytes = MAX_BRANCH_ERROR_BYTES,
             shutdownGraceMillis = BRANCH_SHUTDOWN_GRACE_MILLIS,
         )
         val result = try {
             transport.invokeWithResult(
-                command = listOf(nodeExecutable, converter.toString(), workspace.rawDirectory.toString()),
+                command = if (combine) command + request.sourceRoots else command,
                 request = PropertyManifestJson.json.encodeToString(sourceFiles),
                 timeoutMillis = timeoutMillis,
                 reportedTimeoutMillis = timeoutMillis,
                 description = "TypeScript statement converter",
             )
         } catch (error: FastCheckTransportException) {
-            return "Cannot convert TypeScript statements: ${error.message}"
+            return StatementConversion(failure = "Cannot convert TypeScript statements: ${error.message}")
         }
 
-        return when (result) {
-            is FastCheckOperationResult.TimedOut -> result.message
-            is FastCheckOperationResult.Completed -> if (result.value.exitCode == 0) {
-                null
-            } else {
-                "TypeScript statement conversion failed: ${result.value.stderr.trim()}"
-            }
+        val output = when (result) {
+            is FastCheckOperationResult.TimedOut -> return StatementConversion(failure = result.message)
+            is FastCheckOperationResult.Completed -> result.value
         }
+        if (output.exitCode != 0) {
+            return StatementConversion(failure = "TypeScript statement conversion failed: ${output.stderr.trim()}")
+        }
+
+        // A separately packaged older adapter may accept the extra arguments but emit only statement lines.
+        val hasBranches = combine && output.stdout.isNotBlank()
+        val branches = if (hasBranches) decodeBranches(output.stdout) else null
+        return StatementConversion(branches = branches)
     }
 
     private fun readAdmittedStatementLines(): List<AdmittedStatementLines> {
@@ -327,13 +356,16 @@ internal class FastCheckCoverageSession private constructor(
         return paths
     }
 
-    private fun convertBranches(): FastCheckOperationResult<RawBranchReport> {
+    private fun convertBranches(combined: RawBranchReport?): FastCheckOperationResult<RawBranchReport> {
         val timeoutMillis = boundedTimeout(BRANCH_CONVERSION_TIMEOUT_MILLIS)
         if (timeoutMillis <= 0) {
             return FastCheckOperationResult.TimedOut(
                 message = "External witness deadline expired during coverage collection"
             )
         }
+
+        // The shared converter may finish just as the caller's budget expires.
+        if (combined != null) return FastCheckOperationResult.Completed(value = combined)
 
         val converter = workspace.adapterRoot.resolve("dist/src/coverage-branches.js")
         val transport = FastCheckProcessTransport(
@@ -373,13 +405,13 @@ internal class FastCheckCoverageSession private constructor(
             )
         }
 
-        val report = runCatching {
-            PropertyManifestJson.json.decodeFromString<RawBranchReport>(output.stdout)
-        }.getOrElse { error ->
-            unsupportedBranches("Cannot read TypeScript branch coverage: ${error.message}")
-        }
+        return FastCheckOperationResult.Completed(value = decodeBranches(output.stdout))
+    }
 
-        return FastCheckOperationResult.Completed(value = report)
+    private fun decodeBranches(stdout: String): RawBranchReport = runCatching {
+        PropertyManifestJson.json.decodeFromString<RawBranchReport>(stdout)
+    }.getOrElse { error ->
+        unsupportedBranches("Cannot read TypeScript branch coverage: ${error.message}")
     }
 
     private fun appendExactBranches(
@@ -632,6 +664,7 @@ internal class FastCheckCoverageSession private constructor(
             cause = cause,
         )
 
+        private val ENV_COMMAND = Path.of("/usr/bin/env")
         private val TYPESCRIPT_EXTENSIONS = setOf("ts", "tsx", "mts", "cts")
 
         private const val NODE_VERSION_TIMEOUT_MILLIS = 5_000L
@@ -648,6 +681,11 @@ internal class FastCheckCoverageSession private constructor(
         private val NODE_VERSION_PATTERN = Regex("""^v(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$""")
     }
 }
+
+private data class StatementConversion(
+    val failure: String? = null,
+    val branches: RawBranchReport? = null,
+)
 
 @Serializable
 private data class RawBranchReport(
