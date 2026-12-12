@@ -148,3 +148,7 @@ export function optionalNumberArrayMutationProperty(values: (number | undefined)
   values[0] = undefined;
   return old !== 2;
 }
+
+export function coercedInteger(value: number): boolean {
+  return (value | 0) !== -9999;
+}
