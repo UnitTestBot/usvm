@@ -78,9 +78,11 @@ class TsUnknownCallModelCatalogTest {
         val iterable = model(id = "ts.array.fromIterable", methodName = "from")
         val catalog = TsUnknownCallModelCatalog(models = listOf(iterable, TsInt32ArrayFrom))
         val request = call(className = "Array", reason = TsUnknownCallFailureReason.PARTIAL_APPROXIMATION)
+        val originalSignature = request.callee.copy(name = "from")
+        val typedSignature = request.callee.copy(name = TsInt32ArrayFrom.target.methodName)
 
-        val original = catalog.select(request.copy(callee = request.callee.copy(name = "from")))
-        val typed = catalog.select(request.copy(callee = request.callee.copy(name = TsInt32ArrayFrom.target.methodName)))
+        val original = catalog.select(request.copy(callee = originalSignature))
+        val typed = catalog.select(request.copy(callee = typedSignature))
 
         assertSame(iterable, original)
         assertSame(TsInt32ArrayFrom, typed)
