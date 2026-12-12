@@ -69,6 +69,18 @@ public class InstanceOfExample {
         }
     }
 
+    public CastClass replaceSharedElement(CastClass[] base, CastClassFirstSucc[] derived) {
+        assume(base != null && base.length == 1);
+        assume(derived != null && derived.length == 1);
+        assume(base != derived);
+
+        CastClass shared = base[0];
+        assume(shared != null && shared == derived[0]);
+
+        derived[0] = null;
+        return shared;
+    }
+
     public int instanceOfAsPartOfInternalExpressions(Object[] objectExample) {
         assume(objectExample != null);
         assume(objectExample.length == 2);

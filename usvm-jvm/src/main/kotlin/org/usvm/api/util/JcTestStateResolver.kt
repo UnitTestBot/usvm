@@ -51,6 +51,7 @@ import org.usvm.api.refSetContainsElement
 import org.usvm.api.typeStreamOf
 import org.usvm.collection.array.UArrayIndexLValue
 import org.usvm.collection.array.UArrayModelRegion
+import org.usvm.collection.array.UInputArrayReading
 import org.usvm.collection.array.length.UArrayLengthLValue
 import org.usvm.collection.field.UFieldLValue
 import org.usvm.collection.map.length.UMapLengthLValue
@@ -119,8 +120,6 @@ abstract class JcTestStateResolver<T>(
         }
 
     val resolvedCache = mutableMapOf<UConcreteHeapAddress, T>()
-    private val resolvedTypes = mutableMapOf<UConcreteHeapAddress, JcType>()
-
     val decoders = JcTestDecoders(ctx.cp)
     val typeSelector = JcTypeStreamPrioritization(
         typesToScore = JcFixedInheritorsNumberTypeSelector.DEFAULT_INHERITORS_NUMBER_TO_SCORE
@@ -240,8 +239,6 @@ abstract class JcTestStateResolver<T>(
         // is an element of an array of the wrong type.
 
         return resolveRef(ref.address) {
-            resolvedTypes[ref.address] = evaluatedType
-
             when (evaluatedType) {
                 is JcArrayType -> resolveArray(ref, heapRef, evaluatedType)
                 is JcClassType -> resolveObject(ref, heapRef, evaluatedType)
@@ -280,29 +277,38 @@ abstract class JcTestStateResolver<T>(
         elementType: JcType,
     ): T {
         val expr = memory.read(cell)
-        if (elementType is JcRefType && array.address <= INITIAL_INPUT_ADDRESS) {
-            val ref = evaluateInModel(expr) as UConcreteHeapRef
-            val cachedType = resolvedTypes[ref.address]
-            val incompatible = cachedType != null && !cachedType.isAssignable(elementType)
-
-            // The solver can give unrelated reference arrays the same default address.
-            // Keep explicit entries and compatible aliases, but leave incompatible defaults null.
-            if (incompatible && isArrayDefault(array, cell, ref)) {
-                return decoderApi.createNullConst(elementType)
-            }
+        if (array.address !in inputAddresses || elementType !is JcClassType) {
+            return resolveExpr(expr, elementType)
         }
 
-        return resolveExpr(expr, elementType)
+        // A write can store the same address as the input default. Only repair untouched cells.
+        val readsInput = resolveMode == ResolveMode.MODEL ||
+            (expr is UInputArrayReading<*, *, *> && expr.address == cell.ref &&
+                expr.index == cell.index && expr.collection.updates.isEmpty())
+        if (!readsInput) {
+            return resolveExpr(expr, elementType)
+        }
+
+        // Yices may give unrelated arrays the same untyped default address. Materializing it
+        // as the first array's element type can break the next array. Use the JVM default
+        // consistently in both snapshots, preserving explicit entries and typed aliases.
+        val ref = evaluateInModel(expr) as UConcreteHeapRef
+        return if (isUntypedArrayDefault(array, cell, ref)) {
+            decoderApi.createNullConst(elementType)
+        } else {
+            resolveExpr(expr, elementType)
+        }
     }
 
-    private fun isArrayDefault(
+    private fun isUntypedArrayDefault(
         array: UConcreteHeapRef,
         cell: UArrayIndexLValue<JcType, USort, USizeSort>,
         value: UConcreteHeapRef,
     ): Boolean {
+        if (value.address !in inputAddresses || model.types.hasTypeRegion(value)) return false
+
         val region = model.getRegion(cell.memoryRegionId) as? UArrayModelRegion<JcType, USort, USizeSort>
-            ?: return false
-        val input = region.inputArray as? UMemory2DArray<UAddressSort, USizeSort, USort> ?: return false
+        val input = region?.inputArray as? UMemory2DArray<UAddressSort, USizeSort, USort> ?: return false
 
         return value == input.constValue && (array to cell.index) !in input.values
     }
@@ -720,6 +726,8 @@ abstract class JcTestStateResolver<T>(
     }
 
     companion object {
+        private val inputAddresses = (INITIAL_STATIC_ADDRESS + 1)..INITIAL_INPUT_ADDRESS
+
         fun clipArrayLength(length: Int): Int =
             when {
                 length in 0..MAX_ARRAY_LENGTH -> length
