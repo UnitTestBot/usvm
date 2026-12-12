@@ -200,6 +200,21 @@ class CampaignFileCliTest {
         assertNull(artifact.metadata)
     }
 
+    @Test
+    fun `priority replay survives a file deadline before symbolic preparation`() {
+        val request = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK).copy(
+            pbtAllocationMillis = 1_000,
+            completedInputLimit = 8,
+            prioritizeNativeReplay = true,
+        )
+
+        val artifact = runWithExternalDeadline(request, deadlineEpochMillis = 1L, publicationReserveMillis = 0)
+
+        assertEquals(PropertyCampaignStop.DEADLINE, artifact.result.stop)
+        assertTrue(assertNotNull(artifact.result.nativeReplayQueue).isEmpty())
+        assertTrue(artifact.result.symbolicInputReplays.isEmpty())
+    }
+
     private fun runWithExternalDeadline(
         request: CampaignFileRequest,
         deadlineEpochMillis: Long,

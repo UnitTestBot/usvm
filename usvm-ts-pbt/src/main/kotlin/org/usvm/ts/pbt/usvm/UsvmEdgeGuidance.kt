@@ -50,6 +50,8 @@ internal class UsvmEdgeGuidance(
     private val crossingSnapshots = hashSetOf<Goal>()
     private val crossingCandidates = linkedMapOf<List<JsConcreteValue>, MutableSet<Goal>>()
     private val replayedInputs = hashSetOf<List<JsConcreteValue>>()
+    private val completedTransitions = hashSetOf<Pair<EtsStmt, EtsStmt>>()
+    private val newTransitionInputs = linkedSetOf<Int>()
     private val history = SelectionHistory(limit = MAX_RECORDED_SELECTIONS)
     private val replays = mutableListOf<UsvmEdgeReplay>()
     private val diagnostics = mutableListOf<String>()
@@ -167,7 +169,23 @@ internal class UsvmEdgeGuidance(
         return EdgePathSelector(initialStates.values, graph)
     }
 
-    fun confirm(state: TsState, inputs: List<JsConcreteValue>, expectsViolation: Boolean) {
+    fun rememberCompletion(state: TsState, inputIndex: Int) {
+        if (!feedback.prioritizeNativeReplay) return
+
+        // PathNode iterates backwards. Only the segment after the entry guard belongs to the predicate.
+        val previousSize = completedTransitions.size
+        // Runtime call wrappers hold per-state expressions and have no stable source identity.
+        val path = state.pathNode.allStatements.asSequence()
+            .takeWhile { it !is TsEntryPointGuardResultStmt }
+            .filterNot { it is TsMethodCall }
+        path.zipWithNext().forEach { (next, current) -> completedTransitions += current to next }
+        if (completedTransitions.size > previousSize) newTransitionInputs += inputIndex
+    }
+
+    fun confirm(state: TsState, inputs: List<JsConcreteValue>, expectsViolation: Boolean, captured: Boolean) {
+        // The original oracle has its own repeatability checks and takes priority over optional guidance.
+        if (feedback.prioritizeNativeReplay && (expectsViolation || !captured)) return
+
         confirm(
             inputs = inputs,
             claimed = traversedGoals(state),
@@ -201,7 +219,13 @@ internal class UsvmEdgeGuidance(
     fun confirmCrossings(completedInputs: List<UsvmCompletedInput>) {
         val nativeCrossingReplay = feedback.nativeCrossingReplay ?: return
         val completedKeys = completedInputs.mapTo(hashSetOf()) { it.inputs }
-        for ((inputs, claimed) in crossingCandidates) {
+        val candidates = if (feedback.prioritizeNativeReplay) {
+            val pending = availableGoals()
+            crossingCandidates.entries.sortedByDescending { (_, goals) -> goals.count { it in pending } }
+        } else {
+            crossingCandidates.entries
+        }
+        for ((inputs, claimed) in candidates) {
             if (inputs in completedKeys) continue
 
             val pending = claimed.intersect(availableGoals())
@@ -393,6 +417,7 @@ internal class UsvmEdgeGuidance(
         selections = history.selections.toList(),
         omittedSelections = history.omitted,
         selectionCounts = history.counts(),
+        newTransitionInputs = newTransitionInputs.toSet(),
         replays = replays.toList(),
         diagnostics = diagnostics.toList(),
         initialStatementGoals = initialGoals.statements(),

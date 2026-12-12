@@ -7,9 +7,11 @@ import org.usvm.ts.pbt.backend.ExternalWitnessCandidate
 import org.usvm.ts.pbt.backend.PropertyCoverageArtifact
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.WitnessAdmission
+import org.usvm.ts.pbt.backend.WitnessEvidenceDelta
 import org.usvm.ts.pbt.backend.WitnessNativeReplay
 import org.usvm.ts.pbt.backend.WitnessOracleOutcome
 import org.usvm.ts.pbt.backend.WitnessReplayDeadline
+import org.usvm.ts.pbt.backend.WitnessReplayStatus
 import org.usvm.ts.pbt.backend.WitnessTarget
 import org.usvm.ts.pbt.backend.captureWitness
 import org.usvm.ts.pbt.coverage.captureCoverageIdentity
@@ -28,7 +30,7 @@ import java.io.IOException
 import java.nio.file.Path
 import kotlin.time.TimeSource
 
-/** One actual fixed-input operation; a native false/exception remains separate from fault confirmation. */
+/** A fixed-input receipt. Only the canonical confirmation contributes fault evidence. */
 @Serializable
 data class SymbolicInputReplay(
     val candidate: ExternalWitnessCandidate,
@@ -36,6 +38,10 @@ data class SymbolicInputReplay(
     val elapsedMillis: Long,
     val completedWithinDeadline: Boolean,
     val predictedOutcomes: Set<WitnessOracleOutcome> = emptySet(),
+    /** No additional operation or coverage charge when the canonical confirmation supplied the receipt. */
+    val reusedConfirmation: Boolean = false,
+    /** Monotonic campaign time when the receipt became available, including the PBT prefix and search. */
+    val recordedAtMillis: Long? = null,
 ) {
     /** Only an admitted, repeatable, fresh and timely native receipt contributes coverage. */
     val admittedCoverage: PropertyCoverageArtifact?
@@ -43,7 +49,8 @@ data class SymbolicInputReplay(
             val coverage = replay.coverage ?: return null
             val crossedGoal = candidate.provenance == GOAL_CROSSING_PROVENANCE && predictedOutcomes.isEmpty()
             val matchesPrediction = crossedGoal || predictedOutcomes == setOf(WitnessOracleOutcome.HOLDS)
-            val exact = coverage.identity != null && coverage.provenance.request.admittedOnly &&
+            val stale = coverage.diagnostics.any { it.code == "coverage.source.stale" }
+            val exact = !stale && coverage.identity != null && coverage.provenance.request.admittedOnly &&
                 coverage.admittedInvocations == 1 && coverage.propertyId == candidate.propertyId
             val admitted = completedWithinDeadline && replay.admission == WitnessAdmission.ADMITTED &&
                 matchesPrediction && replay.outcome == WitnessOracleOutcome.HOLDS && exact && replay.diagnostic == null
@@ -61,6 +68,8 @@ internal class SymbolicInputReplayCollector(
     private val deadline: WitnessReplayDeadline,
     private val validationReserveMillis: Long,
     private val limit: Int,
+    private val prioritizeNativeReplay: Boolean = false,
+    private val elapsedCampaignMillis: () -> Long? = { null },
 ) {
     private val identity = if (limit > 0) captureCoverageIdentity(property.toManifest(), listOf(root)) else null
     val sources = identity?.sourceSha256?.map { (path, hash) ->
@@ -73,6 +82,11 @@ internal class SymbolicInputReplayCollector(
     private val completed = mutableListOf<SymbolicInputReplay>()
     private val crossedGoals = mutableListOf<SymbolicInputReplay>()
     private var collectedCompleted = false
+    private val queueEntries = mutableListOf<NativeReplayEntry>()
+    private val liveGoalKeys = hashSetOf<String>()
+
+    val queue: List<NativeReplayEntry>
+        get() = queueEntries.toList()
 
     val replays: List<SymbolicInputReplay>
         get() = completed.toList()
@@ -87,6 +101,9 @@ internal class SymbolicInputReplayCollector(
         private set
 
     fun captureForValidation(input: UsvmCompletedInput) {
+        // In priority mode only the exact-goal callback can spend native time during symbolic execution.
+        if (prioritizeNativeReplay) return
+
         // A fault must reach canonical confirmation before optional input coverage consumes its budget.
         if (input.expectedOutcome != WitnessOracleOutcome.HOLDS) return
         if (deadline.remainingMillis() <= validationReserveMillis) return
@@ -95,25 +112,25 @@ internal class SymbolicInputReplayCollector(
         replay(input.inputs, reserveMillis = 0)
     }
 
-    fun replayForGuidance(inputs: List<JsConcreteValue>): WitnessNativeReplay? =
-        replayForGuidance(inputs, COMPLETED_INPUT_PROVENANCE)
+    fun replayForGuidance(inputs: List<JsConcreteValue>): WitnessNativeReplay? {
+        if (prioritizeNativeReplay && liveGoalKeys.size < limit) liveGoalKeys += key(inputs)
 
-    fun replayCrossedGoal(
-        inputs: List<JsConcreteValue>,
-        completedInputs: List<UsvmCompletedInput>,
-    ): WitnessNativeReplay? {
-        collect(completedInputs)
-        val record = replay(inputs, reserveMillis = 0, provenance = GOAL_CROSSING_PROVENANCE) ?: return null
-        return record.replay.takeIf { record.completedWithinDeadline }
-    }
-
-    private fun replayForGuidance(inputs: List<JsConcreteValue>, provenance: String): WitnessNativeReplay? {
-        val record = replay(inputs, reserveMillis = validationReserveMillis, provenance = provenance) ?: return null
+        val record = replay(inputs, reserveMillis = validationReserveMillis) ?: return null
         return if (record.completedWithinDeadline) {
             record.replay
         } else {
             record.replay.copy(coverage = null, diagnostic = "campaign.native-replay.deadline")
         }
+    }
+
+    fun replayCrossedGoal(
+        inputs: List<JsConcreteValue>,
+        completedInputs: List<UsvmCompletedInput>,
+    ): WitnessNativeReplay? {
+        if (!prioritizeNativeReplay) collect(completedInputs)
+
+        val record = replay(inputs, reserveMillis = 0, provenance = GOAL_CROSSING_PROVENANCE) ?: return null
+        return record.replay.takeIf { record.completedWithinDeadline }
     }
 
     fun collectCrossedGoals(trace: UsvmEdgeGuidanceTrace?, completedInputs: List<UsvmCompletedInput>) {
@@ -129,40 +146,105 @@ internal class SymbolicInputReplayCollector(
         }
     }
 
-    fun collect(inputs: List<UsvmCompletedInput>) {
+    fun reuseConfirmation(confirmation: WitnessEvidenceDelta, inputs: List<UsvmCompletedInput>) {
+        if (identity == null || deadline.remainingMillis() <= 0) return
+        if (confirmation.status != WitnessReplayStatus.CONFIRMED_PROPERTY_VIOLATION) return
+
+        val native = confirmation.originalReplay ?: return
+        val coverage = native.coverage ?: return
+        val violation = native.outcome == WitnessOracleOutcome.FALSE || native.outcome == WitnessOracleOutcome.THREW
+        val stale = coverage.diagnostics.any { it.code == "coverage.source.stale" }
+        val confirmed = violation && !stale && native.admission == WitnessAdmission.ADMITTED && native.targetMatched &&
+            native.diagnostic == null && confirmation.diagnostic == null
+        val sameCoverage = coverage.identity == identity && coverage.propertyId == property.id &&
+            coverage.provenance.request == coverageRequest && coverage.admittedInvocations == 1
+        if (!confirmed || !sameCoverage) return
+
+        val candidate = confirmation.candidate
+        val original = candidate.inputs ?: return
+        val inputKey = key(original)
+        if (inputKey in cache) return
+
+        val predictions = inputs.filter { key(it.inputs) == inputKey }.map { it.expectedOutcome }.toSet()
+        if (predictions.singleOrNull() != native.outcome) return
+
+        val completedCandidate = completedCandidate(inputKey, COMPLETED_INPUT_PROVENANCE)
+        val expected = completedCandidate.copy(
+            target = completedCandidate.target.copy(expectedOutcome = native.outcome),
+            provenance = candidate.provenance,
+        )
+        if (candidate != expected || deadline.remainingMillis() <= 0) return
+
+        cache[inputKey] = SymbolicInputReplay(
+            candidate = completedCandidate,
+            replay = native.copy(coverage = null),
+            elapsedMillis = 0,
+            completedWithinDeadline = true,
+            reusedConfirmation = true,
+            recordedAtMillis = elapsedCampaignMillis(),
+        )
+    }
+
+    fun collect(inputs: List<UsvmCompletedInput>, newTransitionInputs: Set<Int> = emptySet()) {
         if (collectedCompleted) return
         collectedCompleted = true
 
-        val groups = inputs.groupBy { key(it.inputs) }.values.take(limit)
-        val selectedKeys = groups.mapTo(hashSetOf()) { key(it.first().inputs) }
-        cache.keys.retainAll(selectedKeys)
-        for ((index, group) in groups.withIndex()) {
-            val record = replay(group.first().inputs, reserveMillis = 0)
-            if (record == null) {
-                diagnostic = "Native verification deadline reached; ${groups.size - index} inputs remain unchecked"
-                timedOut = true
-                break
-            }
-            val predictions = group.mapTo(linkedSetOf()) { it.expectedOutcome }
-            val native = record.replay
-            val outcomeMatches = native.outcome in predictions && predictions.size == 1
-            val replay = if (native.admission == WitnessAdmission.ADMITTED && !outcomeMatches) {
-                native.copy(diagnostic = native.diagnostic ?: "symbolic.native.oracle-mismatch")
+        val groups = nativeReplayGroups(
+            inputs = inputs,
+            keys = inputs.map { key(it.inputs) },
+            liveKeys = liveGoalKeys,
+            newTransitionInputs = newTransitionInputs,
+            limit = limit,
+            prioritize = prioritizeNativeReplay,
+        )
+        cache.keys.retainAll(groups.mapTo(hashSetOf()) { it.key })
+        for (group in groups) {
+            // An earlier timeout must not hide a timely result already captured by guidance.
+            val cached = cache[group.key]
+            val record = if (timedOut || cached != null) {
+                cached
             } else {
-                native
+                replay(inputs[group.entry.inputIndices.first()].inputs, reserveMillis = 0)
             }
-            completed += record.copy(replay = replay, predictedOutcomes = predictions)
-            val operationTimedOut = native.diagnostic?.contains(FastCheckDiagnosticCode.BACKEND_PROCESS_TIMEOUT) == true
-            if (!record.completedWithinDeadline || operationTimedOut) {
-                diagnostic = "Native verification deadline reached; ${groups.size - index - 1} inputs remain unchecked"
+            val index = if (record == null) null else completed.size
+            if (prioritizeNativeReplay) queueEntries += group.entry.copy(replayIndex = index)
+            if (record == null) {
                 timedOut = true
-                break
+            } else {
+                publish(record, group.predictions, capturedDuringSearch = prioritizeNativeReplay && cached != null)
             }
-            val admitted = replay.admission == WitnessAdmission.ADMITTED && replay.diagnostic == null
-            if (!admitted) {
-                diagnostic = "Native input verification incomplete: " +
-                    (replay.diagnostic ?: "${replay.admission}/${replay.outcome}")
-            }
+            if (timedOut && !prioritizeNativeReplay) break
+        }
+        if (timedOut) {
+            val unchecked = groups.size - completed.size
+            diagnostic = "Native verification deadline reached; $unchecked inputs remain unchecked"
+        }
+    }
+
+    private fun publish(
+        record: SymbolicInputReplay,
+        predictions: Set<WitnessOracleOutcome>,
+        capturedDuringSearch: Boolean,
+    ) {
+        val native = record.replay
+        val outcomeMatches = predictions.singleOrNull() == native.outcome
+        val replay = if (native.admission == WitnessAdmission.ADMITTED && !outcomeMatches) {
+            native.copy(diagnostic = native.diagnostic ?: "symbolic.native.oracle-mismatch")
+        } else {
+            native
+        }
+        completed += record.copy(replay = replay, predictedOutcomes = predictions)
+
+        val operationTimedOut = native.diagnostic?.contains(FastCheckDiagnosticCode.BACKEND_PROCESS_TIMEOUT) == true
+        // A live check has a shorter budget. Its timeout must not cancel the reserved final phase.
+        val expired = !record.completedWithinDeadline || operationTimedOut
+        val finalBudgetExhausted = !capturedDuringSearch || deadline.remainingMillis() <= 0
+        if (expired && finalBudgetExhausted) timedOut = true
+
+        val admitted = replay.admission == WitnessAdmission.ADMITTED && replay.diagnostic == null
+        if (!admitted) {
+            diagnostic = "Native input verification incomplete: " +
+                (replay.diagnostic ?: "${replay.admission}/${replay.outcome}")
         }
     }
 
@@ -176,16 +258,11 @@ internal class SymbolicInputReplayCollector(
         crossingCache[key]?.let { return it }
         if (provenance == GOAL_CROSSING_PROVENANCE && crossingCache.size >= limit) return null
 
+        if (deadline.remainingMillis() <= reserveMillis) return null
+        val candidate = completedCandidate(key, provenance)
         val remaining = deadline.remainingMillis() - reserveMillis
         if (remaining <= 0) return null
 
-        val snapshot = PropertyManifestJson.json.decodeFromString<List<JsConcreteValue>>(key)
-        val candidate = property.captureWitness(
-            inputs = snapshot,
-            target = WitnessTarget(id = property.predicate.exportName),
-            sources = sources,
-            provenance = provenance,
-        )
         val started = TimeSource.Monotonic.markNow()
         val operationDeadline = WitnessReplayDeadline(timeoutMillis = remaining)
         val native = invoke(candidate, operationDeadline)
@@ -199,7 +276,8 @@ internal class SymbolicInputReplayCollector(
                 native.copy(diagnostic = listOfNotNull(native.diagnostic, "coverage.source.stale").joinToString("; "))
             },
             elapsedMillis = started.elapsedNow().inWholeMilliseconds,
-            completedWithinDeadline = deadline.remainingMillis() > 0,
+            recordedAtMillis = elapsedCampaignMillis(),
+            completedWithinDeadline = deadline.remainingMillis() > reserveMillis,
         )
         if (provenance == GOAL_CROSSING_PROVENANCE) {
             crossingCache[key] = record
@@ -208,6 +286,14 @@ internal class SymbolicInputReplayCollector(
         }
         return record
     }
+
+    private fun completedCandidate(key: String, provenance: String): ExternalWitnessCandidate =
+        property.captureWitness(
+            inputs = PropertyManifestJson.json.decodeFromString<List<JsConcreteValue>>(key),
+            target = WitnessTarget(id = property.predicate.exportName),
+            sources = sources,
+            provenance = provenance,
+        )
 
     private fun invoke(
         candidate: ExternalWitnessCandidate,

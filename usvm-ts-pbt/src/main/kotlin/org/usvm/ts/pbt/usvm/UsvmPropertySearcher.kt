@@ -161,9 +161,7 @@ class UsvmPropertySearcher(
                 }
             },
         ) { state ->
-            val methodResult = state.methodResult
-            val completed = methodResult is TsMethodResult.TsException ||
-                (methodResult is TsMethodResult.Success && methodResult.value.sort == state.ctx.boolSort)
+            val completed = isCompletedInvocation(state)
             val capture = completed && completedInputLimit > 0 && completedInputs.size < completedInputLimit
             if (completed && completedInputLimit > 0 && !capture) omittedCompletedInputs += 1
             if (guidance != null || capture) {
@@ -182,9 +180,12 @@ class UsvmPropertySearcher(
                     if (capture) {
                         val input = UsvmCompletedInput(inputs = inputs, expectedOutcome = completedOutcome(violation))
                         val added = completedInputs.add(input)
-                        if (added) onCompletedInput?.invoke(input)
+                        if (added) {
+                            guidance?.rememberCompletion(replayState, inputIndex = completedInputs.size - 1)
+                            onCompletedInput?.invoke(input)
+                        }
                     }
-                    guidance?.confirm(replayState, inputs, expectsViolation = violation != null)
+                    guidance?.confirm(replayState, inputs, expectsViolation = violation != null, captured = capture)
                 }
             }
         }
@@ -256,6 +257,12 @@ class UsvmPropertySearcher(
             ?: states.firstOrNull()
             ?: return null
         return violationResult(manifest, capability, violation, projection())
+    }
+
+    private fun isCompletedInvocation(state: TsState): Boolean {
+        val result = state.methodResult
+        return result is TsMethodResult.TsException ||
+            (result is TsMethodResult.Success && result.value.sort == state.ctx.boolSort)
     }
 
     private fun completedOutcome(violation: TsState?): WitnessOracleOutcome = when {

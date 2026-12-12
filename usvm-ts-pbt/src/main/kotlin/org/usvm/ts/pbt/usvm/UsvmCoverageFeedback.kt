@@ -17,6 +17,8 @@ data class UsvmCoverageFeedback(
     val crossingInputLimit: Int = 0,
     /** Also guide on exactly mapped source statement records with zero native hits. */
     val includeStatements: Boolean = false,
+    /** Reserve fault confirmation for the campaign and track new transitions for deferred replay. */
+    val prioritizeNativeReplay: Boolean = false,
 ) {
     constructor(
         initialCoverage: PropertyCoverageArtifact?,
@@ -121,4 +123,6 @@ data class UsvmEdgeGuidanceTrace(
     val attemptedStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
     /** Null when the producer did not track the original queue head. */
     val selectionCounts: UsvmSelectionCounts? = null,
+    /** Captured completion indices that introduced at least one new symbolic transition. */
+    val newTransitionInputs: Set<Int> = emptySet(),
 )

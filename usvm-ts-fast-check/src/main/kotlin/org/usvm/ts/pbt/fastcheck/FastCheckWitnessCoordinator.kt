@@ -24,6 +24,7 @@ import org.usvm.ts.pbt.model.accepts
 import org.usvm.ts.pbt.model.contains
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
 import org.usvm.ts.pbt.validation.validatePropertyDefinition
+import java.io.IOException
 import java.nio.file.Path
 
 /** Owns admission, repeatability, final validation and evidence publication; Node owns native shrinking. */
@@ -42,19 +43,34 @@ internal class FastCheckWitnessCoordinator(
         val earlyStatus = validateCandidate(property, candidate, allowOriginalCheck = true)
         if (earlyStatus != null) return unavailableReplay(earlyStatus.name)
 
+        return when (val result = replayWithIdentity(property, candidate, coverageRequest, deadline)) {
+            is FastCheckOperationResult.Completed -> result.value
+            is FastCheckOperationResult.TimedOut -> unavailableReplay(
+                "${FastCheckDiagnosticCode.BACKEND_PROCESS_TIMEOUT}: ${result.message}",
+            )
+        }
+    }
+
+    private fun replayWithIdentity(
+        property: PropertyDefinition,
+        candidate: ExternalWitnessCandidate,
+        coverageRequest: PropertyCoverageRequest,
+        deadline: WitnessReplayDeadline,
+    ): FastCheckOperationResult<WitnessNativeReplay> {
         val identity = captureCoverageIdentity(candidate.manifest, sourceRoots)
         val result = replay(property, candidate, requireNotNull(candidate.inputs), deadline, coverageRequest)
         val native = when (result) {
             is FastCheckOperationResult.Completed -> result.value
-            is FastCheckOperationResult.TimedOut -> return unavailableReplay(
-                "${FastCheckDiagnosticCode.BACKEND_PROCESS_TIMEOUT}: ${result.message}",
-            )
+            is FastCheckOperationResult.TimedOut -> return result
         }
-        val coverage = native.coverage ?: return native
+        val coverage = native.coverage ?: return result
         val unchanged = identity == captureCoverageIdentity(candidate.manifest, sourceRoots)
-        if (!unchanged) return native.copy(diagnostic = "coverage.source.stale")
-
-        return native.copy(coverage = coverage.copy(identity = identity))
+        val checked = if (unchanged) {
+            native.copy(coverage = coverage.copy(identity = identity))
+        } else {
+            native.copy(diagnostic = "coverage.source.stale")
+        }
+        return FastCheckOperationResult.Completed(value = checked)
     }
 
     private fun unavailableReplay(diagnostic: String) = WitnessNativeReplay(
@@ -166,7 +182,11 @@ internal class FastCheckWitnessCoordinator(
         val coverageRequest = configuration.coverageRequest
         if (coverageRequest != null) {
             try {
-                val coverageResult = replay(property, candidate, inputs, deadline, coverageRequest)
+                val coverageResult = if (coverageRequest.admittedOnly) {
+                    replayWithIdentity(property, candidate, coverageRequest, deadline)
+                } else {
+                    replay(property, candidate, inputs, deadline, coverageRequest)
+                }
                 val covered = when (coverageResult) {
                     is FastCheckOperationResult.Completed -> coverageResult.value
                     is FastCheckOperationResult.TimedOut -> null
@@ -184,6 +204,8 @@ internal class FastCheckWitnessCoordinator(
                 }
             } catch (error: PbtBackendException) {
                 coverageDiagnostic = error.code
+            } catch (error: IOException) {
+                coverageDiagnostic = "Native source snapshot failed: ${error.message}"
             }
         }
 

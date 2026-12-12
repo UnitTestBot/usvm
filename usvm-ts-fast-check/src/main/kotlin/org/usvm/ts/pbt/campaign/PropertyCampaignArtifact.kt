@@ -43,6 +43,7 @@ data class PropertyCampaignArtifact(
         require(completedInputLimit >= 0)
         require(result.symbolicInputReplays.size <= completedInputLimit)
         require(result.symbolicGoalReplays.size <= completedInputLimit)
+        result.validateReplayQueue(limit = completedInputLimit)
         require(pbtAllocationMillis == null || pbtAllocationMillis in 1 until configuration.timeoutMillis)
         require(validationReserveMillis > 0) { "Validation reserve must be positive" }
         require(targetRole == WitnessRole.PROPERTY) { "Direct controls search the original property" }
