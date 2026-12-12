@@ -1,5 +1,7 @@
 package org.usvm.machine.expr
 
+import io.ksmt.utils.asExpr
+import io.ksmt.utils.cast
 import org.jacodb.ets.model.EtsScene
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -78,5 +80,58 @@ class NumericCollectionKeyTest {
                 assertEquals(mkBool(matches), sameNumberKey(stored, mkFp64(y)))
             }
         }
+    }
+
+    @Test
+    fun `stored minute and second keys use integer equality for absolute lookups`() = with(ctx) {
+        val minute = mkConst("minute", bv16Sort)
+        val second = mkConst("second", bv8Sort)
+        val elapsed = mkConst("elapsed", bv32Sort)
+        val mode = fpRoundingModeSortDefaultValue()
+        val high = mkBvToFpExpr(fp64Sort, mode, minute.cast(), signed = true)
+        val low = mkBvToFpExpr(fp64Sort, mode, second.cast(), signed = false)
+        val packed = mkFpAddExpr(mode, mkFpMulExpr(mode, high, mkFp64(60.0)), low)
+        val absolute = mkBvToFpExpr(fp64Sort, mode, elapsed.cast(), signed = true)
+        val signedMinute = mkBvSignExtensionExpr(Int.SIZE_BITS - Short.SIZE_BITS, minute).asExpr(bv32Sort)
+        val unsignedSecond = mkBvZeroExtensionExpr(Int.SIZE_BITS - Byte.SIZE_BITS, second).asExpr(bv32Sort)
+        val key = mkBvAddExpr(mkBvMulExpr(signedMinute, mkBv(60)), unsignedSecond)
+
+        val forward = sameNumberKey(canonicalNumberKey(packed), absolute)
+        val reverse = sameNumberKey(canonicalNumberKey(absolute), packed)
+
+        assertEquals(mkEq(key, elapsed), forward)
+        assertEquals(mkEq(elapsed, key), reverse)
+    }
+
+    @Test
+    fun `separated bounded ratios compare exact products for lookup`() = with(ctx) {
+        val u = mkConst("u", bv16Sort)
+        val v = mkConst("v", bv16Sort)
+        val mode = fpRoundingModeSortDefaultValue()
+        val a = mkBvToFpExpr(fp64Sort, mode, u.cast(), signed = true)
+        val b = mkBvToFpExpr(fp64Sort, mode, v.cast(), signed = true)
+        val lhs = mkFpDivExpr(mode, a, mkFp64(1000.0))
+        val rhs = mkFpDivExpr(mode, b, mkFp64(1609.0))
+        val first = mkBvSignExtensionExpr(Int.SIZE_BITS - Short.SIZE_BITS, u).asExpr(bv32Sort)
+        val second = mkBvSignExtensionExpr(Int.SIZE_BITS - Short.SIZE_BITS, v).asExpr(bv32Sort)
+        val expected = mkEq(mkBvMulExpr(first, mkBv(1609)), mkBvMulExpr(second, mkBv(1000)))
+
+        val actual = sameNumberKey(canonicalNumberKey(lhs), rhs)
+
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `possible integer overflow keeps floating point key comparison`() = with(ctx) {
+        val bits = mkConst("bits", bv32Sort)
+        val mode = fpRoundingModeSortDefaultValue()
+        val x = mkBvToFpExpr(fp64Sort, mode, bits.cast(), signed = true)
+        val y = mkFpAddExpr(mode, x, mkFp64(1.0))
+        val bothNaN = mkAnd(mkFpIsNaNExpr(x), mkFpIsNaNExpr(y))
+        val expected = mkOr(mkFpEqualExpr(x, y), bothNaN)
+
+        val actual = sameNumberKey(canonicalNumberKey(x), y)
+
+        assertEquals(expected, actual)
     }
 }
