@@ -21,6 +21,7 @@ fun TsContext.assignToLocal(
     expr: UExpr<*>,
 ): Unit? {
     val currentMethod = scope.calcOnState { lastEnteredMethod }
+    recordPossibleBooleanWrite(scope, local, currentMethod)
 
     val idx = getLocalIdx(local, currentMethod)
 

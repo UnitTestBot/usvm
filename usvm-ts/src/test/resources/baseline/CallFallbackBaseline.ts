@@ -229,7 +229,7 @@ class CallFallbackBaseline {
         throw "unexpected valueOf approximation";
     }
 
-    booleanConverterPrunes(): number {
+    booleanConverterUsesTruthiness(): number {
         if (Boolean(1)) {
             return 115;
         }
