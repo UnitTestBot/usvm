@@ -69,6 +69,7 @@ internal class SymbolicInputReplayCollector(
     private val validationReserveMillis: Long,
     private val limit: Int,
     private val prioritizeNativeReplay: Boolean = false,
+    private val maxDeferredNativeReplays: Int? = null,
     private val elapsedCampaignMillis: () -> Long? = { null },
 ) {
     private val identity = if (limit > 0) captureCoverageIdentity(property.toManifest(), listOf(root)) else null
@@ -198,25 +199,46 @@ internal class SymbolicInputReplayCollector(
             prioritize = prioritizeNativeReplay,
         )
         cache.keys.retainAll(groups.mapTo(hashSetOf()) { it.key })
+        var deferredAttempts = 0
         for (group in groups) {
             // An earlier timeout must not hide a timely result already captured by guidance.
-            val cached = cache[group.key]
+            val captured = cache[group.key]
+            // A bounded queue must check crossings before deciding to skip. Without a limit,
+            // replay() still handles crossing reuse after the original timeout guard.
+            val crossing = if (maxDeferredNativeReplays != null) crossingCache[group.key] else null
+            val cached = captured ?: crossing
+            val passing = group.predictions.singleOrNull() == WitnessOracleOutcome.HOLDS
+            val deferred = passing && cached == null && !timedOut
+            val maximum = if (deferred) maxDeferredNativeReplays else null
+            if (maximum != null && deferredAttempts >= maximum) {
+                queueEntries += group.entry.copy(deferredReplay = DeferredNativeReplay.SKIPPED_BY_LIMIT)
+                continue
+            }
+
             val record = if (timedOut || cached != null) {
                 cached
             } else {
                 replay(inputs[group.entry.inputIndices.first()].inputs, reserveMillis = 0)
             }
-            val index = if (record == null) null else completed.size
-            if (prioritizeNativeReplay) queueEntries += group.entry.copy(replayIndex = index)
+            if (prioritizeNativeReplay) {
+                val attempted = maximum != null && record != null
+                if (attempted) deferredAttempts++
+                queueEntries += group.entry.copy(
+                    replayIndex = if (record == null) null else completed.size,
+                    deferredReplay = if (attempted) DeferredNativeReplay.ATTEMPTED else null,
+                )
+            }
+
             if (record == null) {
                 timedOut = true
             } else {
-                publish(record, group.predictions, capturedDuringSearch = prioritizeNativeReplay && cached != null)
+                publish(record, group.predictions, capturedDuringSearch = prioritizeNativeReplay && captured != null)
             }
             if (timedOut && !prioritizeNativeReplay) break
         }
         if (timedOut) {
-            val unchecked = groups.size - completed.size
+            val skipped = queueEntries.count { it.deferredReplay == DeferredNativeReplay.SKIPPED_BY_LIMIT }
+            val unchecked = groups.size - completed.size - skipped
             diagnostic = "Native verification deadline reached; $unchecked inputs remain unchecked"
         }
     }

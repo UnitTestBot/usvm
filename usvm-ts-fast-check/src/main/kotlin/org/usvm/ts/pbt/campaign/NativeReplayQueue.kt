@@ -8,12 +8,17 @@ import org.usvm.ts.pbt.usvm.UsvmCompletedInput
 @Serializable
 enum class NativeReplayPriority { FAULT, LIVE_GOAL, NEW_TRANSITION, REMAINING }
 
+/** Only reported for a fresh passing-input check subject to an explicit post-search limit. */
+@Serializable
+enum class DeferredNativeReplay { ATTEMPTED, SKIPPED_BY_LIMIT }
+
 /** Zero-based indices into completedInputs and symbolicInputReplays. An absent replayIndex means unchecked. */
 @Serializable
 data class NativeReplayEntry(
     val inputIndices: List<Int>,
     val priority: NativeReplayPriority,
     val replayIndex: Int? = null,
+    val deferredReplay: DeferredNativeReplay? = null,
 ) {
     init {
         require(inputIndices.isNotEmpty()) { "A queue entry must reference at least one completed input" }
@@ -21,7 +26,8 @@ data class NativeReplayEntry(
 }
 
 /** Reject dangling references and links to evidence for an unrelated input. */
-internal fun PropertyCampaignResult.validateReplayQueue(limit: Int) {
+internal fun PropertyCampaignResult.validateReplayQueue(limit: Int, maxDeferredNativeReplays: Int?) {
+    require(maxDeferredNativeReplays == null || nativeReplayQueue != null && maxDeferredNativeReplays >= 0)
     val entries = nativeReplayQueue ?: return
     require(mode == PropertyCampaignMode.COVERAGE_FEEDBACK && limit > 0)
     require(entries.size <= limit)
@@ -30,6 +36,7 @@ internal fun PropertyCampaignResult.validateReplayQueue(limit: Int) {
     val references = entries.mapNotNull { it.replayIndex }
     require(references == symbolicInputReplays.indices.toList()) { "Invalid native receipt indices" }
     val seen = hashSetOf<Int>()
+    var deferredAttempts = 0
     for (entry in entries) {
         val group = entry.inputIndices.map { index ->
             require(index in inputs.indices && seen.add(index)) { "Invalid completed input index" }
@@ -37,6 +44,19 @@ internal fun PropertyCampaignResult.validateReplayQueue(limit: Int) {
         }
         val input = group.first().inputs
         require(group.all { it.inputs == input }) { "A queue entry spans distinct inputs" }
+
+        if (entry.deferredReplay != null) {
+            val maximum = requireNotNull(maxDeferredNativeReplays)
+            require(group.all { it.expectedOutcome == WitnessOracleOutcome.HOLDS })
+            require(entry.priority != NativeReplayPriority.FAULT)
+            if (entry.deferredReplay == DeferredNativeReplay.SKIPPED_BY_LIMIT) {
+                require(entry.replayIndex == null && deferredAttempts == maximum)
+            } else {
+                val index = requireNotNull(entry.replayIndex)
+                require(!symbolicInputReplays[index].reusedConfirmation && deferredAttempts < maximum)
+                deferredAttempts++
+            }
+        }
 
         val replayIndex = entry.replayIndex ?: continue
         val record = symbolicInputReplays[replayIndex]

@@ -28,6 +28,8 @@ data class PropertyCampaignArtifact(
     val shrinkWitness: Boolean = true,
     val completedInputLimit: Int = 0,
     val statementCoverageFeedback: Boolean = false,
+    /** Only new passing-input checks after search spend this optional allowance. */
+    val maxDeferredNativeReplays: Int? = null,
 ) {
     init {
         val resultProperties = listOfNotNull(
@@ -43,7 +45,7 @@ data class PropertyCampaignArtifact(
         require(completedInputLimit >= 0)
         require(result.symbolicInputReplays.size <= completedInputLimit)
         require(result.symbolicGoalReplays.size <= completedInputLimit)
-        result.validateReplayQueue(limit = completedInputLimit)
+        result.validateReplayQueue(limit = completedInputLimit, maxDeferredNativeReplays = maxDeferredNativeReplays)
         require(pbtAllocationMillis == null || pbtAllocationMillis in 1 until configuration.timeoutMillis)
         require(validationReserveMillis > 0) { "Validation reserve must be positive" }
         require(targetRole == WitnessRole.PROPERTY) { "Direct controls search the original property" }

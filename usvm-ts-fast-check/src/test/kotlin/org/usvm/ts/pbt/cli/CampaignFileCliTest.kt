@@ -8,12 +8,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.usvm.SolverType
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
+import org.usvm.ts.pbt.campaign.DeferredNativeReplay
 import org.usvm.ts.pbt.campaign.PropertyCampaignArtifact
 import org.usvm.ts.pbt.campaign.PropertyCampaignMode
 import org.usvm.ts.pbt.campaign.PropertyCampaignPhase
 import org.usvm.ts.pbt.campaign.PropertyCampaignStop
 import org.usvm.ts.pbt.manifest.PropertyManifestJson
 import org.usvm.ts.pbt.model.IntegerDomain
+import org.usvm.ts.pbt.model.JsConcreteValue
 import org.usvm.ts.pbt.model.PropertyDefinition
 import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.model.PropertyInput
@@ -206,13 +208,83 @@ class CampaignFileCliTest {
             pbtAllocationMillis = 1_000,
             completedInputLimit = 8,
             prioritizeNativeReplay = true,
+            maxDeferredNativeReplays = 2,
         )
 
         val artifact = runWithExternalDeadline(request, deadlineEpochMillis = 1L, publicationReserveMillis = 0)
 
         assertEquals(PropertyCampaignStop.DEADLINE, artifact.result.stop)
+        assertEquals(2, artifact.maxDeferredNativeReplays)
         assertTrue(assertNotNull(artifact.result.nativeReplayQueue).isEmpty())
         assertTrue(artifact.result.symbolicInputReplays.isEmpty())
+    }
+
+    @Test
+    fun `a zero allowance serializes skips without a deadline or invented native coverage`() {
+        val base = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK)
+        val saturated = base.copy(
+            property = base.property.copy(
+                predicate = TypeScriptEntryPoint(module = "GuidedProperties.ts", exportName = "branchHolds"),
+            ),
+            configuration = base.configuration.copy(
+                seed = 355,
+                numRuns = 2,
+                examples = listOf(listOf(JsConcreteValue.number(-1.0)), listOf(JsConcreteValue.number(1.0))),
+            ),
+            pbtAllocationMillis = 15_000,
+            completedInputLimit = 8,
+            prioritizeNativeReplay = true,
+            maxDeferredNativeReplays = 0,
+        )
+        val path = directory.resolve("request.json")
+        val destination = directory.resolve("artifact.json")
+        Files.writeString(path, PropertyManifestJson.json.encodeToUtf8SafeString(saturated))
+        val output = StringBuilder()
+        val errors = StringBuilder()
+
+        val exit = runCampaignFile(arrayOf(path.toString(), destination.toString()), output, errors)
+        val artifact = PropertyCampaignArtifact.read(destination)
+
+        assertEquals(0, exit)
+        assertEquals("", errors.toString())
+        assertEquals(Files.readString(destination), output.toString().trim())
+        assertEquals(0, artifact.maxDeferredNativeReplays)
+        assertEquals(PropertyCampaignStop.COMPLETED, artifact.result.stop)
+        assertNull(artifact.result.diagnostic)
+        val queue = assertNotNull(artifact.result.nativeReplayQueue)
+        assertTrue(queue.isNotEmpty())
+        assertTrue(queue.all { it.deferredReplay == DeferredNativeReplay.SKIPPED_BY_LIMIT && it.replayIndex == null })
+        assertTrue(artifact.result.symbolicInputReplays.isEmpty())
+        assertFailsWith<IllegalArgumentException> { artifact.copy(maxDeferredNativeReplays = null) }
+        assertFailsWith<IllegalArgumentException> { artifact.copy(maxDeferredNativeReplays = 1) }
+    }
+
+    @Test
+    fun `campaign file rejects negative limits and limits outside the priority policy`() {
+        val base = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK).copy(
+            pbtAllocationMillis = 1_000,
+            completedInputLimit = 8,
+            externalDeadlineEpochMillis = 1,
+        )
+        val invalid = listOf(
+            base.copy(maxDeferredNativeReplays = 0),
+            base.copy(prioritizeNativeReplay = true, maxDeferredNativeReplays = -1),
+        )
+        val path = directory.resolve("request.json")
+        val destination = directory.resolve("artifact.json")
+
+        for (request in invalid) {
+            Files.writeString(path, PropertyManifestJson.json.encodeToUtf8SafeString(request))
+            val output = StringBuilder()
+            val errors = StringBuilder()
+
+            val exit = runCampaignFile(arrayOf(path.toString(), destination.toString()), output, errors)
+
+            assertEquals(2, exit)
+            assertTrue(errors.contains("maxDeferredNativeReplays"))
+            assertEquals("", output.toString())
+            assertFalse(Files.exists(destination))
+        }
     }
 
     private fun runWithExternalDeadline(
