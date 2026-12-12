@@ -1271,6 +1271,13 @@ class TsExprResolver(
 
         val signature = classConstructorSignature(constructorRef)
             ?: return rejectNonConstructorValue(constructorRef, operation)
+        if (signature.isUnsignedArrayConstructor()) {
+            if (signature == uint8ConstructorSignature && operation == RuntimeConstructorOperation.NEW) {
+                return EtsClassType(signature)
+            }
+            throw UnsupportedOperationException("Unsupported ${operation.operator} for ${signature.name}")
+        }
+
         val clazz = hierarchy.classesForType(EtsClassType(signature)).singleOrNull()
             ?: throw UnsupportedOperationException("Unknown or ambiguous ${operation.operator} class: $signature")
         val hasPotentialCustomHasInstance = hierarchy.getAncestors(clazz).any { ancestor ->
@@ -1584,6 +1591,9 @@ class TsExprResolver(
     private fun constructRuntimeClass(constructorValue: EtsValue): UExpr<out USort>? = with(ctx) {
         val constructorType = resolveRuntimeConstructor(constructorValue, operation = RuntimeConstructorOperation.NEW)
             ?: return@with null
+        if (constructorType.signature == uint8ConstructorSignature) {
+            return@with scope.calcOnState { memory.allocConcrete(uint8InstanceType) }
+        }
         if (constructorType.signature == intrinsicDateConstructorSignature) {
             return@with scope.calcOnState { memory.allocConcrete(intrinsicDateInstanceType) }
         }
@@ -1672,6 +1682,11 @@ class TsSimpleValueResolver(
         }
 
         val currentMethod = scope.calcOnState { lastEnteredMethod }
+
+        if (local is EtsLocal) {
+            val native = nativeUnsignedConstructor(local, currentMethod)
+            if (native != null) return classConstructorRef(native)
+        }
 
         // Handle closures
         if (local is EtsLocal && local.name.startsWith("%closures")) {

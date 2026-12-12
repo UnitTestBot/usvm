@@ -32,8 +32,8 @@ internal fun TsExprResolver.ensureSupportedArrayPrototypeAccess(receiver: UHeapR
     val coreConstructor = ctx.scene.sdkClasses.any { clazz ->
         clazz.signature == signature && clazz.name in setOf("Object", "Array")
     }
-    if (coreConstructor) {
-        throw UnsupportedOperationException("Builtin Object and Array prototype access is not modeled")
+    if (coreConstructor || signature.isUnsignedArrayConstructor()) {
+        throw UnsupportedOperationException("Builtin ${signature.name}.prototype access is not modeled")
     }
     return true
 }
