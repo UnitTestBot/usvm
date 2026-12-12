@@ -216,6 +216,8 @@ class TsUnknownCallModelCatalogTest {
             "ts.dataView.setUint32",
             "ts.dataView.setUint8",
             TsErrorEtsIrModelFamily.CONSTRUCTOR_ID,
+            "ts.int32Array.constructor",
+            "ts.int32Array.from",
             TsNumericIntrinsicModelFamily.MATH_ABS_ID,
             TsNumericIntrinsicModelFamily.MATH_CEIL_ID,
             TsNumericIntrinsicModelFamily.MATH_FLOOR_ID,

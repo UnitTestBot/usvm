@@ -19,6 +19,7 @@ import org.usvm.USort
 import org.usvm.api.allocateConcreteRef
 import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isTrue
+import org.usvm.machine.call.intrinsic.isNativeInt32ArrayFrom
 import org.usvm.machine.call.isBuiltinArrayConstructor
 import org.usvm.machine.call.isBuiltinDateGlobalType
 import org.usvm.machine.call.isBuiltinGlobalType
@@ -165,6 +166,8 @@ private fun originalReceiver(local: EtsLocal, assignments: List<EtsAssignStmt>):
 
 /** Builtin objects handled by existing approximations have no input heap object to dereference. */
 private fun isImplicitModeledGlobal(source: EtsLocal, callee: EtsMethodSignature, method: EtsMethod): Boolean {
+    if (method.isNativeInt32ArrayFrom(source, callee)) return true
+
     if (source.type.isBuiltinGlobalType(expectedName = "Math") ||
         source.type.isBuiltinGlobalType(expectedName = "Number")
     ) {

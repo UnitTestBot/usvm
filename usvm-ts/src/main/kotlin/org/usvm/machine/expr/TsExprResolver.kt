@@ -522,7 +522,7 @@ class TsExprResolver(
                 checkUndefinedOrNullPropertyRead(scope, rawInstance, operand.field.name) ?: return null
                 val instance = resolveHeapRef(scope, rawInstance) ?: return null
                 val byteView = scope.calcOnState { byteObject(instance) }
-                val deletesByteIndex = byteView?.kind == TsByteObjectKind.UINT8_ARRAY &&
+                val deletesByteIndex = byteView?.kind?.isTypedArray == true &&
                     operand.field.name.canonicalByteIndex() != null
                 if (deletesByteIndex) {
                     scope.doWithState {
