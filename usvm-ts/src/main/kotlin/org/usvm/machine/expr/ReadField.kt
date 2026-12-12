@@ -214,7 +214,7 @@ private fun TsContext.resolvedFieldSort(
     resolved: TsResolutionResult<EtsField>,
     hierarchy: EtsHierarchy,
 ): USort = when (resolved) {
-    is TsResolutionResult.Unique -> typeToSort(resolved.property.type)
+    is TsResolutionResult.Unique -> declaredFieldSort(resolved.property, hierarchy)
     is TsResolutionResult.Ambiguous -> resolveAmbiguousFieldSort(
         scope = scope,
         instance = instance,
