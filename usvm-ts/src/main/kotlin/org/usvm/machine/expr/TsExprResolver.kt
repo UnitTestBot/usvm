@@ -189,7 +189,7 @@ class TsExprResolver(
 ) : EtsEntity.Visitor<UExpr<out USort>?> {
 
     val simpleValueResolver: TsSimpleValueResolver =
-        TsSimpleValueResolver(ctx, scope)
+        TsSimpleValueResolver(ctx, scope, hierarchy)
 
     fun resolve(expr: EtsEntity): UExpr<out USort>? {
         return expr.accept(this)
@@ -1635,9 +1635,10 @@ class TsExprResolver(
     // endregion
 }
 
-class TsSimpleValueResolver(
+class TsSimpleValueResolver @JvmOverloads constructor(
     private val ctx: TsContext,
     private val scope: TsStepScope,
+    private val hierarchy: EtsHierarchy = EtsHierarchy(ctx.scene),
 ) : EtsValue.Visitor<UExpr<out USort>?> {
 
     private fun hasSourceBinding(local: EtsLocal): Boolean {
@@ -1694,7 +1695,7 @@ class TsSimpleValueResolver(
                     logger.info {
                         "Reading global variable in %dflt: $local in $file"
                     }
-                    return readGlobal(scope, file, name)
+                    return readInitializerBinding(scope, file, name, hierarchy)
                 }
             }
         }
