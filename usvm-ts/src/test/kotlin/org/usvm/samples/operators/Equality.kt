@@ -4,6 +4,7 @@ import org.jacodb.ets.model.EtsScene
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.api.TsTestValue
+import org.usvm.machine.TsOptions
 import org.usvm.util.TsMethodTestRunner
 import org.usvm.util.eq
 import org.usvm.util.isNaN
@@ -13,6 +14,7 @@ class Equality : TsMethodTestRunner() {
     private val tsPath = "/samples/operators/Equality.ts"
 
     override val scene: EtsScene = loadScene(tsPath)
+    override val tsOptions = TsOptions(boundedBigIntInputs = true)
 
     @Test
     fun `test eqBoolWithBool`() {
@@ -83,7 +85,6 @@ class Equality : TsMethodTestRunner() {
     }
 
     @Test
-    @Disabled("Unsupported bigint")
     fun `test eqBigintWithBigint`() {
         val method = getMethod("eqBigintWithBigint")
         discoverProperties<TsTestValue.TsBigInt, TsTestValue.TsNumber>(

@@ -10,6 +10,7 @@ import org.jacodb.ets.model.EtsStringType
 import org.jacodb.ets.model.EtsUnknownType
 import org.usvm.UExpr
 import org.usvm.UHeapRef
+import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.TsSizeSort
@@ -229,15 +230,21 @@ fun TsContext.assignToArrayIndex(
         }
     }
 
-    // If the element sort is unknown, we need to employ a fake object.
+    // An unknown element sort uses the address region for complete cells.
     val lValue = mkArrayIndexLValue(
         sort = addressSort,
         ref = array,
         index = index.asExpr(sizeSort),
         type = arrayType,
     )
-    val fakeExpr = boxArrayValue(scope, expr)
-    return scope.doWithState {
-        memory.write(lValue, fakeExpr, guard = trueExpr)
+    val cell = if (expr.sort == bigIntSort) {
+        if (!isAllocatedConcreteHeapRef(array)) {
+            throw UnsupportedOperationException("BigInt cells require a locally allocated array")
+        }
+        bigIntArrayCell(expr.asExpr(bigIntSort))
+    } else {
+        boxArrayValue(scope, expr)
     }
+
+    return scope.doWithState { memory.write(lValue, cell, guard = trueExpr) }
 }

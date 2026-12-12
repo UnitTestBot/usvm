@@ -7,6 +7,7 @@ import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.machine.TsContext
 import org.usvm.machine.interpreter.TsStepScope
+import org.usvm.machine.readRangeErrorName
 
 /** A stopped intrinsic operation must never fall through to ordinary object storage. */
 internal sealed interface TsIntrinsicFieldResult<out T> {
@@ -30,7 +31,7 @@ internal fun TsContext.tryReadIntrinsicField(
     val byteMetadata = readByteMetadata(scope, instance, field.name)
     if (byteMetadata != TsIntrinsicFieldResult.NotApplicable) return byteMetadata
 
-    val rangeErrorName = readByteRangeErrorName(scope, instance, field.name)
+    val rangeErrorName = readRangeErrorName(scope, instance, field.name)
     if (rangeErrorName != null) return TsIntrinsicFieldResult.Handled(rangeErrorName)
 
     val regularExpression = intrinsicRegExpReference(scope, instance)

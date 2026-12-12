@@ -14,18 +14,20 @@ import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.api.typeStreamOf
 import org.usvm.isTrue
+import org.usvm.machine.TS_RANGE_ERROR_TYPE
+import org.usvm.machine.TS_TYPE_ERROR_TYPE
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsSizeSort
+import org.usvm.machine.allocateRangeError
 import org.usvm.machine.call.TsUnknownCall
 import org.usvm.machine.call.TsUnknownCallModel
 import org.usvm.machine.call.TsUnknownCallModelCompletion
 import org.usvm.machine.call.TsUnknownCallModelExecution
 import org.usvm.machine.call.TsUnknownCallModelSuccessor
 import org.usvm.machine.call.TsUnknownCallTarget
-import org.usvm.machine.expr.BYTE_RANGE_ERROR_TYPE
+import org.usvm.machine.expr.BIGINT_BITS
 import org.usvm.machine.expr.TsByteObject
 import org.usvm.machine.expr.TsByteObjectKind
-import org.usvm.machine.expr.allocateByteRangeError
 import org.usvm.machine.expr.byteIndexAsNumber
 import org.usvm.machine.expr.byteIndexNumber
 import org.usvm.machine.expr.byteObject
@@ -47,8 +49,10 @@ private const val MAX_SAFE_INDEX = 9_007_199_254_740_991.0
 private const val BITS_PER_BYTE = 8
 private const val UINT16_BYTES = 2
 private const val UINT32_BYTES = 4
-private const val FLOAT64_BYTES = 8
+private const val WORD64_BYTES = 8
 private const val SETTER_ARGUMENT_COUNT = 3
+
+private enum class ViewElement { UNSIGNED, FLOAT, BIGINT, BIGUINT }
 
 internal object TsByteBufferModels : TsBuiltInUnknownCallModelFamily {
     /** Dynamic new through a local can lack a declared owner. Only use the allocated receiver's identity. */
@@ -86,20 +90,29 @@ internal object TsByteBufferModels : TsBuiltInUnknownCallModelFamily {
         for ((suffix, bytes) in integers) {
             add(
                 BufferModel(id = "ts.dataView.get$suffix", name = "get$suffix", owner = null) { state, call ->
-                    state.dataViewAccess(call, bytes = bytes, write = false, float = false)
+                    state.dataViewAccess(call, bytes = bytes, write = false, element = ViewElement.UNSIGNED)
                 },
             )
             add(
                 BufferModel(id = "ts.dataView.set$suffix", name = "set$suffix", owner = null) { state, call ->
-                    state.dataViewAccess(call, bytes = bytes, write = true, float = false)
+                    state.dataViewAccess(call, bytes = bytes, write = true, element = ViewElement.UNSIGNED)
                 },
             )
         }
-        val floats = listOf("Float32" to UINT32_BYTES, "Float64" to FLOAT64_BYTES)
+        val wideIntegers = listOf("BigInt64" to ViewElement.BIGINT, "BigUint64" to ViewElement.BIGUINT)
+        for ((suffix, element) in wideIntegers) {
+            add(
+                BufferModel(id = "ts.dataView.get$suffix", name = "get$suffix", owner = null) { state, call ->
+                    state.dataViewAccess(call, bytes = WORD64_BYTES, write = false, element = element)
+                },
+            )
+        }
+
+        val floats = listOf("Float32" to UINT32_BYTES, "Float64" to WORD64_BYTES)
         for ((suffix, bytes) in floats) {
             add(
                 BufferModel(id = "ts.dataView.set$suffix", name = "set$suffix", owner = null) { state, call ->
-                    state.dataViewAccess(call, bytes = bytes, write = true, float = true)
+                    state.dataViewAccess(call, bytes = bytes, write = true, element = ViewElement.FLOAT)
                 },
             )
         }
@@ -254,11 +267,13 @@ private fun TsState.dataViewAccess(
     call: TsUnknownCall,
     bytes: Int,
     write: Boolean,
-    float: Boolean,
+    element: ViewElement,
 ): TsUnknownCallModelExecution? = with(ctx) {
     val view = supportedReceiver(call, TsByteObjectKind.DATA_VIEW) ?: return null
     val argumentCount = if (write) SETTER_ARGUMENT_COUNT else 2
     val arguments = call.arguments.take(argumentCount).map { argument -> argument.resolved ?: return null }
+    if (arguments.firstOrNull()?.sort == bigIntSort) return byteIndexTypeError()
+
     val rawOffset = byteIndexNumber(arguments.firstOrNull(), default = mkFp64(0.0)) ?: return null
     val offset = integerOrZero(rawOffset)
     val absolute = mkBvAddExpr(view.offset, numberAsSmallByteIndex(offset))
@@ -269,12 +284,22 @@ private fun TsState.dataViewAccess(
     val endianIndex = if (write) 2 else 1
     val littleEndian = if (bytes == 1) falseExpr else primitiveEndian(arguments.getOrNull(endianIndex)) ?: return null
     if (!write) {
-        val result = ok(valid) { readViewNumber(view.buffer, absolute, bytes, littleEndian, signed = false) }
+        val result = ok(valid) {
+            val bits = readViewBits(view.buffer, absolute, bytes, littleEndian)
+            val extension = BIGINT_BITS - bits.sort.sizeBits.toInt()
+            when (element) {
+                ViewElement.BIGINT -> mkBvSignExtensionExpr(extension, bits)
+                ViewElement.BIGUINT -> mkBvZeroExtensionExpr(extension, bits)
+                ViewElement.UNSIGNED -> byteIndexAsNumber(bits)
+                ViewElement.FLOAT -> error("Floating-point DataView reads are not registered")
+            }
+        }
         return byteExecution(result, rangeError(mkNot(valid)))
     }
 
     val number = byteIndexNumber(arguments.getOrNull(1), default = mkFp64NaN()) ?: return null
     // V8 may preserve NaN payload bits. The symbolic IEEE NaN does not carry that payload.
+    val float = element == ViewElement.FLOAT
     val hasRepresentableBits = if (float) mkNot(mkFpIsNaNExpr(number)) else trueExpr
     val canWrite = mkAnd(valid, hasRepresentableBits)
     val setter = ok(canWrite) {
@@ -283,6 +308,14 @@ private fun TsState.dataViewAccess(
         mkUndefinedValue()
     }
     byteExecution(setter, rangeError(mkNot(valid)))
+}
+
+private fun TsState.byteIndexTypeError(): TsUnknownCallModelExecution? {
+    val completion = TsUnknownCallModelCompletion.Exceptional {
+        memory.allocConcrete(TS_TYPE_ERROR_TYPE) to TS_TYPE_ERROR_TYPE
+    }
+    val failure = TsUnknownCallModelSuccessor(guard = ctx.trueExpr, completion = completion)
+    return byteExecution(failure)
 }
 
 private fun TsState.supportedReceiver(call: TsUnknownCall, kind: TsByteObjectKind): TsByteObject? {
@@ -303,6 +336,7 @@ private fun TsState.mayHaveOwnByteProperty(ref: UConcreteHeapRef, name: String):
 private fun TsContext.primitiveEndian(value: UExpr<*>?): UBoolExpr? = when {
     value == null || value == mkUndefinedValue() || value == mkTsNullValue() -> falseExpr
     value.sort == boolSort -> value.asExpr(boolSort)
+    value.sort == bigIntSort -> mkNot(mkEq(value.asExpr(bigIntSort), mkBv(0, bigIntSort)))
     value.sort == fp64Sort -> {
         val number = value.asExpr(fp64Sort)
         mkAnd(mkNot(mkFpIsNaNExpr(number)), mkNot(mkFpEqualExpr(number, mkFp64(0.0))))
@@ -316,14 +350,21 @@ internal fun TsState.readViewNumber(
     count: Int,
     littleEndian: UBoolExpr,
     signed: Boolean,
-): UExpr<KFp64Sort> = with(ctx) {
+): UExpr<KFp64Sort> = ctx.byteIndexAsNumber(readViewBits(buffer, offset, count, littleEndian), signed = signed)
+
+private fun TsState.readViewBits(
+    buffer: UHeapRef,
+    offset: UExpr<TsSizeSort>,
+    count: Int,
+    littleEndian: UBoolExpr,
+): UExpr<KBvSort> = with(ctx) {
     val bytes = List(count) { i -> readByte(buffer, mkBvAddExpr(offset, mkBv(i))) }
     fun combine(ordered: List<UExpr<out KBvSort>>): UExpr<KBvSort> {
         var result: UExpr<KBvSort> = ordered.first().cast()
         for (byte in ordered.drop(1)) result = mkBvConcatExpr(result, byte)
         return result
     }
-    byteIndexAsNumber(mkIte(littleEndian, combine(bytes.reversed()), combine(bytes)), signed = signed)
+    mkIte(littleEndian, combine(bytes.reversed()), combine(bytes))
 }
 
 private fun TsContext.floatBits(number: UExpr<KFp64Sort>, bytes: Int): UExpr<KBvSort> {
@@ -368,7 +409,7 @@ private fun ok(guard: UBoolExpr, result: TsState.() -> UExpr<*>) = TsUnknownCall
 private fun rangeError(guard: UBoolExpr) = TsUnknownCallModelSuccessor(
     guard = guard,
     completion = TsUnknownCallModelCompletion.Exceptional {
-        allocateByteRangeError() to BYTE_RANGE_ERROR_TYPE
+        allocateRangeError() to TS_RANGE_ERROR_TYPE
     },
 )
 

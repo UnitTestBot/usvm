@@ -1,5 +1,6 @@
 package org.usvm.machine.types
 
+import io.ksmt.sort.KBvSort
 import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsBooleanType
 import org.jacodb.ets.model.EtsNumberType
@@ -17,12 +18,20 @@ internal enum class TsUnresolvedArrayKind {
     NUMBER,
 }
 
-internal fun TsContext.readUnresolvedArrayElement(
+/** BigInt is a primitive. Its private cell identity must never escape as a JavaScript reference. */
+internal inline fun TsContext.readUnresolvedArrayElement(
     memory: UReadOnlyMemory<*>,
     array: UHeapRef,
     index: UExpr<TsSizeSort>,
+    onBigInt: (UExpr<KBvSort>) -> Nothing = {
+        throw UnsupportedOperationException("This operation requires a boxed array value and cannot carry BigInt")
+    },
 ): TsUnresolvedValue {
     val unknownArrayType = EtsArrayType(EtsUnknownType, dimensions = 1)
+    val refValue = memory.readArrayIndex(array, index, unknownArrayType, addressSort)
+    val bigInt = bigIntArrayPayload(refValue)
+    if (bigInt != null) onBigInt(bigInt)
+
     val boolArrayType = EtsArrayType(EtsBooleanType, dimensions = 1)
     val numberArrayType = EtsArrayType(EtsNumberType, dimensions = 1)
     val boolKind = memory.readArrayIndex(array, index, TsUnresolvedArrayKind.BOOLEAN, boolSort)
@@ -36,7 +45,6 @@ internal fun TsContext.readUnresolvedArrayElement(
     )
     val boolValue = memory.readArrayIndex(array, index, boolArrayType, boolSort)
     val fpValue = memory.readArrayIndex(array, index, numberArrayType, fp64Sort)
-    val refValue = memory.readArrayIndex(array, index, unknownArrayType, addressSort)
 
     return TsUnresolvedValue(
         boolValue = boolValue,

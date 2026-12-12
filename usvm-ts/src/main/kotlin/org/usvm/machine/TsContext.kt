@@ -1,10 +1,12 @@
 package org.usvm.machine
 
+import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KFp64Sort
 import io.ksmt.utils.asExpr
 import org.jacodb.ets.model.EtsAliasType
 import org.jacodb.ets.model.EtsAnyType
 import org.jacodb.ets.model.EtsArrayType
+import org.jacodb.ets.model.EtsBigIntType
 import org.jacodb.ets.model.EtsBooleanLiteralType
 import org.jacodb.ets.model.EtsBooleanType
 import org.jacodb.ets.model.EtsClass
@@ -46,6 +48,8 @@ import org.usvm.api.allocateStaticRef
 import org.usvm.api.typeStreamOf
 import org.usvm.collection.field.UFieldLValue
 import org.usvm.isTrue
+import org.usvm.machine.expr.BIGINT_BITS
+import org.usvm.machine.expr.PrimitiveConverter
 import org.usvm.machine.expr.TsUndefinedSort
 import org.usvm.machine.expr.TsUnresolvedSort
 import org.usvm.machine.expr.TsVoidSort
@@ -76,6 +80,8 @@ class TsContext(
 
     val undefinedSort: TsUndefinedSort by lazy { TsUndefinedSort(this) }
 
+    internal val bigIntSort = mkBvSort(BIGINT_BITS.toUInt())
+
     val unresolvedSort: TsUnresolvedSort = TsUnresolvedSort(this)
 
     /** Array storage for UTF-16 code units; ordinary TypeScript arrays never use this region. */
@@ -98,6 +104,38 @@ class TsContext(
 
     private val nullValue: UConcreteHeapRef = allocateStaticRef()
     fun mkTsNullValue(): UConcreteHeapRef = nullValue
+
+    // Keep the identity of a captured global even if the closure calls it through a temporary.
+    private val converterRefs = mutableMapOf<PrimitiveConverter, UConcreteHeapRef>()
+
+    internal fun converterRef(converter: PrimitiveConverter): UConcreteHeapRef =
+        converterRefs.getOrPut(converter) { allocateStaticRef() }
+
+    internal fun capturedConverter(value: UExpr<*>): PrimitiveConverter? =
+        converterRefs.entries.firstOrNull { it.value == value }?.key
+
+    // A mixed array already copies complete cells through its address region. BigInts use private immutable
+    // payloads there so an array copy preserves every bit without extending the symbolic input kind selectors.
+    private val bigIntArrayCells = mutableMapOf<UConcreteHeapRef, UExpr<KBvSort>>()
+
+    internal fun bigIntArrayCell(value: UExpr<KBvSort>): UConcreteHeapRef =
+        allocateConcreteRef().also { bigIntArrayCells[it] = value }
+
+    internal fun bigIntArrayPayload(ref: UHeapRef): UExpr<KBvSort>? {
+        if (bigIntArrayCells.isEmpty()) return null
+        if (ref is UConcreteHeapRef) return bigIntArrayCells[ref]
+        if (ref !is UIteExpr<*>) return null
+
+        // Concrete addresses in the array region can be lifted to conditional branches by a symbolic read.
+        val left = bigIntArrayPayload(ref.trueBranch.asExpr(addressSort))
+        val right = bigIntArrayPayload(ref.falseBranch.asExpr(addressSort))
+        if (left == null && right == null) return null
+        if (left == null || right == null) {
+            throw UnsupportedOperationException("Conditional BigInt and non-BigInt array cells require a kind split")
+        }
+
+        return mkIte(ref.condition, left, right)
+    }
 
     // String constant caching at context level
     private val stringConstants: MutableMap<String, UConcreteHeapRef> = mutableMapOf()
@@ -166,6 +204,7 @@ class TsContext(
         }
 
     fun typeToSort(type: EtsType): USort = when (type) {
+        EtsBigIntType -> bigIntSort
         is EtsBooleanLiteralType -> boolSort
         is EtsBooleanType -> boolSort
         is EtsNumberLiteralType -> fp64Sort
@@ -299,6 +338,7 @@ class TsContext(
                     memory.types.allocate(ref.address, EtsFakeType.mkRef(this@TsContext))
                 }
 
+                bigIntSort -> throw UnsupportedOperationException("Boxing a BigInt value is not modeled")
                 else -> TODO("Not yet supported")
             }
         }

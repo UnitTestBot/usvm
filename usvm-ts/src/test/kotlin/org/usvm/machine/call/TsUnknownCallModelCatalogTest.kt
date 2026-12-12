@@ -223,6 +223,8 @@ class TsUnknownCallModelCatalogTest {
             "ts.array.unshift",
             "ts.arrayBuffer.constructor",
             "ts.dataView.constructor",
+            "ts.dataView.getBigInt64",
+            "ts.dataView.getBigUint64",
             "ts.dataView.getUint16",
             "ts.dataView.getUint32",
             "ts.dataView.getUint8",

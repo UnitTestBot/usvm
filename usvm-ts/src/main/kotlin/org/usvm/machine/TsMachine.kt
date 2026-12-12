@@ -426,7 +426,7 @@ class TsMachine(
         val unsupportedPaths = mutableSetOf<String>()
         val infeasibleEntryPoints = mutableListOf<String>()
         val constructorInputs = TsConstructorInputGuard()
-        val initialStateInputs = TsInitialStateInputGuard()
+        val initialStateInputs = TsInitialStateInputGuard(tsOptions.boundedBigIntInputs)
 
         methods.forEach { method ->
             val unsupportedReason = constructorInputs.unsupportedReason(method)

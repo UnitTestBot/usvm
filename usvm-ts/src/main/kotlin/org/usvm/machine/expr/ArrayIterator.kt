@@ -10,6 +10,7 @@ import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.isAllocatedConcreteHeapRef
+import org.usvm.isFalse
 import org.usvm.isTrue
 import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.TsSizeSort
@@ -136,12 +137,16 @@ private fun TsExprResolver.advanceArrayIterator(
         mkUndefinedValue()
     } else {
         val element = readArrayElement(scope, iterator.array, iterator.index, iterator.arrayType)
-        iteWriteIntoFakeObject(
-            scope = scope,
-            condition = done,
-            trueBranchValue = mkUndefinedValue(),
-            falseBranchValue = element,
-        )
+        if (done.isFalse && element.sort == bigIntSort) {
+            element
+        } else {
+            iteWriteIntoFakeObject(
+                scope = scope,
+                condition = done,
+                trueBranchValue = mkUndefinedValue(),
+                falseBranchValue = element,
+            )
+        }
     }
 
     scope.calcOnState {
