@@ -7,8 +7,10 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.usvm.SolverType
+import org.usvm.ts.pbt.backend.CoverageDiagnostic
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.campaign.DeferredNativeReplay
+import org.usvm.ts.pbt.campaign.NativeReplayPriority
 import org.usvm.ts.pbt.campaign.PropertyCampaignArtifact
 import org.usvm.ts.pbt.campaign.PropertyCampaignMode
 import org.usvm.ts.pbt.campaign.PropertyCampaignPhase
@@ -21,6 +23,7 @@ import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.model.PropertyInput
 import org.usvm.ts.pbt.model.TypeScriptEntryPoint
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
+import org.usvm.ts.pbt.observation.ObservationAdmission
 import org.usvm.ts.pbt.testResourcesRoot
 import java.io.IOException
 import java.io.Writer
@@ -257,6 +260,68 @@ class CampaignFileCliTest {
         assertTrue(artifact.result.symbolicInputReplays.isEmpty())
         assertFailsWith<IllegalArgumentException> { artifact.copy(maxDeferredNativeReplays = null) }
         assertFailsWith<IllegalArgumentException> { artifact.copy(maxDeferredNativeReplays = 1) }
+    }
+
+    @Test
+    fun `verified PBT inputs save deferred calls without creating symbolic coverage`() {
+        val base = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK)
+        val request = base.copy(
+            property = base.property.copy(
+                inputs = listOf(PropertyInput(name = "value", domain = IntegerDomain(min = -1, max = 1))),
+                predicate = TypeScriptEntryPoint(module = "GuidedProperties.ts", exportName = "branchHolds"),
+            ),
+            configuration = base.configuration.copy(
+                numRuns = 3,
+                examples = (-1..1).map { listOf(JsConcreteValue.number(it.toDouble())) },
+            ),
+            pbtAllocationMillis = 15_000,
+            completedInputLimit = 8,
+            prioritizeNativeReplay = true,
+            skipKnownPbtInputs = true,
+        )
+        val path = directory.resolve("request.json")
+        val destination = directory.resolve("artifact.json")
+        Files.writeString(path, PropertyManifestJson.json.encodeToUtf8SafeString(request))
+        val errors = StringBuilder()
+
+        val exit = runCampaignFile(arrayOf(path.toString(), destination.toString()), StringBuilder(), errors)
+        val artifact = PropertyCampaignArtifact.read(destination)
+
+        assertEquals(0, exit)
+        assertEquals("", errors.toString())
+        assertTrue(artifact.skipKnownPbtInputs)
+        val result = artifact.result
+        assertTrue(result.symbolicInputReplays.isEmpty())
+        assertEquals(PropertyCampaignStop.COMPLETED, result.stop)
+        val queue = assertNotNull(result.nativeReplayQueue)
+        assertTrue(queue.isNotEmpty())
+        assertTrue(queue.all { it.deferredReplay == DeferredNativeReplay.SKIPPED_PBT_DUPLICATE })
+        assertTrue(queue.all { it.replayIndex == null && (it.pbtInputIndex ?: -1) in 0..2 })
+
+        val first = queue.first()
+        val concrete = assertNotNull(result.concrete)
+        val coverage = assertNotNull(concrete.coverage)
+        val observations = assertNotNull(concrete.observations)
+        val stale = CoverageDiagnostic(code = "coverage.source.stale", message = "Changed")
+        val rejected = observations.invocations.map { it.copy(admission = ObservationAdmission.REJECTED) }
+        val invalid = listOf(
+            concrete.copy(coverage = coverage.copy(identity = null)),
+            concrete.copy(coverage = coverage.copy(diagnostics = listOf(stale))),
+            concrete.copy(observations = observations.copy(invocations = rejected)),
+            concrete.copy(observations = observations.copy(verifiedSources = emptyList())),
+        )
+        for (changed in invalid) {
+            assertFailsWith<IllegalArgumentException> { artifact.copy(result = result.copy(concrete = changed)) }
+        }
+
+        assertFailsWith<IllegalArgumentException> { artifact.copy(skipKnownPbtInputs = false) }
+        assertFailsWith<IllegalArgumentException> { artifact.copy(maxDeferredNativeReplays = 0) }
+        assertFailsWith<IllegalArgumentException> { first.copy(replayIndex = 0) }
+        for (entry in listOf(first.copy(pbtInputIndex = 10), first.copy(priority = NativeReplayPriority.LIVE_GOAL))) {
+            val changed = result.copy(nativeReplayQueue = listOf(entry) + queue.drop(1))
+
+            assertFailsWith<IllegalArgumentException> { artifact.copy(result = changed) }
+        }
     }
 
     @Test

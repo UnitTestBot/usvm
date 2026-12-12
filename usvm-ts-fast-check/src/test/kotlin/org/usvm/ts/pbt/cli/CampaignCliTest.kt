@@ -147,13 +147,15 @@ class CampaignCliTest {
         val priority = guided + "--prioritize-native-replay"
         val limit = arrayOf("--max-deferred-native-replays", "0")
 
-        val parsed = parseCliOptions(priority + limit) as CliParseResult.Success
+        val parsed = parseCliOptions(priority + limit + "--skip-known-pbt-inputs") as CliParseResult.Success
 
         assertTrue(parsed.options.prioritizeNativeReplay)
+        assertTrue(parsed.options.skipKnownPbtInputs)
         assertEquals(0, parsed.options.maxDeferredNativeReplays)
 
         val invalid = listOf(
             guided + limit,
+            guided + "--skip-known-pbt-inputs",
             priority + arrayOf("--max-deferred-native-replays", "-1"),
             arguments(PropertyCampaignMode.SYMBOLIC_ONLY, destination) + "--prioritize-native-replay",
             arguments(PropertyCampaignMode.COVERAGE_FEEDBACK, destination) +

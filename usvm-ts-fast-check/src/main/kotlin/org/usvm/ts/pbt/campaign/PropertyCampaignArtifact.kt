@@ -1,5 +1,7 @@
 package org.usvm.ts.pbt.campaign
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
@@ -30,6 +32,9 @@ data class PropertyCampaignArtifact(
     val statementCoverageFeedback: Boolean = false,
     /** Only new passing-input checks after search spend this optional allowance. */
     val maxDeferredNativeReplays: Int? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val skipKnownPbtInputs: Boolean = false,
 ) {
     init {
         val resultProperties = listOfNotNull(
@@ -45,7 +50,17 @@ data class PropertyCampaignArtifact(
         require(completedInputLimit >= 0)
         require(result.symbolicInputReplays.size <= completedInputLimit)
         require(result.symbolicGoalReplays.size <= completedInputLimit)
-        result.validateReplayQueue(limit = completedInputLimit, maxDeferredNativeReplays = maxDeferredNativeReplays)
+        require(!skipKnownPbtInputs || result.nativeReplayQueue != null)
+        val knownInputs = if (skipKnownPbtInputs) {
+            result.concrete?.knownPbtInputs(property, configuration, metadata)
+        } else {
+            null
+        }
+        result.validateReplayQueue(
+            limit = completedInputLimit,
+            maxDeferredNativeReplays = maxDeferredNativeReplays,
+            knownPbtInputs = knownInputs,
+        )
         require(pbtAllocationMillis == null || pbtAllocationMillis in 1 until configuration.timeoutMillis)
         require(validationReserveMillis > 0) { "Validation reserve must be positive" }
         require(targetRole == WitnessRole.PROPERTY) { "Direct controls search the original property" }

@@ -7,8 +7,10 @@ import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.backend.WitnessOracleOutcome
 import org.usvm.ts.pbt.backend.WitnessReplayDeadline
 import org.usvm.ts.pbt.backend.WitnessReplayStatus
+import org.usvm.ts.pbt.coverage.captureCoverageIdentity
 import org.usvm.ts.pbt.fastcheck.FastCheckBackend
 import org.usvm.ts.pbt.manifest.PropertyManifestJson
+import org.usvm.ts.pbt.manifest.toManifest
 import org.usvm.ts.pbt.model.IntegerDomain
 import org.usvm.ts.pbt.model.JsConcreteValue
 import org.usvm.ts.pbt.model.PropertyDefinition
@@ -16,6 +18,13 @@ import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.model.PropertyInput
 import org.usvm.ts.pbt.model.TypeScriptEntryPoint
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
+import org.usvm.ts.pbt.observation.ObservationAdmission
+import org.usvm.ts.pbt.observation.ObservationOrigin
+import org.usvm.ts.pbt.observation.ObservationOutcome
+import org.usvm.ts.pbt.observation.ObservationPhase
+import org.usvm.ts.pbt.observation.ObservationValueStatus
+import org.usvm.ts.pbt.observation.PropertyInvocationObservation
+import org.usvm.ts.pbt.observation.PropertyObservationValue
 import org.usvm.ts.pbt.testResourcesRoot
 import org.usvm.ts.pbt.usvm.UsvmCompletedInput
 import java.nio.file.Path
@@ -223,6 +232,8 @@ class NativeReplayPriorityTest {
             val json = file.readText()
             assertFalse(json.contains("maxDeferredNativeReplays"))
             assertFalse(json.contains("deferredReplay"))
+            assertFalse(json.contains("skipKnownPbtInputs"))
+            assertFalse(json.contains("pbtInputIndex"))
         }
 
         val symbolic = assertNotNull(result.symbolic)
@@ -308,6 +319,108 @@ class NativeReplayPriorityTest {
         assertNotNull(collector.diagnostic)
     }
 
+    @Test
+    fun `only a deferred duplicate is free and it leaves the attempt for a new input`() {
+        val calls = recordPassingCalls()
+        val inputs = (1..6).map { completion(value = it) }
+        val observed = inputs.take(4).mapIndexed(::observation)
+        val collector = collector(maxDeferredNativeReplays = 1, knownPbtInputs = known(observed))
+        val conflict = inputs[3].copy(expectedOutcome = WitnessOracleOutcome.FALSE)
+
+        collector.replayForGuidance(inputs[0].inputs)
+        collector.replayCrossedGoal(inputs[1].inputs, inputs)
+        collector.collect(inputs + conflict + inputs[2])
+
+        assertEquals(listOf("1", "1", "2", "2", "4", "4", "5", "5"), calls.readLines())
+        assertEquals(listOf(3, 0, 1, 2, 4, 5), collector.queue.map { it.inputIndices.first() })
+        assertEquals(listOf(0, 1, 2, null, 3, null), collector.queue.map { it.replayIndex })
+        val duplicate = collector.queue.single { it.pbtInputIndex != null }
+        assertEquals(DeferredNativeReplay.SKIPPED_PBT_DUPLICATE, duplicate.deferredReplay)
+        assertEquals(listOf(2, 7), duplicate.inputIndices)
+        assertEquals(2, duplicate.pbtInputIndex)
+        assertEquals(DeferredNativeReplay.ATTEMPTED, collector.queue[4].deferredReplay)
+        assertEquals(DeferredNativeReplay.SKIPPED_BY_LIMIT, collector.queue.last().deferredReplay)
+        assertEquals(4, collector.replays.size)
+        assertNull(collector.replays.first().admittedCoverage)
+        assertFalse(collector.timedOut)
+    }
+
+    @Test
+    fun `stale sources after capture cannot suppress native validation`() {
+        val module = directory.resolve(MODULE)
+        module.writeText("export function holds(value: number): boolean { return true; }")
+        val input = completion(value = 1)
+        val records = listOf(observation(index = 0, input = input))
+        val collector = collector(maxDeferredNativeReplays = 1, knownPbtInputs = known(records))
+
+        module.writeText("export function holds(value: number): boolean { return false; }")
+        collector.collect(listOf(input))
+
+        assertEquals(DeferredNativeReplay.ATTEMPTED, collector.queue.single().deferredReplay)
+        assertNull(collector.queue.single().pbtInputIndex)
+        assertNull(collector.replays.single().admittedCoverage)
+        assertNotNull(collector.diagnostic)
+    }
+
+    @Test
+    fun `incomplete or conflicting observations cannot justify duplicate skips`() {
+        val input = completion(value = 1)
+        val original = observation(index = 0, input = input)
+        val partial = original.input.copy(status = ObservationValueStatus.TRUNCATED)
+        val ambiguous = listOf(
+            original.copy(input = partial),
+            original.copy(admission = ObservationAdmission.REJECTED),
+            original.copy(outcome = ObservationOutcome.PENDING),
+            original.copy(outcome = ObservationOutcome.FALSE),
+            original.copy(phase = ObservationPhase.SHRINK),
+            original.copy(origin = ObservationOrigin.SOLVER),
+            original.copy(parentInvocationId = 0),
+        )
+        val candidates = listOf(input.inputs)
+
+        for (row in ambiguous) {
+            val alone = known(listOf(row)).matches(candidates)
+            val conflict = known(listOf(original, row.copy(invocationId = 1))).matches(candidates)
+
+            assertTrue(alone.isEmpty())
+            assertTrue(conflict.isEmpty())
+        }
+    }
+
+    @Test
+    fun `the key distinguishes zero signs and object field order`() {
+        val positive = completion(value = 0)
+        val negative = positive.copy(inputs = listOf(JsConcreteValue.number(-0.0)))
+        val fields = linkedMapOf("a" to JsConcreteValue.Null, "b" to JsConcreteValue.Undefined)
+        val direct = positive.copy(inputs = listOf(JsConcreteValue.Object(fields)))
+        val reverse = positive.copy(inputs = listOf(JsConcreteValue.Object(fields.toList().reversed().toMap())))
+        val known = known(listOf(positive, direct).mapIndexed(::observation))
+
+        val different = known.matches(listOf(negative.inputs, reverse.inputs))
+        val same = known.matches(listOf(positive.inputs, direct.inputs))
+
+        assertTrue(different.isEmpty())
+        assertEquals(setOf(0, 1), same.values.toSet())
+    }
+
+    private fun known(records: List<PropertyInvocationObservation>) = KnownPbtInputs(
+        identity = captureCoverageIdentity(property().toManifest(), listOf(directory.toRealPath())),
+        records = records,
+    )
+
+    private fun observation(index: Int, input: UsvmCompletedInput) = PropertyInvocationObservation(
+        invocationId = index,
+        origin = ObservationOrigin.FAST_CHECK,
+        phase = ObservationPhase.GENERATION,
+        input = PropertyObservationValue(
+            status = ObservationValueStatus.CAPTURED,
+            value = JsConcreteValue.Array(input.inputs),
+        ),
+        admission = ObservationAdmission.ADMITTED,
+        outcome = ObservationOutcome.HOLDS,
+        points = emptyList(),
+    )
+
     private fun verifyReuseRejection(artifact: PropertyCampaignArtifact, root: Path) {
         val confirmation = assertNotNull(artifact.result.confirmation)
         val candidate = confirmation.candidate
@@ -369,6 +482,7 @@ class NativeReplayPriorityTest {
     private fun collector(
         timeoutMillis: Long = 30_000,
         maxDeferredNativeReplays: Int? = null,
+        knownPbtInputs: KnownPbtInputs? = null,
     ) = SymbolicInputReplayCollector(
         property = property(),
         backend = FastCheckBackend(sourceRoots = listOf(directory)),
@@ -380,6 +494,7 @@ class NativeReplayPriorityTest {
         limit = 8,
         prioritizeNativeReplay = true,
         maxDeferredNativeReplays = maxDeferredNativeReplays,
+        knownPbtInputs = knownPbtInputs,
     )
 
     private fun property() = PropertyDefinition(

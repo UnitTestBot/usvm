@@ -124,7 +124,7 @@ In priority mode, set `maxDeferredNativeReplays` on the campaign file or runner,
 and capture limit. Zero disables new post-search checks for inputs predicted to pass.
 Negative values and limits outside priority mode are rejected.
 
-Each distinct uncached input with only `HOLDS` predictions spends one attempt, including a failed check.
+Each new check of a distinct uncached input with only `HOLDS` predictions spends one attempt, even if it fails.
 Live goal checks, unfinished crossings, original witness confirmation and inputs with any predicted
 violation or conflicting predictions remain outside this allowance. Cached receipts stay available
 even after the allowance runs out.
@@ -136,6 +136,25 @@ With an explicit limit, the artifact records `maxDeferredNativeReplays`. Inspect
 * `SKIPPED_BY_LIMIT` has no receipt and contributes no coverage. A skip alone leaves the campaign
   stop reason and exit code unchanged.
 * An absent field means no limit decision was recorded. A deadline can still leave work unchecked.
+
+### Skip duplicate passing inputs
+
+Set `skipKnownPbtInputs: true` in a campaign file or runner, or pass `--skip-known-pbt-inputs`
+with `--prioritize-native-replay`. This option defaults to off. Enable it for deterministic properties
+when a fresh repeatability check of every passing input is unnecessary.
+
+A deferred check can be skipped when every symbolic prediction for that input is `HOLDS` and
+the same campaign already observed the exact input admitted and passing during PBT generation or
+explicit examples. The comparison uses the full tagged tuple including zero signs and object key order.
+It requires a successful concrete run with matching admitted-only coverage, manifest and entry module
+hashes. USVM checks the local TypeScript coverage identity again before skipping. The identity does
+not cover dependencies under node_modules or changes in ambient state. Missing or conflicting evidence
+leaves the ordinary queue in effect. Only retained, fully captured observations can match.
+Live goals, crossings, faults, conflicting predictions and canonical witness confirmation keep their checks.
+
+A `SKIPPED_PBT_DUPLICATE` queue entry records the zero-based `pbtInputIndex` in
+`result.concrete.observations.invocations`. It has no `replayIndex`, contributes no symbolic receipt or
+coverage and spends no deferred attempt. Once the allowance runs out, `SKIPPED_BY_LIMIT` takes precedence.
 
 ### Symbolic solver controls for campaign files
 

@@ -8,9 +8,9 @@ import org.usvm.ts.pbt.usvm.UsvmCompletedInput
 @Serializable
 enum class NativeReplayPriority { FAULT, LIVE_GOAL, NEW_TRANSITION, REMAINING }
 
-/** Only reported for a fresh passing-input check subject to an explicit post-search limit. */
+/** Optional decisions about passing inputs after symbolic search. Skips carry no native evidence. */
 @Serializable
-enum class DeferredNativeReplay { ATTEMPTED, SKIPPED_BY_LIMIT }
+enum class DeferredNativeReplay { ATTEMPTED, SKIPPED_BY_LIMIT, SKIPPED_PBT_DUPLICATE }
 
 /** Zero-based indices into completedInputs and symbolicInputReplays. An absent replayIndex means unchecked. */
 @Serializable
@@ -19,20 +19,38 @@ data class NativeReplayEntry(
     val priority: NativeReplayPriority,
     val replayIndex: Int? = null,
     val deferredReplay: DeferredNativeReplay? = null,
+    /** Zero-based position in this campaign's concrete observation list. */
+    val pbtInputIndex: Int? = null,
 ) {
     init {
         require(inputIndices.isNotEmpty()) { "A queue entry must reference at least one completed input" }
+        require((pbtInputIndex != null) == (deferredReplay == DeferredNativeReplay.SKIPPED_PBT_DUPLICATE))
+        require(pbtInputIndex == null || pbtInputIndex >= 0 && replayIndex == null)
     }
 }
 
 /** Reject dangling references and links to evidence for an unrelated input. */
-internal fun PropertyCampaignResult.validateReplayQueue(limit: Int, maxDeferredNativeReplays: Int?) {
+internal fun PropertyCampaignResult.validateReplayQueue(
+    limit: Int,
+    maxDeferredNativeReplays: Int?,
+    knownPbtInputs: KnownPbtInputs?,
+) {
     require(maxDeferredNativeReplays == null || nativeReplayQueue != null && maxDeferredNativeReplays >= 0)
     val entries = nativeReplayQueue ?: return
     require(mode == PropertyCampaignMode.COVERAGE_FEEDBACK && limit > 0)
     require(entries.size <= limit)
 
     val inputs = symbolic?.completedInputs.orEmpty()
+    val duplicates = entries.filter { it.pbtInputIndex != null }.map { entry ->
+        val completion = requireNotNull(inputs.getOrNull(entry.inputIndices.first()))
+        completion.inputs
+    }
+    val known = knownPbtInputs?.matches(duplicates).orEmpty()
+    val matching = if (duplicates.isEmpty()) {
+        emptyMap()
+    } else {
+        inputs.indices.groupBy { nativeInputKey(inputs[it].inputs) }
+    }
     val references = entries.mapNotNull { it.replayIndex }
     require(references == symbolicInputReplays.indices.toList()) { "Invalid native receipt indices" }
     val seen = hashSetOf<Int>()
@@ -44,6 +62,17 @@ internal fun PropertyCampaignResult.validateReplayQueue(limit: Int, maxDeferredN
         }
         val input = group.first().inputs
         require(group.all { it.inputs == input }) { "A queue entry spans distinct inputs" }
+
+        if (entry.pbtInputIndex != null) {
+            require(maxDeferredNativeReplays == null || deferredAttempts < maxDeferredNativeReplays)
+            val eligible = entry.priority == NativeReplayPriority.NEW_TRANSITION ||
+                entry.priority == NativeReplayPriority.REMAINING
+            require(eligible && group.all { it.expectedOutcome == WitnessOracleOutcome.HOLDS })
+            val key = nativeInputKey(input)
+            require(known[key] == entry.pbtInputIndex) { "Missing or mismatched PBT observation" }
+            require(matching[key] == entry.inputIndices) { "A PBT skip must include every matching prediction" }
+            continue
+        }
 
         if (entry.deferredReplay != null) {
             val maximum = requireNotNull(maxDeferredNativeReplays)
