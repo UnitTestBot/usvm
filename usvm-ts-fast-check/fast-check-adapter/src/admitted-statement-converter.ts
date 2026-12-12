@@ -42,3 +42,11 @@ for await (const line of inputs) {
   const evidence = admittedStatementLines(script, input.source, input.sourceMapUrl);
   if (evidence !== undefined) await appendFile(output, JSON.stringify(evidence) + '\n');
 }
+
+// Statements are flushed first so a timeout during branch reconstruction preserves completed lines.
+const sourceRoots = process.argv.slice(3);
+if (sourceRoots.length > 0) {
+  const { convertV8IfBranches } = await import('./coverage-branches.js');
+  const branches = await convertV8IfBranches(rawDirectory, sourceRoots);
+  process.stdout.write(JSON.stringify(branches));
+}
