@@ -35,6 +35,19 @@ import kotlin.time.Duration
 
 class UsvmPropertySearcherTest {
     @Test
+    fun `an integer input keeps its sign through a bitwise conversion`() {
+        val manifest = manifest(
+            predicateExport = "coercedInteger",
+            domain = IntegerDomain(min = -10_000, max = -1),
+        )
+
+        val result = search(manifest)
+
+        assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, result.status)
+        assertEquals(listOf(JsConcreteValue.number(-9_999.0)), result.inputs)
+    }
+
+    @Test
     fun `reports when no violation is reachable`() {
         val manifest = manifest(predicateExport = "validProperty")
 
