@@ -64,6 +64,17 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
                     setOf("ts.array.reverse")
                 }
 
+                "sortNumbers", "sortNaN", "sortSparse", "sortRecords",
+                "sortThrows", "sortSymbolic", "sortNaNElement", "sortSingleDefined",
+                -> {
+                    setOf("ts.array.sort")
+                }
+
+                "shadowSort" -> {
+                    assertTrue("ts.array.sort" !in modelIds)
+                    emptySet()
+                }
+
                 "concatSparseAlias", "concatSearchResults", "concatArgumentOrder" -> setOf("ts.array.concat")
                 "spreadLiteralSlice", "spreadSparseSlice" -> setOf("ts.array.slice")
                 "unshiftHoles", "unshiftSeveralHoles", "unshiftNoItems" -> setOf("ts.array.unshift")
@@ -96,6 +107,25 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
                 invariants = arrayOf({ result -> result.number == 1.0 }),
             )
         }
+    }
+
+    @Test
+    fun `sort compares symbolic values and preserves equal keys`() {
+        discoverProperties<TsTestValue.TsNumber, TsTestValue.TsNumber>(
+            method = method("sortSymbolic"),
+            { _, result -> result.number == -99.0 },
+            { _, result -> result.number == 1.0 },
+            { _, result -> result.number == 13.0 },
+            invariants = arrayOf({ input, result ->
+                val expected = when (input.number) {
+                    -1.0 -> -99.0
+                    0.0 -> 1.0
+                    3.0 -> 13.0
+                    else -> 9.0
+                }
+                result.number == expected
+            }),
+        )
     }
 
     @Test
@@ -201,7 +231,15 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
             for (name in supportedMethods) {
                 appendLine("if (SparseArrayIteratorSource.$name() !== 1) throw Error('$name');")
             }
-            for (name in listOf("symbolicDelete", "symbolicWriteThenDelete", "symbolicDeleteThenReverse")) {
+
+            val symbolicCases = listOf(
+                "symbolicDelete",
+                "symbolicWriteThenDelete",
+                "symbolicDeleteThenReverse",
+                "sortSymbolic",
+            )
+
+            for (name in symbolicCases) {
                 val tests = runner(method(name), options)
                 assertTrue(tests.isNotEmpty(), name)
                 for (test in tests) {
@@ -223,6 +261,8 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
     private fun method(name: String): EtsMethod = getMethod(methodName = name, className = "SparseArrayIteratorSource")
 
     private val supportedMethods = listOf(
+        "sortRecords", "sortNumbers", "sortNaN", "sortNaNElement", "sortSingleDefined",
+        "sortSparse", "sortThrows", "shadowSort",
         "concatSparseAlias", "concatSearchResults", "concatArgumentOrder",
         "literalHoles", "newArrayHoles", "deletedSlot", "rewriteDeletedSlot", "movesPreserveHoles",
         "shiftMissingFirstSlot", "truncateAndMoveHoles", "destructureHoles", "forOfHoles", "liveDelete",

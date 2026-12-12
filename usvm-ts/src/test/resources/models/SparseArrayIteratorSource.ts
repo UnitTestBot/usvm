@@ -272,6 +272,99 @@ export class SparseArrayIteratorSource {
             result[0] === 2 && result[1] === 2 && result[2] === 3 ? 1 : 0;
     }
 
+    static sortRecords(): number {
+        const records = [
+            { key: "b", id: 1 },
+            { key: "a", id: 2 },
+            { key: "b", id: 3 },
+            { key: "c", id: 4 },
+            { key: "a", id: 5 },
+        ];
+
+        const result = records.sort((left, right) => {
+            if (left.key < right.key) return -1;
+            if (left.key > right.key) return 1;
+            return 0;
+        });
+
+        return result === records && result[0].id === 2 && records[1].id === 5 &&
+            result[2].id === 1 && records[3].id === 3 && result[4].id === 4 ? 1 : 0;
+    }
+
+    static sortNumbers(): number {
+        const values = [10, 2, -1, 3, 7];
+
+        const result = values.sort((left, right) => left - right);
+
+        return result === values && values[0] === -1 && values[1] === 2 &&
+            values[2] === 3 && values[3] === 7 && values[4] === 10 ? 1 : 0;
+    }
+
+    static sortNaN(): number {
+        const values = [3, 2, 1];
+
+        values.sort((left, right) => 0 / 0);
+
+        return values[0] === 3 && values[1] === 2 && values[2] === 1 ? 1 : 0;
+    }
+
+    static sortNaNElement(): number {
+        const values = [3, 0 / 0, 1];
+
+        values.sort((left, right) => left - right);
+
+        return values[0] === 3 && values[1] !== values[1] && values[2] === 1 ? 1 : 0;
+    }
+
+    static sortSingleDefined(): number {
+        const values: any[] = [, undefined, 4];
+
+        values.sort((left, right) => {
+            throw 7;
+        });
+
+        return values[0] === 4 && values[1] === undefined && values[2] === undefined ? 1 : 0;
+    }
+
+    static sortSparse(): number {
+        const values: any[] = [4, , undefined, 1, 3];
+
+        values.sort((left, right) => left - right);
+
+        return values.length === 5 && values[0] === 1 && values[1] === 3 && values[2] === 4 &&
+            values[3] === undefined && values[4] === undefined ? 1 : 0;
+    }
+
+    static sortSymbolic(value: number): number {
+        if (value !== -1 && value !== 0 && value !== 3) return 9;
+        const values = [1, value, 0];
+
+        values.sort((left, right) => left - right);
+
+        return values[0] * 100 + values[1] * 10 + values[2];
+    }
+
+    static sortThrows(): number {
+        const values = [4, 2, 1, 5, 3];
+        try {
+            values.sort((left, right) => {
+                throw 7;
+            });
+        } catch (error) {
+            return error === 7 && values[0] === 4 && values[2] === 1 ? 1 : 0;
+        }
+        return 0;
+    }
+
+    static shadowSort(): number {
+        const values: any = [3, 1];
+        values.sort = (callback: any) => 11;
+
+        const result = values.sort((left: number, right: number) => left - right);
+
+        return result === 11 && values[0] === 3 ? 1 : 0;
+    }
+
     static unknownCopiedStorage(input: number[]): number {
         return [...input.slice()].length;
     }

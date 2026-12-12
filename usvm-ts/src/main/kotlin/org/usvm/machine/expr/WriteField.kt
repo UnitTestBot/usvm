@@ -10,6 +10,7 @@ import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsStaticFieldRef
 import org.jacodb.ets.model.EtsStringType
 import org.jacodb.ets.model.EtsType
+import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.USort
@@ -233,10 +234,15 @@ fun TsContext.assignToInstanceField(
     if (wroteModeledErrorField) return Unit
 
     val objectLiteralClass = objectLiteralClass(scope, unwrappedInstance, hierarchy)
+    val overridesSort = field.name == "sort" && isAllocatedConcreteHeapRef(unwrappedInstance) &&
+        expr is UConcreteHeapRef && scope.calcOnState {
+            expr in associatedFunction && arrayStorageType(unwrappedInstance, instanceLocal.type) is EtsArrayType
+        }
 
     // An object literal can acquire a new own property after creation. Requiring its
     // allocation type to declare the field would reject that valid JavaScript write.
-    if (objectLiteralClass == null) {
+    // A locally allocated array can likewise shadow sort with a user function.
+    if (objectLiteralClass == null && !overridesSort) {
         val fieldExists = scope.calcOnState {
             val supertype = EtsAuxiliaryType(properties = setOf(field.name))
             memory.types.evalIsSubtype(unwrappedInstance, supertype)
@@ -248,6 +254,7 @@ fun TsContext.assignToInstanceField(
 
     // Determine the field sort.
     val sort = when {
+        overridesSort -> addressSort
         objectLiteralClass != null -> {
             // Literal declarations describe inferred source types, not runtime restrictions.
             // Optional values can be undefined even when the frontend inferred a primitive field.
