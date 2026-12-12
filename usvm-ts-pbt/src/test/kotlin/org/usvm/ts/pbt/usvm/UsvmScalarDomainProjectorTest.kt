@@ -49,6 +49,28 @@ class UsvmScalarDomainProjectorTest {
     }
 
     @Test
+    fun `integer projection preserves small signed ranges and 32-bit endpoints`() {
+        val domains = listOf(
+            IntegerDomain(),
+            IntegerDomain(min = -1, max = 0),
+            IntegerDomain(min = -1, max = -1),
+            IntegerDomain(min = 0, max = 0),
+            IntegerDomain(min = -129, max = -128),
+            IntegerDomain(min = 127, max = 128),
+        )
+
+        for (domain in domains) {
+            val low = domain.min.toDouble()
+            val high = domain.max.toDouble()
+            val probes = listOf(low - 1.0, low, high, high + 1.0)
+
+            val admitted = probes.map { acceptsNumber(domain, it) }
+
+            assertEquals(listOf(false, true, true, false), admitted, domain.toString())
+        }
+    }
+
+    @Test
     fun `number bounds and NaN policy use shared JavaScript number semantics`() {
         val bounded = NumberDomain(
             min = JsNumber.finite(-1.5),

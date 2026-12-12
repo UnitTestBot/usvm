@@ -35,6 +35,36 @@ import kotlin.time.Duration
 
 class UsvmPropertySearcherTest {
     @Test
+    fun `signed string keys preserve both in-range digits and missing properties`() {
+        val domain = IntegerDomain(min = -999, max = 999)
+        val digit = manifest(predicateExport = "nonThreeDigit", domain = domain)
+        val absent = manifest(predicateExport = "definedDigit", domain = domain)
+
+        val digitResult = search(digit)
+        val absentResult = search(absent)
+
+        assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, digitResult.status)
+        assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, absentResult.status)
+        val matching = assertNotNull(digitResult.inputs).single() as JsConcreteValue.Number
+        val missing = assertNotNull(absentResult.inputs).single() as JsConcreteValue.Number
+        assertEquals(3.0, kotlin.math.floor(matching.toDouble() / 10.0) % 10.0)
+        assertTrue(kotlin.math.floor(missing.toDouble() / 10.0) % 10.0 < 0.0)
+    }
+
+    @Test
+    fun `an integer input keeps its sign through a bitwise conversion`() {
+        val manifest = manifest(
+            predicateExport = "coercedInteger",
+            domain = IntegerDomain(min = -10_000, max = -1),
+        )
+
+        val result = search(manifest)
+
+        assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, result.status)
+        assertEquals(listOf(JsConcreteValue.number(-9_999.0)), result.inputs)
+    }
+
+    @Test
     fun `reports when no violation is reachable`() {
         val manifest = manifest(predicateExport = "validProperty")
 

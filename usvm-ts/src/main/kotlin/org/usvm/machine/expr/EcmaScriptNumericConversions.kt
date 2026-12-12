@@ -1,5 +1,6 @@
 package org.usvm.machine.expr
 
+import io.ksmt.expr.KBvToFpExpr
 import io.ksmt.expr.KFpRoundingMode
 import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KFp64Sort
@@ -75,6 +76,17 @@ private data class IndexRuntimeValues(
 
 /** ECMAScript ToUint32, represented as the common 32-bit bit pattern used by ToInt32. */
 internal fun TsContext.mkEcmaScriptToUint32(value: UExpr<KFp64Sort>): UExpr<KBvSort> = with(this) {
+    // Binary64 represents these integers exactly, and extending their bit patterns implements modulo 2^32.
+    if (value is KBvToFpExpr && value.value.sort.sizeBits <= bv32Sort.sizeBits) {
+        val integer = value.value
+        val extension = (bv32Sort.sizeBits - integer.sort.sizeBits).toInt()
+        return when {
+            extension == 0 -> integer
+            value.signed -> mkBvSignExtensionExpr(extension, integer)
+            else -> mkBvZeroExtensionExpr(extension, integer)
+        }
+    }
+
     val zero = mkFp64(0.0)
     val isFinite = mkAnd(
         mkFpIsNaNExpr(value).not(),

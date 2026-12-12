@@ -148,3 +148,15 @@ export function optionalNumberArrayMutationProperty(values: (number | undefined)
   values[0] = undefined;
   return old !== 2;
 }
+
+export function coercedInteger(value: number): boolean {
+  return (value | 0) !== -9999;
+}
+
+export function nonThreeDigit(value: number): boolean {
+  return "0123456789"[Math.floor(value / 10) % 10] !== "3";
+}
+
+export function definedDigit(value: number): boolean {
+  return "0123456789"[Math.floor(value / 10) % 10] !== undefined;
+}
