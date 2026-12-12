@@ -1,6 +1,7 @@
 package org.usvm.machine
 
 import mu.KLogging
+import org.usvm.SolverType
 import org.usvm.UMachine
 import org.usvm.UMachineOptions
 import org.usvm.UPathSelector
@@ -45,7 +46,8 @@ class PyMachine(
     private val random = Random(0)
     val statistics = PyMachineStatistics()
 
-    override val options: UMachineOptions = UMachineOptions()
+    // PyComponents constructs KZ3Solver directly for Python's mathematical integers.
+    override val options: UMachineOptions = UMachineOptions(solverType = SolverType.Z3)
 
     private fun <PyObjectRepr> getInterpreter(
         pinnedTarget: PyPinnedCallable,

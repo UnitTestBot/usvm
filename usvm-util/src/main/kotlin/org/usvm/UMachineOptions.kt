@@ -218,7 +218,7 @@ data class UMachineOptions(
     /**
      * SMT solver type used for path constraint solving.
      */
-    val solverType: SolverType = SolverType.Z3,
+    val solverType: SolverType = SolverType.YICES,
     /**
      * A timeout for checks with the SMT solver.
      */
