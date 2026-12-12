@@ -18,6 +18,11 @@ data class UsvmSolverStatistics(
     val unresolvedPredicates: Long,
     val firstUnresolved: UsvmUnresolvedPredicate?,
     val inputRetries: UsvmInputRetryStatistics? = null,
+    /** Effective machine limit after campaign reserves. Absent in older artifacts. */
+    val symbolicTimeoutMillis: Long? = null,
+    val useSoftConstraints: Boolean? = null,
+    /** Includes unresolved predicate queries. Do not add these counts together. */
+    val unresolvedHardQueries: Long? = null,
 )
 
 /** Half-open interval of zero-based SMT checks for the first unresolved predicate, possibly empty. */
@@ -34,6 +39,13 @@ internal class SolverChecks {
 
     var unresolvedPredicates = 0L
         private set
+
+    var unresolvedHardQueries = 0L
+        private set
+
+    fun unresolvedHardQuery() {
+        unresolvedHardQueries++
+    }
 
     private var elapsed = 0L
     private var longest = 0L
@@ -71,5 +83,8 @@ internal class SolverChecks {
         unresolvedPredicates = unresolvedPredicates,
         firstUnresolved = firstUnresolved,
         inputRetries = retries,
+        symbolicTimeoutMillis = options.timeout.inWholeMilliseconds,
+        useSoftConstraints = options.useSoftConstraints,
+        unresolvedHardQueries = unresolvedHardQueries,
     )
 }

@@ -27,6 +27,7 @@ class TsComponents(
     private val options: UMachineOptions,
     private val solverQueryObserver: ((TsSolverQueryEvent) -> Unit)? = null,
     private val solverRetry: USolverRetry? = null,
+    private val onUnresolvedHardQuery: (() -> Unit)? = null,
 ) : UComponents<EtsType, TsSizeSort> {
     private val closeableResources = mutableListOf<AutoCloseable>()
 
@@ -73,7 +74,16 @@ class TsComponents(
             observeSolverQueries(solver = smtSolver, observer = observer)
         } ?: smtSolver
 
-        return USolverBase(ctx, observedSolver, typeSolver, translator, decoder, options.solverTimeout, solverRetry)
+        return USolverBase(
+            ctx,
+            observedSolver,
+            typeSolver,
+            translator,
+            decoder,
+            timeout = options.solverTimeout,
+            retry = solverRetry,
+            onUnresolvedHardQuery = onUnresolvedHardQuery,
+        )
     }
 
     fun close() {

@@ -43,18 +43,24 @@ open class USolverBase<Type>(
     // TODO this timeout must not exceed time budget for the MUT
     private val timeout: Duration,
     private val retry: USolverRetry? = null,
+    private val onUnresolvedHardQuery: (() -> Unit)? = null,
 ) : USolver<UPathConstraints<Type>, UModelBase<Type>>(), AutoCloseable {
 
     override fun check(query: UPathConstraints<Type>): USolverResult<UModelBase<Type>> {
         val original = internalCheck(query, softConstraints = emptyList())
-        if (original !is UUnknownResult || retry == null) return original
+        if (original !is UUnknownResult) return original
 
-        val restriction = retry.nextRestriction() ?: return original
-        val restricted = internalCheck(query, softConstraints = emptyList(), restriction = restriction)
-        retry.onRetryResult(foundModel = restricted is USatResult)
+        val restriction = retry?.nextRestriction()
+        if (restriction != null) {
+            val restricted = internalCheck(query, softConstraints = emptyList(), restriction = restriction)
+            retry.onRetryResult(foundModel = restricted is USatResult)
 
-        // SAT of the stronger query witnesses the original. UNSAT only excludes this restriction.
-        return if (restricted is USatResult) restricted else original
+            // SAT witnesses the original. UNSAT only excludes this restriction.
+            if (restricted is USatResult) return restricted
+        }
+
+        onUnresolvedHardQuery?.invoke()
+        return original
     }
 
     fun checkWithSoftConstraints(

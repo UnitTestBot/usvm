@@ -139,6 +139,7 @@ class TsMachine(
         options = options,
         solverQueryObserver = observer?.let { it::onSolverQuery },
         solverRetry = solverRetry,
+        onUnresolvedHardQuery = observer?.let { it::onUnresolvedHardQuery },
     )
     private val ctx = TsContext(
         scene = runtimeScene,
