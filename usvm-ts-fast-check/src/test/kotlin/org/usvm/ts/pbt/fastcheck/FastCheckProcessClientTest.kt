@@ -1,6 +1,7 @@
 package org.usvm.ts.pbt.fastcheck
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyRunStatus
 import org.usvm.ts.pbt.manifest.toManifest
@@ -96,8 +97,7 @@ class FastCheckProcessClientTest {
     }
 
     @Test
-    fun `coverage workspace is removed when process startup fails`() {
-        val runtime = createTempDirectory(prefix = "fast-check-runtime-")
+    fun `coverage workspace is removed when process startup fails`(@TempDir runtime: Path) {
         val adapter = runtime.resolve("dist/src/execution-cli.js")
         val c8 = runtime.resolve("node_modules/c8/bin/c8.js")
         val fakeNode = runtime.resolve("fake-node")
@@ -117,26 +117,30 @@ class FastCheckProcessClientTest {
             """.trimIndent(),
         )
         check(fakeNode.toFile().setExecutable(true))
-        val workspacesBefore = coverageWorkspaces()
 
-        try {
-            val error = assertFailsWith<PbtBackendException> {
-                FastCheckProcessClient(
-                    nodeExecutable = fakeNode.toString(),
-                    adapterEntryPoint = adapter,
-                ).check(
-                    validRequest.copy(coverageRequest = PropertyCoverageRequest()),
-                )
-            }
+        val siblingConfig = runtime.resolve("usvm-ts-fast-check-coverage-sibling/c8-config.json")
+        lateinit var workspace: Path
+        val client = FastCheckProcessClient(
+            nodeExecutable = fakeNode.toString(),
+            adapterEntryPoint = adapter,
+            createCoverageDirectory = { prefix ->
+                workspace = Files.createTempDirectory(runtime, prefix)
 
-            assertEquals(BackendErrorKind.PROCESS_FAILURE, error.kind)
-            assertEquals(workspacesBefore, coverageWorkspaces())
-        } finally {
-            runtime.toFile().deleteRecursively()
-            coverageWorkspaces()
-                .minus(workspacesBefore)
-                .forEach { workspace -> workspace.toFile().deleteRecursively() }
+                // Simulate a second session starting during this check.
+                siblingConfig.parent.createDirectories()
+                siblingConfig.writeText("{}")
+                workspace
+            },
+        )
+
+        val error = assertFailsWith<PbtBackendException> {
+            client.check(validRequest.copy(coverageRequest = PropertyCoverageRequest()))
         }
+
+        assertEquals(BackendErrorKind.PROCESS_FAILURE, error.kind)
+        assertEquals("backend.process.start.failed", error.code)
+        assertTrue(Files.notExists(workspace), "Coverage workspace survived startup failure")
+        assertEquals("{}", siblingConfig.readText())
     }
 
     @Test
@@ -434,13 +438,6 @@ class FastCheckProcessClientTest {
             )
         } finally {
             script.deleteIfExists()
-        }
-    }
-
-    private fun coverageWorkspaces(): Set<Path> {
-        val temporaryRoot = Path.of(System.getProperty("java.io.tmpdir"))
-        return Files.newDirectoryStream(temporaryRoot, "usvm-ts-fast-check-coverage-*").use { entries ->
-            entries.toHashSet()
         }
     }
 

@@ -215,6 +215,7 @@ internal class FastCheckCoverageSession private constructor(
             nodeExecutable: String,
             adapterEntryPoint: Path,
             request: FastCheckExecutionRequest,
+            createDirectory: (String) -> Path,
         ): FastCheckCoverageSession {
             val runtimeVersion = readSupportedNodeVersion(nodeExecutable, request)
             val adapterRoot = adapterEntryPoint.parent?.parent?.parent
@@ -230,7 +231,8 @@ internal class FastCheckCoverageSession private constructor(
                 )
             }
 
-            val workspace = createWorkspace(c8EntryPoint, adapterRoot)
+            val root = createDirectory("usvm-ts-fast-check-coverage-")
+            val workspace = createWorkspace(root, c8EntryPoint, adapterRoot)
 
             return FastCheckCoverageSession(
                 nodeExecutable = nodeExecutable,
@@ -241,9 +243,7 @@ internal class FastCheckCoverageSession private constructor(
             )
         }
 
-        private fun createWorkspace(c8EntryPoint: Path, adapterRoot: Path): CoverageWorkspace {
-            val root = Files.createTempDirectory("usvm-ts-fast-check-coverage-")
-
+        private fun createWorkspace(root: Path, c8EntryPoint: Path, adapterRoot: Path): CoverageWorkspace {
             try {
                 val configPath = Files.writeString(root.resolve("c8-config.json"), "{}")
 
