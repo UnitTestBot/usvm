@@ -9,6 +9,8 @@ import org.usvm.ts.pbt.backend.CapabilityDiagnostic
 internal class UsvmRuntimeLimitationObserver : TsInterpreterObserver {
     val solverChecks = SolverChecks()
 
+    override fun onUnresolvedHardQuery() = solverChecks.unresolvedHardQuery()
+
     override fun onSolverQuery(event: TsSolverQueryEvent) = solverChecks.record(event)
 
     private val limitations = linkedSetOf<CapabilityDiagnostic>()

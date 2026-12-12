@@ -435,8 +435,12 @@ class UsvmPropertySearcher(
         val additionalDiagnostic = when (status) {
             UsvmPropertySearchStatus.SOLVER_UNKNOWN -> diagnostic(
                 code = PbtDiagnosticCode.USVM_SOLVER_UNKNOWN,
-                message = "The solver could not classify a predicate result",
-                path = "predicate.result",
+                message = if (observer.predicateUnknown) {
+                    "The solver could not classify a predicate result"
+                } else {
+                    "An unresolved path query left symbolic search incomplete"
+                },
+                path = if (observer.predicateUnknown) "predicate.result" else "predicate",
             )
 
             UsvmPropertySearchStatus.ENGINE_FAILURE -> diagnostic(
@@ -563,6 +567,9 @@ private class UsvmViolationObserver(
         get() = mutableViolationStates
 
     val solverUnknown: Boolean
+        get() = checks.unresolvedHardQueries > 0 || checks.unresolvedPredicates > 0
+
+    val predicateUnknown: Boolean
         get() = checks.unresolvedPredicates > 0
 
     override fun onStatePeeked(state: TsState) = onSelectedState(state)

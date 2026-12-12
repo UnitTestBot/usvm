@@ -76,6 +76,32 @@ open class SoftConstraintsTest {
         assertSame(trueExpr, solver.check(pc).ensureSat().model.eval(constraint))
     }
 
+    @Test
+    fun unresolvedHardQueryExcludesSoftChecksWithoutRetries() {
+        val pc = UPathConstraints<Type>(ctx, ownership)
+        val backend = mockk<KSolver<*>>(relaxed = true)
+        every { backend.check(any()) } returns KSolverStatus.UNKNOWN
+        var unresolved = 0
+        val observed = USolverBase(
+            ctx,
+            backend,
+            UTypeSolver(SingleTypeSystem),
+            translator,
+            decoder,
+            timeout = INFINITE,
+            onUnresolvedHardQuery = { unresolved++ },
+        )
+
+        val soft = observed.checkWithSoftConstraints(pc, softConstraints = emptyList())
+        val afterSoft = unresolved
+        val hard = observed.check(pc)
+
+        assertIs<UUnknownResult<*>>(soft)
+        assertEquals(0, afterSoft)
+        assertIs<UUnknownResult<*>>(hard)
+        assertEquals(1, unresolved)
+    }
+
     private fun retryAfterUnknown(pc: UPathConstraints<Type>, hint: UBoolExpr) =
         KZ3Solver(ctx).use { backend ->
             var checks = 0
@@ -94,6 +120,7 @@ open class SoftConstraintsTest {
                 }
             }
 
+            var unresolved = 0
             val result = USolverBase(
                 ctx = ctx,
                 smtSolver = forced,
@@ -102,10 +129,12 @@ open class SoftConstraintsTest {
                 decoder = decoder,
                 timeout = INFINITE,
                 retry = retry,
+                onUnresolvedHardQuery = { unresolved++ },
             ).check(pc)
 
             assertEquals(2, checks)
             assertEquals(result is USatResult, outcome)
+            assertEquals(if (result is UUnknownResult) 1 else 0, unresolved)
             result
         }
 
