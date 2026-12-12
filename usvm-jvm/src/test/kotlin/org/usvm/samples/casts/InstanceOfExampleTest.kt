@@ -3,7 +3,6 @@ package org.usvm.samples.casts
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.CoverageZone
-import org.usvm.PathSelectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.samples.JavaMethodTestRunner
 import org.usvm.test.util.checkers.eq
@@ -67,7 +66,7 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
         )
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.BFS], coverageZone = CoverageZone.TRANSITIVE)])
+    @UsvmTest([Options(coverageZone = CoverageZone.TRANSITIVE)])
     fun testVirtualCallWithoutOneInheritorInverse(options: UMachineOptions) = withOptions(options) {
         checkDiscoveredProperties(
             InstanceOfExample::virtualCallWithoutOneInheritorInverse,
@@ -162,6 +161,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
 
                 and && or && r == 3
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressionsCastClass(input)
+            }),
         )
     }
 
@@ -191,6 +193,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
                 val o1isFirst = o[1].isInstanceOfArray<CastClassFirstSucc>()
                 r == 4 && !o0isSecond && !o1isFirst
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressionsXor(input)
+            }),
         )
     }
 
@@ -220,6 +225,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
                 val o1isFirst = o[1].isInstanceOfArray<CastClassFirstSucc>()
                 r == 4 && !o0isSecond && o1isFirst
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressionsXorInverse(input)
+            }),
         )
     }
 
