@@ -33,6 +33,26 @@ internal fun TsContext.integerStringIndex(number: UExpr<KFp64Sort>): UExpr<TsSiz
 }
 
 /**
+ * Signed order is exact for two finite binary64 integers in the Int range, including Int.MIN_VALUE.
+ * The decoder checks each arithmetic intermediate before narrowing. In particular it refuses to
+ * negate a possible Int.MIN_VALUE. Relational comparisons regard both signs of zero as equal.
+ */
+internal fun TsContext.exactIntegerOperands(
+    lhs: UExpr<KFp64Sort>,
+    rhs: UExpr<KFp64Sort>,
+): Pair<UExpr<TsSizeSort>, UExpr<TsSizeSort>>? {
+    // Leave constant folding to KSMT. Raw divisions need the separate ratio proof below.
+    if (lhs is KFp64Value && rhs is KFp64Value) return null
+    if (lhs is KFpDivExpr || rhs is KFpDivExpr) return null
+
+    val decoder = IndexDecoder(this, allowNegation = true, shiftPowerOfTwoDivisors = true)
+    val left = decoder.decode(lhs) ?: return null
+    val right = decoder.decode(rhs) ?: return null
+
+    return left.bits to right.bits
+}
+
+/**
  * Return signed products for comparing a/d and b/e, with integral numerators and positive
  * constant divisors. The decoded bounds must prove that a*e and b*d each fit in signed 32 bits.
  *
@@ -73,6 +93,7 @@ private data class IntegerKey(val bits: UExpr<TsSizeSort>, val magnitude: Long)
 private class IndexDecoder(
     private val ctx: TsContext,
     private val allowNegation: Boolean = false,
+    private val shiftPowerOfTwoDivisors: Boolean = false,
 ) {
     private var remaining = MAX_INDEX_NODES
 
@@ -152,13 +173,21 @@ private class IndexDecoder(
 
         // A non-integral quotient is at least 1/d from an integer. With a signed 32-bit
         // numerator the binary64 rounding error is less than 2^-20/d. Exact quotients fit.
+        val magnitude = (input.magnitude + d - 1) / d
+        val powerOfTwo = d.countOneBits() == 1
+        if (shiftPowerOfTwoDivisors && powerOfTwo) {
+            // An arithmetic shift rounds toward negative infinity, including for negative dividends.
+            val shift = mkBv(d.countTrailingZeroBits())
+            return IntegerKey(mkBvArithShiftRightExpr(input.bits, shift), magnitude)
+        }
+
         val divisor = mkBv(d)
         val truncated = mkBvSignedDivExpr(input.bits, divisor)
         val remainder = mkBvSignedRemExpr(input.bits, divisor)
         val negativeFraction = mkBvSignedLessExpr(remainder, mkBv(0))
         val quotient = mkIte(negativeFraction, mkBvSubExpr(truncated, mkBv(1)), truncated)
 
-        IntegerKey(quotient, magnitude = (input.magnitude + d - 1) / d)
+        IntegerKey(quotient, magnitude)
     }
 
     private fun remainder(conditional: KIteExpr<KFp64Sort>): IntegerKey? = with(ctx) {
