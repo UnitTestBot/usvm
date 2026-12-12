@@ -94,6 +94,7 @@ class PropertyCampaignRunner(
         statementCoverageFeedback: Boolean = false,
         prioritizeNativeReplay: Boolean = false,
         maxDeferredNativeReplays: Int? = null,
+        skipKnownPbtInputs: Boolean = false,
     ): PropertyCampaignArtifact = runArtifact(
         property = property,
         mode = mode,
@@ -106,6 +107,7 @@ class PropertyCampaignRunner(
         prioritizeNativeReplay = prioritizeNativeReplay,
         maxDeferredNativeReplays = maxDeferredNativeReplays,
         externalDeadlineEpochMillis = null,
+        skipKnownPbtInputs = skipKnownPbtInputs,
         publicationReserveMillis = 0,
     )
 
@@ -123,6 +125,7 @@ class PropertyCampaignRunner(
         externalDeadlineEpochMillis: Long?,
         publicationReserveMillis: Long = 0,
         maxDeferredNativeReplays: Int? = null,
+        skipKnownPbtInputs: Boolean = false,
     ): PropertyCampaignArtifact {
         require(externalDeadlineEpochMillis == null || externalDeadlineEpochMillis > 0) {
             "External deadline epoch must be positive"
@@ -139,6 +142,9 @@ class PropertyCampaignRunner(
         }
         require(maxDeferredNativeReplays == null || prioritizeNativeReplay && maxDeferredNativeReplays >= 0) {
             "maxDeferredNativeReplays must be non-negative and requires prioritizeNativeReplay"
+        }
+        require(!skipKnownPbtInputs || prioritizeNativeReplay) {
+            "skipKnownPbtInputs requires prioritizeNativeReplay"
         }
         require(!statementCoverageFeedback || guided) {
             "Statement coverage feedback requires coverage-feedback mode"
@@ -170,6 +176,7 @@ class PropertyCampaignRunner(
             completedInputLimit = completedInputLimit,
             statementCoverageFeedback = statementCoverageFeedback,
             maxDeferredNativeReplays = maxDeferredNativeReplays,
+            skipKnownPbtInputs = skipKnownPbtInputs,
             result = PropertyCampaignResult(
                 propertyId = property.id,
                 mode = mode,
@@ -239,6 +246,11 @@ class PropertyCampaignRunner(
                     deadline, validationReserveMillis, limit = completedInputLimit,
                     prioritizeNativeReplay = prioritizeNativeReplay,
                     maxDeferredNativeReplays = maxDeferredNativeReplays,
+                    knownPbtInputs = if (skipKnownPbtInputs) {
+                        concrete?.knownPbtInputs(property, usedConfiguration, metadata)
+                    } else {
+                        null
+                    },
                     elapsedCampaignMillis = { (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND },
                 )
             }
@@ -324,6 +336,7 @@ class PropertyCampaignRunner(
         completedInputLimit: Int = 0,
         prioritizeNativeReplay: Boolean = false,
         maxDeferredNativeReplays: Int? = null,
+        skipKnownPbtInputs: Boolean = false,
     ): PropertyCampaignResult = runArtifact(
         property = property,
         mode = mode,
@@ -334,6 +347,7 @@ class PropertyCampaignRunner(
         completedInputLimit = completedInputLimit,
         prioritizeNativeReplay = prioritizeNativeReplay,
         maxDeferredNativeReplays = maxDeferredNativeReplays,
+        skipKnownPbtInputs = skipKnownPbtInputs,
     ).result
 
     private fun campaignTimeoutMillis(

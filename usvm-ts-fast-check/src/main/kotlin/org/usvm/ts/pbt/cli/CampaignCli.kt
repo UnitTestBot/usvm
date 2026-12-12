@@ -33,6 +33,7 @@ internal fun executeCampaign(
         completedInputLimit = options.completedInputLimit,
         prioritizeNativeReplay = options.prioritizeNativeReplay,
         maxDeferredNativeReplays = options.maxDeferredNativeReplays,
+        skipKnownPbtInputs = options.skipKnownPbtInputs,
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)

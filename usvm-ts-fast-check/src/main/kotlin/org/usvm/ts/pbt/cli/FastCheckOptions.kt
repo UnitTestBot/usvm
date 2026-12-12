@@ -44,6 +44,7 @@ internal data class CliOptions(
     val completedInputLimit: Int = 0,
     val prioritizeNativeReplay: Boolean = false,
     val maxDeferredNativeReplays: Int? = null,
+    val skipKnownPbtInputs: Boolean = false,
 )
 
 internal class CliUsageException(
@@ -142,6 +143,11 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
         help = "Prioritize native confirmation and live goals in COVERAGE_FEEDBACK with a positive capture limit",
     ).flag()
 
+    private val skipKnownPbtInputs by option(
+        "--skip-known-pbt-inputs",
+        help = "Skip deferred passing inputs already admitted by PBT. Requires --prioritize-native-replay",
+    ).flag()
+
     private val maxDeferredNativeReplays by option(
         "--max-deferred-native-replays",
         help = "Limit new passing-input checks after search (zero allowed). Requires --prioritize-native-replay",
@@ -199,6 +205,7 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
             completedInputLimit = completedInputLimit,
             prioritizeNativeReplay = prioritizeNativeReplay,
             maxDeferredNativeReplays = maxDeferredNativeReplays,
+            skipKnownPbtInputs = skipKnownPbtInputs,
         )
     }
 
@@ -233,7 +240,7 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
     private fun requireCampaignControls() {
         val hasCampaignDetails = artifactFile != null || validationReserveMillis != null ||
             pbtAllocationMillis != null || noShrinking || completedInputLimit != 0 ||
-            prioritizeNativeReplay || maxDeferredNativeReplays != null
+            prioritizeNativeReplay || maxDeferredNativeReplays != null || skipKnownPbtInputs
         val reserve = validationReserveMillis
         val allocation = pbtAllocationMillis
         val twoPhase = mode == PropertyCampaignMode.SEQUENTIAL || mode == PropertyCampaignMode.COVERAGE_FEEDBACK
@@ -267,6 +274,11 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
                 code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
                 message = "--prioritize-native-replay requires COVERAGE_FEEDBACK and positive --completed-input-limit",
                 path = "prioritizeNativeReplay",
+            )
+            skipKnownPbtInputs && !prioritizeNativeReplay -> CliUsageException(
+                code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
+                message = "--skip-known-pbt-inputs requires --prioritize-native-replay",
+                path = "skipKnownPbtInputs",
             )
             maximum != null && (!prioritizeNativeReplay || maximum < 0) -> CliUsageException(
                 code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,

@@ -21,7 +21,6 @@ import org.usvm.ts.pbt.manifest.PropertyManifestJson
 import org.usvm.ts.pbt.manifest.toManifest
 import org.usvm.ts.pbt.model.JsConcreteValue
 import org.usvm.ts.pbt.model.PropertyDefinition
-import org.usvm.ts.pbt.model.encodeToUtf8SafeString
 import org.usvm.ts.pbt.observation.PropertyObservationSource
 import org.usvm.ts.pbt.usvm.UsvmCompletedInput
 import org.usvm.ts.pbt.usvm.UsvmEdgeGuidanceTrace
@@ -62,7 +61,7 @@ data class SymbolicInputReplay(
 internal class SymbolicInputReplayCollector(
     private val property: PropertyDefinition,
     private val backend: FastCheckBackend,
-    root: Path,
+    private val root: Path,
     sources: List<PropertyObservationSource>,
     private val coverageRequest: PropertyCoverageRequest,
     private val deadline: WitnessReplayDeadline,
@@ -70,6 +69,7 @@ internal class SymbolicInputReplayCollector(
     private val limit: Int,
     private val prioritizeNativeReplay: Boolean = false,
     private val maxDeferredNativeReplays: Int? = null,
+    private val knownPbtInputs: KnownPbtInputs? = null,
     private val elapsedCampaignMillis: () -> Long? = { null },
 ) {
     private val identity = if (limit > 0) captureCoverageIdentity(property.toManifest(), listOf(root)) else null
@@ -199,19 +199,37 @@ internal class SymbolicInputReplayCollector(
             prioritize = prioritizeNativeReplay,
         )
         cache.keys.retainAll(groups.mapTo(hashSetOf()) { it.key })
+        val known = knownPbtInputs?.takeIf { it.identity == identity }
+        val duplicates = when {
+            known == null || maxDeferredNativeReplays == 0 || deadline.remainingMillis() <= 0 -> emptyMap()
+            else -> known.matches(groups.map { inputs[it.entry.inputIndices.first()].inputs })
+        }
         var deferredAttempts = 0
         for (group in groups) {
             // An earlier timeout must not hide a timely result already captured by guidance.
             val captured = cache[group.key]
             // A bounded queue must check crossings before deciding to skip. Without a limit,
             // replay() still handles crossing reuse after the original timeout guard.
-            val crossing = if (maxDeferredNativeReplays != null) crossingCache[group.key] else null
+            val lookUpCrossing = maxDeferredNativeReplays != null || group.key in duplicates
+            val crossing = if (lookUpCrossing) crossingCache[group.key] else null
             val cached = captured ?: crossing
             val passing = group.predictions.singleOrNull() == WitnessOracleOutcome.HOLDS
             val deferred = passing && cached == null && !timedOut
             val maximum = if (deferred) maxDeferredNativeReplays else null
             if (maximum != null && deferredAttempts >= maximum) {
                 queueEntries += group.entry.copy(deferredReplay = DeferredNativeReplay.SKIPPED_BY_LIMIT)
+                continue
+            }
+
+            val duplicate = duplicates[group.key]
+            val eligible = deferred && group.entry.priority != NativeReplayPriority.LIVE_GOAL
+            val skip = eligible && duplicate != null && deadline.remainingMillis() > 0 &&
+                known?.isFresh(property, root) == true && deadline.remainingMillis() > 0
+            if (skip) {
+                queueEntries += group.entry.copy(
+                    deferredReplay = DeferredNativeReplay.SKIPPED_PBT_DUPLICATE,
+                    pbtInputIndex = duplicate,
+                )
                 continue
             }
 
@@ -237,7 +255,9 @@ internal class SymbolicInputReplayCollector(
             if (timedOut && !prioritizeNativeReplay) break
         }
         if (timedOut) {
-            val skipped = queueEntries.count { it.deferredReplay == DeferredNativeReplay.SKIPPED_BY_LIMIT }
+            val skipped = queueEntries.count {
+                it.deferredReplay == DeferredNativeReplay.SKIPPED_BY_LIMIT || it.pbtInputIndex != null
+            }
             val unchecked = groups.size - completed.size - skipped
             diagnostic = "Native verification deadline reached; $unchecked inputs remain unchecked"
         }
@@ -338,7 +358,7 @@ internal class SymbolicInputReplayCollector(
     )
 
     private fun key(inputs: List<JsConcreteValue>): String =
-        PropertyManifestJson.json.encodeToUtf8SafeString(inputs)
+        nativeInputKey(inputs)
 }
 
 private const val COMPLETED_INPUT_PROVENANCE = "usvm:completed-input"
