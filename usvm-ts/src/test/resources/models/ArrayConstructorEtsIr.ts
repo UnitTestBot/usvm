@@ -1,6 +1,19 @@
 // @ts-nocheck
 // noinspection JSUnusedGlobalSymbols
 
+class ColumnTracker {
+    tracker!: number[];
+
+    update(columns: number): number {
+        this.tracker = new Array(columns);
+        const alias = this.tracker.fill(0, 0, this.tracker.length);
+
+        return alias === this.tracker && alias.length === columns
+            && this.tracker[0] === 0 && this.tracker[1] === 0
+            && this.tracker[2] === 0 && this.tracker[3] === 0 ? 1 : 0;
+    }
+}
+
 export class ArrayConstructorEtsIr {
     callableArrayCreatesHolesAndAcceptsWrites(): number {
         const values = Array(3);
@@ -55,6 +68,62 @@ export class ArrayConstructorEtsIr {
             + (values[0] ? 1 : 0) * 100
             + (values[1] ? 1 : 0) * 10
             + (values[2] ? 1 : 0);
+    }
+
+    fillTracker(): number {
+        return new ColumnTracker().update(4);
+    }
+
+    fillWithCurrentLength(): number {
+        const values = new Array<number>(3);
+        values.fill(7, 0, values.length);
+
+        return values[0] * 100 + values[1] * 10 + values[2];
+    }
+
+    fillWithOmittedEnd(): number {
+        const values = new Array<number>(2);
+        values.fill(7, -0);
+
+        return values[0] * 10 + values[1];
+    }
+
+    fillWithDefaultBounds(): number {
+        const values = new Array<number>(2);
+        values.fill(7, undefined, undefined);
+
+        return values[0] * 10 + values[1];
+    }
+
+    fillAtCapacity(): number {
+        const values = new Array<number>(16);
+        values.fill(7, 0, values.length);
+
+        return values[0] * 10 + values[15];
+    }
+
+    fillFromOne(): number {
+        const values = new Array<number>(3);
+        return values.fill(7, 1, values.length).length;
+    }
+
+    fillWithShorterLength(): number {
+        const values = new Array<number>(3);
+        const shorter = new Array<number>(2);
+
+        return values.fill(7, 0, shorter.length).length;
+    }
+
+    fillAboveCapacity(): number {
+        const values = new Array<number>(17);
+        return values.fill(7, 0, values.length).length;
+    }
+
+    shadowedFill(): number {
+        const values = new Array<number>(3);
+        values.fill = undefined;
+
+        return values.fill(7, 0, values.length).length;
     }
 
     shadowedArrayIsNotModeled(): number {

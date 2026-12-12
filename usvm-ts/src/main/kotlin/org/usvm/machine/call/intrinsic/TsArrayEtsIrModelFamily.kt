@@ -132,8 +132,11 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
     private val fillDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
         val (array, arrayType) = state.concreteArray(call, inputs)
             ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        val fillsWholeArray = call.arguments.size == 1
-        val hasKnownSlotValues = fillsWholeArray || state.isUnmodifiedDenseInputArray(array, arrayType)
+        val shadowed = (array to "fill") in state.writtenConcreteFields
+        if (shadowed) return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
+
+        val hasKnownSlotValues = state.fillsWholeArray(array, arrayType, inputs) ||
+            state.isUnmodifiedDenseInputArray(array, arrayType)
         if (!hasKnownSlotValues) {
             return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
         }

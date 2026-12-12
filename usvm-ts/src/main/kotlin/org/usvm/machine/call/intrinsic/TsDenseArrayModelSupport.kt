@@ -12,6 +12,7 @@ import org.usvm.machine.call.TsEtsIrUnknownCallModelInputAdapter
 import org.usvm.machine.call.TsUnknownCall
 import org.usvm.machine.call.resolvedInstanceInputs
 import org.usvm.machine.state.TsState
+import org.usvm.sizeSort
 import org.usvm.util.arrayStorageType
 import org.usvm.util.hasDenseArrayShape
 import org.usvm.util.mkArrayLengthLValue
@@ -97,4 +98,27 @@ internal fun TsState.boundedArrayGuard(
         mkBvSignedGreaterOrEqualExpr(length, minimumLength),
         mkBvSignedLessOrEqualExpr(length, maximumLengthExpr),
     )
+}
+
+// A full overwrite does not depend on the receiver's previous slots. Compare the
+// adapted bounds with the current length, including when the length is symbolic.
+internal fun TsState.fillsWholeArray(
+    array: UConcreteHeapRef,
+    arrayType: EtsArrayType,
+    inputs: List<UExpr<*>>,
+): Boolean = with(ctx) {
+    val start = inputs[2].asExpr(fp64Sort)
+    val end = inputs.last()
+    val startsAtZero = mkFpIsZeroExpr(start) == trueExpr
+    if (!startsAtZero) return false
+    if (end == mkFpInf(signBit = false, fp64Sort)) return true
+
+    val length = memory.read(mkArrayLengthLValue(array, arrayType))
+    val currentLength = mkBvToFpExpr(
+        sort = fp64Sort,
+        roundingMode = fpRoundingModeSortDefaultValue(),
+        value = length.asExpr(sizeSort),
+        signed = true,
+    )
+    end == currentLength
 }
