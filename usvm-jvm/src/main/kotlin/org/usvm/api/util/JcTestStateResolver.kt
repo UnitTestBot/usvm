@@ -115,6 +115,8 @@ abstract class JcTestStateResolver<T>(
         }
 
     val resolvedCache = mutableMapOf<UConcreteHeapAddress, T>()
+    private val resolvedTypes = mutableMapOf<UConcreteHeapAddress, JcRefType>()
+
     val decoders = JcTestDecoders(ctx.cp)
     val typeSelector = JcTypeStreamPrioritization(
         typesToScore = JcFixedInheritorsNumberTypeSelector.DEFAULT_INHERITORS_NUMBER_TO_SCORE
@@ -229,9 +231,13 @@ abstract class JcTestStateResolver<T>(
         val evaluatedType = typeSelector.firstOrNull(typeStream, type.jcClass)
             ?: return decoderApi.createNullConst(type)
 
-        // We check for the type stream emptiness firsly and only then for the resolved cache,
-        // because even if the object is already resolved, it could be incompatible with the [type], if it
-        // is an element of an array of the wrong type.
+        // An unconstrained element may alias an element of another array. The stream can
+        // admit both component types separately even when the cached object fits only one.
+        val cachedType = resolvedTypes[ref.address]
+        val incompatibleAlias = cachedType != null && !ctx.typeSystem<JcType>().isSupertype(type, cachedType)
+        if (incompatibleAlias) {
+            return decoderApi.createNullConst(type)
+        }
 
         return resolveRef(ref.address) {
             when (evaluatedType) {
@@ -255,7 +261,7 @@ abstract class JcTestStateResolver<T>(
         val cellSort = ctx.typeToSort(type.elementType)
 
         val arrayInstance = decoderApi.createArray(type.elementType, decoderApi.createIntConst(length))
-        saveResolvedRef(ref.address, arrayInstance)
+        saveResolvedRef(ref.address, arrayInstance, type)
 
         for (idx in 0 until length) {
             val elemRef = UArrayIndexLValue(cellSort, currentRef, ctx.mkSizeExpr(idx), arrayDescriptor)
@@ -306,7 +312,7 @@ abstract class JcTestStateResolver<T>(
         ref: UConcreteHeapRef, heapRef: UHeapRef, type: JcClassType
     ): T {
         val instance = allocateClassInstance(type)
-        saveResolvedRef(ref.address, instance)
+        saveResolvedRef(ref.address, instance, type)
 
         // TODO skips throwable construction for now
         val throwable = ctx.cp.findTypeOrNull<Throwable>()
@@ -330,7 +336,7 @@ abstract class JcTestStateResolver<T>(
                 val decodedCls = decodeObject(ref, heapRef, cls, decoder)
 
                 // Decoder can overwrite cached instance. Restore correct instance
-                saveResolvedRef(ref.address, instance)
+                saveResolvedRef(ref.address, instance, type)
 
                 for (field in fields) {
                     val fieldValue = decoderApi.getField(field.field, decodedCls)
@@ -422,7 +428,7 @@ abstract class JcTestStateResolver<T>(
             return decoderApi.createStringConst("")
 
         val result = decoderApi.createStringConst(string)
-        saveResolvedRef(ref.address, result)
+        saveResolvedRef(ref.address, result, ctx.stringType)
 
         return result
     }
@@ -435,7 +441,7 @@ abstract class JcTestStateResolver<T>(
 
         val decodedObject = objectDecoder.createInstance(type.jcClass, refDecoder, decoderApi)
         requireNotNull(decodedObject) { "Object not properly decoded" }
-        saveResolvedRef(ref.address, decodedObject)
+        saveResolvedRef(ref.address, decodedObject, type)
 
         objectDecoder.initializeInstance(type.jcClass, refDecoder, decodedObject, decoderApi)
         return decodedObject
@@ -675,6 +681,12 @@ abstract class JcTestStateResolver<T>(
     }
 
     fun saveResolvedRef(ref: UConcreteHeapAddress, resolved: T) {
+        resolvedTypes.remove(ref)
+        resolvedCache[ref] = resolved
+    }
+
+    private fun saveResolvedRef(ref: UConcreteHeapAddress, resolved: T, type: JcRefType) {
+        resolvedTypes[ref] = type
         resolvedCache[ref] = resolved
     }
 

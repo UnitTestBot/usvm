@@ -26,6 +26,16 @@ class JcTypeSystem(
     override fun isSupertype(supertype: JcType, type: JcType): Boolean =
         when {
             supertype == type -> true
+            supertype is JcArrayType && type is JcArrayType -> {
+                // Compare one dimension at a time. A component can itself be an array,
+                // so int[][] is assignable to Object[] even though int[] is not.
+                val expected = supertype.elementType
+                val actual = type.elementType
+                val primitiveComponent = expected is JcPrimitiveType || actual is JcPrimitiveType
+
+                if (primitiveComponent) expected == actual else isSupertype(expected, actual)
+            }
+
             supertype is JcTypeVariable ->
                 isSupertype(cp.objectType, type) && supertype.bounds.all { isSupertype(it, type) }
 
