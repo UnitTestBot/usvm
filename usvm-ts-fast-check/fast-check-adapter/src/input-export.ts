@@ -6,13 +6,16 @@ import { stringifyProtocolJson } from './protocol-json.js';
 import type { PropertyManifestWire } from './execute-property.js';
 
 type Invocation = ObservationArtifact['invocations'][number];
-export type InputRecord = Pick<Invocation, 'phase' | 'input' | 'admission' | 'outcome'>;
+export type InputRecord = Pick<Invocation, 'phase' | 'input' | 'admission' | 'outcome'> & {
+  admittedAtMillis?: number;
+};
 
 export interface InputExportRequest {
   sources: ObservationSource[];
   maxInvocations: number;
   maxBytes: number;
   maxArrayElements: number;
+  recordInputTiming?: boolean;
 }
 
 export interface InputExportArtifact {
@@ -30,7 +33,7 @@ export class InputExportRecorder {
   private readonly artifact: InputExportArtifact;
   private reservedBytes: number;
 
-  constructor(propertyId: string, private readonly request: InputExportRequest) {
+  constructor(propertyId: string, private readonly request: InputExportRequest, private readonly executionStart: number) {
     this.artifact = { propertyId, verifiedSources: request.sources, records: [], droppedInvocations: 0,
       unsupportedInputs: 0, pendingInvocations: 0, captureTimeMillis: 0 };
     const envelope = { ...this.artifact, droppedInvocations: Number.MAX_SAFE_INTEGER,
@@ -50,6 +53,12 @@ export class InputExportRecorder {
       pendingInvocations: records.filter(record => record.outcome === 'pending' || record.admission === 'pending').length };
   }
 
+  admissionTimeMillis(): number | undefined {
+    if (!this.request.recordInputTiming) return undefined;
+
+    return Math.round(performance.now() - this.executionStart);
+  }
+
   begin(values: unknown[], phase: InputRecord['phase']): InputRecord | undefined {
     const startedAt = performance.now();
     try {
@@ -61,7 +70,9 @@ export class InputExportRecorder {
       const record: InputRecord = { phase,
         input: captureObservationValue(values, this.request.maxArrayElements, remaining),
         admission: 'pending', outcome: 'pending' };
-      const reservedRecord = { ...record, admission: 'rejected', outcome: 'pending' };
+      const reservedRecord: InputRecord = { ...record, admission: 'rejected', outcome: 'pending' };
+      if (this.request.recordInputTiming) reservedRecord.admittedAtMillis = Number.MAX_SAFE_INTEGER;
+
       const bytes = Buffer.byteLength(stringifyProtocolJson(reservedRecord), 'utf8')
         + (this.artifact.records.length === 0 ? 0 : 1);
       if (bytes > remaining) {
@@ -92,6 +103,11 @@ export function validateInputExportRequest(value: unknown, manifest: PropertyMan
     && Number.isInteger(request.maxArrayElements) && (request.maxArrayElements as number) >= 1
     && (request.maxArrayElements as number) <= 64 && Array.isArray(request.sources);
   if (!valid) throw protocolError(adapterDiagnostic.protocolRequestInvalid, 'Invalid input export bounds', 'inputExportRequest');
+  if (request.recordInputTiming !== undefined && typeof request.recordInputTiming !== 'boolean') {
+    throw protocolError(adapterDiagnostic.protocolRequestInvalid,
+      'Input timing must be a boolean', 'inputExportRequest.recordInputTiming');
+  }
+
   const sources = request.sources as ObservationSource[];
   const hashesValid = sources.every(source => source !== null && typeof source === 'object'
     && typeof source.module === 'string' && typeof source.sha256 === 'string' && /^[0-9a-f]{64}$/.test(source.sha256));
@@ -107,6 +123,9 @@ export function validateInputExportRequest(value: unknown, manifest: PropertyMan
       'Input export requires unique predicate and precondition source hashes', 'inputExportRequest.sources');
   }
   const verifiedSources = sources.map(source => ({ module: source.module, sha256: source.sha256 }));
-  return { sources: verifiedSources, maxInvocations: request.maxInvocations as number,
+  const validated: InputExportRequest = { sources: verifiedSources, maxInvocations: request.maxInvocations as number,
     maxBytes: request.maxBytes as number, maxArrayElements: request.maxArrayElements as number };
+  if (request.recordInputTiming === true) validated.recordInputTiming = true;
+
+  return validated;
 }

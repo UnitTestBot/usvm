@@ -7,6 +7,26 @@ runtime.
 The public property model, validation, registries, coverage contracts and decoders, and property-to-EtsIR mapping
 remain in [`usvm-ts-pbt`](../usvm-ts-pbt/README.md).
 
+## Optional concrete input timing
+
+Set `configuration.inputExportRequest.recordInputTiming` to `true` in a campaign request, or set
+`recordInputTiming` at the top level of a frozen experiment manifest. The default leaves the wire format
+and byte reservation unchanged. Timed exports reserve space for a timestamp within the same byte cap,
+so a tight limit can drop more inputs. Always inspect the omission counters.
+
+Each completed admitted record carries `admittedAtMillis` measured with the same monotonic clock and
+origin as `concrete.executionTimeMillis`. The adapter reads the clock after the precondition passes and
+immediately before it invokes the predicate. Times include source verification and loading but exclude
+process startup, final collection and independent replay. Rounded millisecond values can tie. Rejections,
+precondition exceptions and pending outcomes have no timestamp. `captureTimeMillis` still measures total
+snapshot overhead.
+
+For timely independent PBT replay, `cell.json` reports `firstVerifiedPbtAdmissions` per statement.
+Each item identifies the first verified occurrence by its zero-based index in the compact export and its
+adapter admission time. Replay must match the original ordered inputs, including duplicates. These times
+measure availability of the input. Use campaign and replay times to assess confirmation within budget,
+and check completeness before interpreting a first observed hit as the earliest hit.
+
 ## Branch coverage boundary
 
 One c8 execution produces the existing source-mapped Istanbul statement report and raw V8 ranges. The bounded

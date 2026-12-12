@@ -1,4 +1,5 @@
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent
 ADAPTER = Path(os.environ.get("PBT_ADAPTER_ROOT", ROOT.parent / "fast-check-adapter")).resolve()
+SPEC = importlib.util.spec_from_file_location("pbt_experiment", ROOT / "pbt_experiment.py")
+driver = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(driver)
 
 
 def digest(path):
@@ -69,6 +73,44 @@ class NativeClassCoverageTest(unittest.TestCase):
         covered = {item for record in replay["records"] for item in record["creditedStatementIds"]}
         self.assertEqual(covered, {statement["id"] for statement in prepared["universe"]["statements"]})
 
+    def test_timed_adapter_inputs_survive_independent_native_replay(self):
+        prepared = self.native("prepare", self.case)
+        examples = [[number(value)] for value in (1, -1, 1)]
+        sources = [{"module": name, "sha256": sha} for name, sha in self.case["sourceSha256"].items()]
+        request = {
+            "manifest": {
+                "propertyId": "timing.native",
+                "inputs": [{"name": "x", "domain": {"kind": "integer", "min": -1, "max": 1}}],
+                "predicate": dict(self.case["property"]["predicate"], executionKind="sync"),
+            },
+            "sourceRoots": [str(self.root)], "seed": 37, "numRuns": len(examples), "examples": examples,
+            "timeoutMillis": 5000,
+            "inputExportRequest": {"sources": sources, "recordInputTiming": True, "maxInvocations": 10,
+                                   "maxBytes": 65_536, "maxArrayElements": 16},
+        }
+
+        process = subprocess.run(
+            ["node", ADAPTER / "dist/src/execution-cli.js"], input=json.dumps(request),
+            capture_output=True, text=True, check=True, timeout=20,
+        )
+        response = json.loads(process.stdout)
+        self.assertEqual(response["status"], "ok", response)
+        concrete = response["result"]
+        batches, omissions = driver.replay_inputs({"result": {"concrete": concrete}})
+        inputs = batches[0]["inputs"]
+        replay = self.native("replay", dict(self.case, prepared=prepared, inputs=inputs))
+        receipts = replay["records"]
+        first = driver.first_verified_admissions(inputs, receipts, execution_millis=concrete["executionTimeMillis"])
+
+        self.assertFalse(any(omissions.values()))
+        self.assertEqual([item["inputs"] for item in inputs], examples)
+        self.assertEqual([item["input"] for item in receipts], inputs)
+        self.assertTrue(all(item["verified"] for item in receipts))
+        self.assertEqual(set(first), {statement["id"] for statement in prepared["universe"]["statements"]})
+        self.assertEqual({item["recordIndex"] for item in first.values()}, {0, 1})
+        for index, entry in enumerate(concrete["inputExport"]["records"]):
+            self.assertEqual(inputs[index]["recordIndex"], index)
+            self.assertEqual(inputs[index]["admittedAtMillis"], entry["admittedAtMillis"])
 
     def test_always_true_oracle_cannot_hide_changed_scenario_results(self):
         prepared = self.native("prepare", self.case)

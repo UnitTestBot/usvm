@@ -124,7 +124,7 @@ export async function executeProperty(requestValue: unknown, coverage?: Executio
     ? undefined
     : new ObservationRecorder(request.manifest.propertyId, request.observationRequest);
   const inputRecorder = request.inputExportRequest === undefined
-    ? undefined : new InputExportRecorder(request.manifest.propertyId, request.inputExportRequest);
+    ? undefined : new InputExportRecorder(request.manifest.propertyId, request.inputExportRequest, startedAt);
 
   if (request.observationRequest !== undefined) {
     for (const source of request.observationRequest.sources) {
@@ -231,11 +231,14 @@ export function invokePropertyOnce(
   inputRecorder?: InputExportRecorder,
 ): boolean | null | Promise<boolean | null> {
   const inputRecord = inputRecorder?.begin(values, phase);
+  // A timed-out async predicate can still complete after publication. Commit its time only with the outcome.
+  let admittedAtMillis: number | undefined;
   const finish = (admission: 'admitted' | 'rejected' | 'threw', outcome: 'holds' | 'false' | 'threw' | 'skipped'): void => {
     recorder?.finish(admission, outcome);
     if (inputRecord !== undefined) {
       inputRecord.admission = admission;
       inputRecord.outcome = outcome;
+      if (admittedAtMillis !== undefined) inputRecord.admittedAtMillis = admittedAtMillis;
     }
   };
   const invocationValues = cloneArguments(values);
@@ -258,6 +261,7 @@ export function invokePropertyOnce(
 
         try {
           onPredicate?.();
+          if (inputRecord !== undefined) admittedAtMillis = inputRecorder?.admissionTimeMillis();
           const result = await predicate.invoke(invocationValues);
           finish('admitted', result ? 'holds' : 'false');
 
@@ -287,6 +291,7 @@ export function invokePropertyOnce(
 
     try {
       onPredicate?.();
+      if (inputRecord !== undefined) admittedAtMillis = inputRecorder?.admissionTimeMillis();
       const result = predicate.invoke(invocationValues) as boolean;
       finish('admitted', result ? 'holds' : 'false');
 

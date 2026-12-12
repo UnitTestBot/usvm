@@ -78,6 +78,28 @@ class ExperimentTest(unittest.TestCase):
         self.assertEqual(omissions["pbtUnsupportedInputs"], 2)
         self.assertEqual(omissions["pbtPendingInvocations"], 1)
 
+    def test_timing_keeps_the_first_verified_occurrence_of_each_hit(self):
+        record = {"phase": "generation", "admission": "admitted", "outcome": "holds",
+                  "input": {"status": "captured", "value": {"kind": "array", "elements": [number(1)]}}}
+        records = [dict(record, phase="shrink")] + [dict(record, admittedAtMillis=t) for t in (0, 4, 4, 8)]
+        concrete = {"inputExport": {"unsupportedInputs": 0, "pendingInvocations": 0, "records": records}}
+        batches, _ = driver.replay_inputs({"result": {"concrete": concrete}})
+        inputs = batches[0]["inputs"]
+        receipts = [{"input": invocation, "verified": i > 0, "creditedStatementIds": ["s"]}
+                    for i, invocation in enumerate(inputs)]
+
+        first = driver.first_verified_admissions(inputs, receipts, execution_millis=12)
+
+        self.assertEqual(first, {"s": {"recordIndex": 2, "admittedAtMillis": 4}})
+        with self.assertRaisesRegex(ValueError, "identity"):
+            driver.first_verified_admissions(inputs, receipts[::-1], execution_millis=12)
+        with self.assertRaisesRegex(ValueError, "count"):
+            driver.first_verified_admissions(inputs, receipts[:-1], execution_millis=12)
+
+        for invalid in (None, True, -1, 3, 15):
+            inputs[-1]["admittedAtMillis"] = invalid
+            with self.assertRaisesRegex(ValueError, "admission time"):
+                driver.first_verified_admissions(inputs, receipts, execution_millis=12)
 
     def test_raw_false_or_exception_does_not_bypass_original_confirmation(self):
         for outcome in ("FALSE", "THREW"):
