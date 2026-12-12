@@ -15,6 +15,29 @@ class Equality : TsMethodTestRunner() {
     override val scene: EtsScene = loadScene(tsPath)
 
     @Test
+    fun `reversed sums disagree only for NaN and opposite infinities`() {
+        val method = getMethod("reversedSums")
+
+        discoverProperties<TsTestValue.TsNumber, TsTestValue.TsNumber, TsTestValue.TsNumber>(
+            method,
+            { _, _, result -> result eq 1 },
+            { _, _, result -> result eq 2 },
+            { _, _, result -> result eq 3 },
+            invariants = arrayOf(
+                { a, b, result ->
+                    val expected = when {
+                        a.isNaN() || b.isNaN() -> 2
+                        (a.number + b.number).isNaN() -> 3
+                        else -> 1
+                    }
+
+                    result eq expected
+                },
+            ),
+        )
+    }
+
+    @Test
     fun `test eqBoolWithBool`() {
         val method = getMethod("eqBoolWithBool")
         discoverProperties<TsTestValue.TsBoolean, TsTestValue.TsNumber>(

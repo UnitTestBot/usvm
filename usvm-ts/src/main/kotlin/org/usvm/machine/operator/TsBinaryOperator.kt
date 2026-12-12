@@ -886,7 +886,7 @@ sealed interface TsBinaryOperator {
             rhs: UExpr<KFp64Sort>,
             scope: TsStepScope,
         ): UBoolExpr {
-            return mkFpEqualExpr(lhs, rhs)
+            return mkNumberEquality(lhs, rhs)
         }
 
         override fun TsContext.onRef(
@@ -1106,7 +1106,7 @@ sealed interface TsBinaryOperator {
             rhs: UExpr<KFp64Sort>,
             scope: TsStepScope,
         ): UBoolExpr {
-            return mkFpEqualExpr(lhs, rhs)
+            return mkNumberEquality(lhs, rhs)
         }
 
         override fun TsContext.onRef(

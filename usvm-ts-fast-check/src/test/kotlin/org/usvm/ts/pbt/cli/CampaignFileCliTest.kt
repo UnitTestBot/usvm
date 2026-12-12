@@ -57,6 +57,9 @@ class CampaignFileCliTest {
         val solver = assertNotNull(artifact.result.symbolic?.solverStatistics)
         assertEquals("YICES", solver.backend)
         assertEquals(1_000L, solver.timeoutMillis)
+        assertEquals(20_000L, solver.symbolicTimeoutMillis)
+        assertEquals(true, solver.useSoftConstraints)
+        assertEquals(0L, solver.unresolvedHardQueries)
     }
 
     @Test
@@ -64,6 +67,9 @@ class CampaignFileCliTest {
         val request = request(mode = PropertyCampaignMode.SYMBOLIC_ONLY).copy(
             solverType = SolverType.Z3,
             solverTimeoutMillis = 750,
+            symbolicTimeoutMillis = 90_000,
+            validationReserveMillis = 5_000,
+            useSoftConstraints = false,
         )
         val path = directory.resolve("z3.json")
         val destination = directory.resolve("result.json")
@@ -77,6 +83,9 @@ class CampaignFileCliTest {
         val solver = assertNotNull(artifact.result.symbolic?.solverStatistics)
         assertEquals("Z3", solver.backend)
         assertEquals(750L, solver.timeoutMillis)
+        assertEquals(90_000L, request.machineOptions().timeout.inWholeMilliseconds)
+        assertTrue(assertNotNull(solver.symbolicTimeoutMillis) in 1L..55_000L)
+        assertEquals(false, solver.useSoftConstraints)
         assertTrue(solver.elapsedNanos >= solver.maxCheckNanos)
         assertEquals(0L, solver.failedChecks)
     }
@@ -88,6 +97,9 @@ class CampaignFileCliTest {
         for (limit in listOf(-1L, 0L, Long.MAX_VALUE)) {
             assertFailsWith<IllegalArgumentException> {
                 request.copy(solverTimeoutMillis = limit).machineOptions()
+            }
+            assertFailsWith<IllegalArgumentException> {
+                request.copy(symbolicTimeoutMillis = limit).machineOptions()
             }
         }
     }

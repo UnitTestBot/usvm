@@ -3,6 +3,12 @@
 // noinspection PointlessBooleanExpressionJS
 
 class Equality {
+    reversedSums(a: number, b: number): number {
+        if (a + b === b + a) return 1;
+        if (a !== a || b !== b) return 2;
+        return 3;
+    }
+
     eqBoolWithBool(a: boolean): number {
         if (a == true) return 1;
         if (a == false) return 2;

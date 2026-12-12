@@ -29,6 +29,11 @@ interface TsInterpreterObserver : UInterpreterObserver {
         // default empty implementation
     }
 
+    /** A hard query is still UNKNOWN after type solving and any optional retry. Excludes soft checks. */
+    fun onUnresolvedHardQuery() {
+        // default empty implementation
+    }
+
     /** Actual SMT checks, including retries with soft assumptions; setup queries are also reported. */
     fun onSolverQuery(event: TsSolverQueryEvent) {
         // default empty implementation

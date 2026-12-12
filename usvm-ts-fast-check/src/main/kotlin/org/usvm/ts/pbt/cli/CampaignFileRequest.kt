@@ -13,6 +13,7 @@ import org.usvm.ts.pbt.model.encodeToUtf8SafeString
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 /** One frozen experiment cell using the public campaign, with no service-loaded registry. */
@@ -34,15 +35,26 @@ internal data class CampaignFileRequest(
     val maxInputRetries: Int = 0,
     val solverType: SolverType = SolverType.YICES,
     val solverTimeoutMillis: Long? = null,
+    val symbolicTimeoutMillis: Long? = null,
+    val useSoftConstraints: Boolean? = null,
 ) {
     fun machineOptions(): UMachineOptions {
         val options = UMachineOptions(
             solverType = solverType,
             randomSeed = configuration.seed?.toLong() ?: 0,
         )
-        val limit = solverTimeoutMillis ?: return options
-        require(limit > 0 && limit.milliseconds.isFinite()) { "solverTimeoutMillis must be positive and finite" }
-        return options.copy(solverTimeout = limit.milliseconds)
+        return options.copy(
+            solverTimeout = solverTimeoutMillis?.asLimit("solverTimeoutMillis") ?: options.solverTimeout,
+            timeout = symbolicTimeoutMillis?.asLimit("symbolicTimeoutMillis") ?: options.timeout,
+            useSoftConstraints = useSoftConstraints ?: options.useSoftConstraints,
+        )
+    }
+
+    private fun Long.asLimit(name: String): Duration {
+        val duration = milliseconds
+        require(this > 0 && duration.isFinite()) { "$name must be positive and finite" }
+
+        return duration
     }
 }
 
