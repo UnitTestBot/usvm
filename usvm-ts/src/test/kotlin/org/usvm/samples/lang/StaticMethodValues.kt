@@ -66,7 +66,8 @@ class StaticMethodValues : TsMethodTestRunner() {
         val states = TsMachine(
             scene = scene,
             options = options,
-            tsOptions = tsOptions,
+            // Like Node, erase the deliberately invalid assertion and reach the actual pointer call.
+            tsOptions = tsOptions.copy(eraseTypeAssertions = true),
             unknownCallDispatcher = { scope, call ->
                 failures += call.failureReason
                 TsCompatibilityUnknownCallDispatcher.dispatch(scope, call)
