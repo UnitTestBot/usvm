@@ -19,6 +19,7 @@ import org.usvm.isTrue
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.expr.ensureTruthinessSupported
+import org.usvm.machine.expr.exactIntegerOperands
 import org.usvm.machine.expr.exactRatioProducts
 import org.usvm.machine.expr.mkIsNullOrUndefined
 import org.usvm.machine.expr.mkNotNullOrUndefined
@@ -188,9 +189,9 @@ internal fun TsContext.numericComparison(
     rhs: UExpr<KFp64Sort>,
     comparison: Comparison,
 ): UBoolExpr {
-    val products = exactRatioProducts(lhs, rhs)
-    if (products != null) {
-        val (left, right) = products
+    val operands = exactIntegerOperands(lhs, rhs) ?: exactRatioProducts(lhs, rhs)
+    if (operands != null) {
+        val (left, right) = operands
         return when (comparison) {
             Comparison.LT -> mkBvSignedLessExpr(left, right)
             Comparison.GT -> mkBvSignedGreaterExpr(left, right)
