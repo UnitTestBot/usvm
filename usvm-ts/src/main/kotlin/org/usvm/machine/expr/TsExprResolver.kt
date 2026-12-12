@@ -11,6 +11,7 @@ import org.jacodb.ets.model.EtsArrayAccess
 import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsAssignStmt
 import org.jacodb.ets.model.EtsAwaitExpr
+import org.jacodb.ets.model.EtsBigIntConstant
 import org.jacodb.ets.model.EtsBinaryExpr
 import org.jacodb.ets.model.EtsBitAndExpr
 import org.jacodb.ets.model.EtsBitNotExpr
@@ -302,6 +303,10 @@ class TsExprResolver(
     }
 
     override fun visit(value: EtsNumberConstant): UExpr<out USort> {
+        return simpleValueResolver.visit(value)
+    }
+
+    override fun visit(value: EtsBigIntConstant): UExpr<out USort> {
         return simpleValueResolver.visit(value)
     }
 
@@ -1877,6 +1882,10 @@ class TsSimpleValueResolver(
 
     override fun visit(value: EtsNumberConstant): UExpr<out USort> = with(ctx) {
         mkFp64(value.value)
+    }
+
+    override fun visit(value: EtsBigIntConstant): UExpr<out USort> {
+        throw UnsupportedOperationException("BigInt literals are not modeled")
     }
 
     override fun visit(value: EtsNullConstant): UExpr<out USort> = with(ctx) {

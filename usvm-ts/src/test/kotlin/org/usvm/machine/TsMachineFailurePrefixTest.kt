@@ -62,6 +62,40 @@ class TsMachineFailurePrefixTest {
     }
 
     @Test
+    fun `a BigInt literal limits only the branch that evaluates it`() {
+        val literalScene = loadScene(resource = "/models/BigIntLiteral.ts")
+        val choose = literalScene.projectClasses.single { it.name == "BigIntLiteral" }
+            .methods
+            .single { it.name == "choose" }
+        val prefixes = mutableListOf<TsState>()
+        val stoppedObserver = TsStoppedStatesObserver { prefixes += it }
+
+        val result = TsMachine(
+            scene = literalScene,
+            options = options,
+            tsOptions = TsOptions(),
+            observer = stoppedObserver,
+            machineObserverFactory = stoppedObserver::createMachineObserver,
+        ).use { machine -> machine.analyzeWithMetadata(methods = listOf(choose)) }
+
+        assertFalse(result.engineFailed, prefixes.firstOrNull()?.engineFailureReason)
+        assertFalse(result.timedOut)
+        assertFalse(result.unsupportedCall)
+        assertTrue(result.runtimeLimited)
+
+        val prefix = prefixes.single()
+        assertEquals(expected = "BigInt literals are not modeled", actual = prefix.unsupportedReason)
+        assertEquals(result.unsupportedPaths.single(), prefix.unsupportedReason)
+        assertNull(prefix.engineFailureReason)
+        assertFalse(prefix.pathConstraints.isFalse)
+        assertTrue(prefix.models.isNotEmpty())
+
+        val returned = result.states.single()
+        val completion = returned.methodResult as TsMethodResult.Success
+        assertEquals(returned.ctx.falseExpr, returned.models.first().eval(completion.value))
+    }
+
+    @Test
     fun `failed interpreter step retains its diagnostic prefix without a successful result`() {
         val prefixes = mutableListOf<TsState>()
         val stoppedObserver = TsStoppedStatesObserver { prefixes += it }
