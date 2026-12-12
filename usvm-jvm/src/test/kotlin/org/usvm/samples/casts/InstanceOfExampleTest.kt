@@ -98,9 +98,22 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
         )
     }
 
+    @Test
+    fun `compatible array elements share an object until one cell is overwritten`() {
+        checkThisAndParamsMutations(
+            InstanceOfExample::replaceSharedElement,
+            eq(1),
+            { _, base, derived, _, baseAfter, derivedAfter, result ->
+                val sharedBefore = base !== derived && base.single() != null && base.single() === derived.single()
+                val clearedAfter = derivedAfter.single() == null && baseAfter.single() === result
+
+                sharedBefore && clearedAfter && result is CastClassFirstSucc
+            },
+            checkMode = CheckMode.MATCH_EXECUTIONS,
+        )
+    }
 
     @Test
-    @Disabled("java.lang.ArrayStoreException: java.lang.Object. Support connection between array and element type")
     fun testInstanceOfAsPartOfInternalExpressions() {
         checkDiscoveredProperties(
             InstanceOfExample::instanceOfAsPartOfInternalExpressions,
@@ -129,6 +142,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
 
                 !and && !or && r == 3
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressions(input)
+            }),
         )
     }
 
