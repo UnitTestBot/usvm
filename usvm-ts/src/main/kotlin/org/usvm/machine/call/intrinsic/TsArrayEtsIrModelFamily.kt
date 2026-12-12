@@ -141,44 +141,37 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         state.boundedArrayGuard(array, arrayType, maximumLength = MAX_SOURCE_ARRAY_LENGTH)
     }
 
+    private val concatAdapter = TsEtsIrUnknownCallModelInputAdapter { state, call ->
+        val count = call.arguments.size
+        if (count !in 1..2) return@TsEtsIrUnknownCallModelInputAdapter null
+
+        val inputs = call.resolvedInstanceInputs(maxArgumentCount = count)
+            ?: return@TsEtsIrUnknownCallModelInputAdapter null
+
+        if (count == 1) inputs + state.ctx.mkUndefinedValue() else inputs
+    }
+
     private val concatDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
         val (array, arrayType) = state.concreteArray(call, inputs)
             ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        val other = inputs.getOrNull(1) as? UConcreteHeapRef
-            ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        val otherStaticType = call.arguments.singleOrNull()?.source?.type
-            ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        val otherType = state.arrayStorageType(other, otherStaticType) as? EtsArrayType
-            ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        if (
-            arrayType != otherType ||
-            !state.isUnmodifiedDenseInputArray(array, arrayType) ||
-            !state.isUnmodifiedDenseInputArray(other, otherType)
-        ) {
-            return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        }
 
         with(state.ctx) {
-            val firstLength = state.memory.read(mkArrayLengthLValue(array, arrayType))
-            val secondLength = state.memory.read(mkArrayLengthLValue(other, otherType))
-            val firstIsBounded = state.boundedArrayGuard(
-                array,
-                arrayType,
-                maximumLength = MAX_SOURCE_ARRAY_LENGTH,
-            )
-            val secondIsBounded = state.boundedArrayGuard(
-                other,
-                otherType,
-                maximumLength = MAX_SOURCE_ARRAY_LENGTH,
-            )
-            val resultLength = mkBvAddExpr(firstLength, secondLength)
-            val maximumResultLength = mkBv(MAX_SOURCE_ARRAY_LENGTH)
-            val resultFits = mkBvSignedLessOrEqualExpr(resultLength, maximumResultLength)
-            mkAnd(
-                firstIsBounded,
-                secondIsBounded,
-                resultFits,
-            )
+            var guard = TsArraySlotPrimitives.knownSlotGuard(state, array, arrayType)
+            var length = state.memory.read(mkArrayLengthLValue(array, arrayType))
+
+            for ((index, argument) in call.arguments.withIndex()) {
+                val other = inputs[index + 1] as? UConcreteHeapRef
+                    ?: return@TsEtsIrUnknownCallModelDomainGuard falseExpr
+                val compatible = !other.hasFakeValueBranch() &&
+                    state.arrayStorageType(other, argument.source.type) == arrayType
+                if (!compatible) return@TsEtsIrUnknownCallModelDomainGuard falseExpr
+
+                guard = mkAnd(guard, TsArraySlotPrimitives.knownSlotGuard(state, other, arrayType))
+                length = mkBvAddExpr(length, state.memory.read(mkArrayLengthLValue(other, arrayType)))
+            }
+
+            val resultFits = mkBvSignedLessOrEqualExpr(length, mkBv(MAX_SOURCE_ARRAY_LENGTH))
+            mkAnd(guard, resultFits)
         }
     }
 
@@ -368,6 +361,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             sourceModel(
                 id = "ts.array.concat",
                 methodName = "concat",
+                inputAdapter = concatAdapter,
                 domainGuard = concatDomain,
             ),
             primitiveModel(
@@ -428,7 +422,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             domainGuard = domainGuard,
             inputAdapter = inputAdapter,
             requiredModelIds = buildSet {
-                if (methodName in setOf("reverse", "unshift", "slice")) {
+                if (methodName in setOf("reverse", "unshift", "slice", "concat")) {
                     add("ts.array.primitive.prepareOwnSlots")
                     add("ts.array.primitive.hasOwnSlot")
                 }

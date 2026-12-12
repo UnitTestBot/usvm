@@ -109,18 +109,41 @@ class TsArrayMutationEtsIrModelTest {
 
     @Test
     fun `slice preserves a hole next to an explicit undefined through a second copy`() {
-        val entry = method("sliceOwnSlots")
+        assertOwnSlots(methodName = "sliceOwnSlots", expected = listOf(true, false, true, true))
+    }
 
-        TsMachine(scene = scene, options = machineOptions, tsOptions = TsOptions()).use { machine ->
-            val outcome = machine.analyzeWithOutcome(methods = listOf(entry))
+    @Test
+    fun `concat preserves holes and explicit undefined at each offset`() {
+        assertOwnSlots(methodName = "concatOwnSlots", expected = listOf(true, false, false, true, true, false))
+    }
 
-            assertTrue(outcome.unsupportedPaths.isEmpty())
-            val state = outcome.states.single()
-            val result = assertIs<TsMethodResult.Success>(state.methodResult)
-            val copy = assertIs<UConcreteHeapRef>(result.value)
-            val slots = (0..3).map { index -> state.knownArrayIndexPresence(copy, state.ctx.mkBv(index)) }
-            val present = state.ctx.trueExpr
-            assertEquals(listOf(present, state.ctx.falseExpr, present, present), slots)
+    @Test
+    fun `concat allows a result exactly at capacity`() {
+        val result = analyze(methodName = "concatAtCapacity")
+
+        assertEquals(1.0, result.singleNumber())
+        assertTrue("ts.array.concat" in result.modelIds)
+    }
+
+    @Test
+    fun `concat leaves incompatible or unproven arguments and excessive arity or length residual`() {
+        val cases = listOf(
+            "concatTooManyArguments",
+            "concatScalar",
+            "concatUnknownArgument",
+            "concatOversize",
+            "concatIncompatibleStorage",
+            "concatExplicitUndefined",
+        )
+
+        for (name in cases) {
+            val result = analyze(methodName = name)
+
+            assertTrue(result.values.isEmpty(), name)
+            val event = result.events.single()
+            assertEquals("concat", event.callee.name, name)
+            assertEquals(TsUnknownCallOutcome.PATH_STOPPED, event.outcome, name)
+            assertTrue(result.modelIds.isEmpty(), name)
         }
     }
 
@@ -180,6 +203,22 @@ class TsArrayMutationEtsIrModelTest {
         assertTrue(result.values.isEmpty())
         assertEquals(TsUnknownCallOutcome.PATH_STOPPED, result.events.last().outcome)
         assertTrue(result.modelIds.isEmpty())
+    }
+
+    private fun assertOwnSlots(methodName: String, expected: List<Boolean>) {
+        val entry = method(methodName)
+
+        TsMachine(scene = scene, options = machineOptions, tsOptions = TsOptions()).use { machine ->
+            val outcome = machine.analyzeWithOutcome(methods = listOf(entry))
+
+            assertTrue(outcome.unsupportedPaths.isEmpty())
+            val state = outcome.states.single()
+            val result = assertIs<TsMethodResult.Success>(state.methodResult)
+            val copy = assertIs<UConcreteHeapRef>(result.value)
+            val slots = expected.indices.map { index -> state.knownArrayIndexPresence(copy, state.ctx.mkBv(index)) }
+
+            assertEquals(expected.map { state.ctx.mkBool(it) }, slots)
+        }
     }
 
     private fun analyze(

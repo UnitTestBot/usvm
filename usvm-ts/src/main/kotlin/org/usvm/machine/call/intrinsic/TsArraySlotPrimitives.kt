@@ -38,6 +38,15 @@ internal object TsArraySlotPrimitives {
         additionalSlots: Int,
     ): UBoolExpr {
         val (array, type) = state.concreteArray(call, inputs) ?: return state.ctx.falseExpr
+        return knownSlotGuard(state, array, type, additionalSlots)
+    }
+
+    fun knownSlotGuard(
+        state: TsState,
+        array: UConcreteHeapRef,
+        type: EtsArrayType,
+        additionalSlots: Int = 0,
+    ): UBoolExpr {
         val hasSlotProof = array in state.knownArrayPropertyPresence || state.hasDenseArrayShape(array, type)
         if (!hasSlotProof) return state.ctx.falseExpr
 
