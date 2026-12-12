@@ -4,7 +4,6 @@ package org.usvm.samples.recursion
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.CoverageZone
-import org.usvm.PathSelectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.samples.approximations.ApproximationsTestRunner
 import org.usvm.test.util.checkers.between
@@ -18,7 +17,7 @@ import kotlin.math.pow
 
 internal class RecursionTest : ApproximationsTestRunner() {
 
-    @UsvmTest([Options([PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM])])
+    @UsvmTest
     fun testFactorial(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredPropertiesWithExceptions(
@@ -31,7 +30,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         }
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.RANDOM_PATH])])
+    @UsvmTest
     fun testFib(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredPropertiesWithExceptions(
@@ -45,7 +44,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         }
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.FORK_DEPTH])])
+    @UsvmTest
     fun testSum(options: UMachineOptions) = withOptions(options) {
         checkDiscoveredProperties(
             Recursion::sum,
@@ -55,7 +54,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         )
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.BFS], coverageZone = CoverageZone.TRANSITIVE)])
+    @UsvmTest([Options(coverageZone = CoverageZone.TRANSITIVE)])
     fun testPow(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredPropertiesWithExceptions(
@@ -109,7 +108,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         }
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.RANDOM_PATH])])
+    @UsvmTest
     fun recursionLoopTest(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredProperties(

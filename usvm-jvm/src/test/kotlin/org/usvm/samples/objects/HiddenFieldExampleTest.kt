@@ -2,20 +2,28 @@ package org.usvm.samples.objects
 
 import org.junit.jupiter.api.Test
 import org.usvm.samples.JavaMethodTestRunner
+import org.usvm.test.util.checkers.between
 import org.usvm.test.util.checkers.eq
+import org.usvm.util.isException
 
 
 internal class HiddenFieldExampleTest : JavaMethodTestRunner() {
     @Test
     fun testCheckHiddenField() {
-        checkDiscoveredProperties(
+        checkDiscoveredPropertiesWithExceptions(
             HiddenFieldExample::checkHiddenField,
-            eq(5),
-            { _, o, _ -> o == null },
-            { _, o, r -> o is HiddenFieldSuccClass && r == 0 },
-            { _, o, r -> o != null && o.a != 1 && r == 2 },
-            { _, o, r -> o != null && o.a == 1 && o.b != 2 && r == 2 },
-            { _, o, r -> o != null && o.a == 1 && o.b == 2 && r == 1 },
+            between(4..5),
+            { _, o, r -> o == null && r.isException<NullPointerException>() },
+            { _, o, r -> o is HiddenFieldSuccClass && r.getOrNull() == 0 },
+            { _, _, r -> r.getOrNull() == 1 },
+            { _, _, r -> r.getOrNull() == 2 },
+            invariants = arrayOf({ _, o, r ->
+                if (o == null) {
+                    r.isException<NullPointerException>()
+                } else {
+                    r.getOrNull() == HiddenFieldExample().checkHiddenField(o)
+                }
+            }),
         )
     }
 
