@@ -204,6 +204,7 @@ class TsUnknownCallModelCatalogTest {
             "ts.array.reverse",
             TsArrayShiftIntrinsicModel.MODEL_ID,
             "ts.array.slice",
+            "ts.array.sort",
             "ts.array.unshift",
             TsErrorEtsIrModelFamily.CONSTRUCTOR_ID,
             TsNumericIntrinsicModelFamily.MATH_ABS_ID,

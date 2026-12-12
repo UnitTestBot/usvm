@@ -190,6 +190,83 @@ export class ArrayModels {
         return receiver;
     }
 
+    static sort(receiver: any[], compare: (left: any, right: any) => number): any[] {
+        // Snapshot own elements before comparing. An exception must leave the receiver untouched.
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
+        const length = receiver.length;
+        const work = ArrayModelPrimitives.allocateLike(receiver, length);
+        let count = 0;
+        let present = 0;
+        for (let i = 0; i < length; i++) {
+            if (ArrayModelPrimitives.hasOwnSlot(receiver, i)) {
+                present++;
+                const value = receiver[i];
+                if (value !== undefined) {
+                    work[count] = value;
+                    count++;
+                }
+            }
+        }
+
+        if (count > 1) ArrayModels.sortDefined(work, count, compare);
+
+        let index = 0;
+        while (index < count) {
+            receiver[index] = work[index];
+            index++;
+        }
+        while (index < present) {
+            receiver[index] = undefined;
+            index++;
+        }
+        while (index < length) {
+            delete receiver[index];
+            index++;
+        }
+        return receiver;
+    }
+
+    private static sortDefined(work: any[], count: number, compare: (left: any, right: any) => number): void {
+        // For bounded arrays Node 22 detects one run, then extends it by stable binary insertion.
+        // A descending run must be strict. Equal keys and NaN compare as ties.
+        const descending = compare(work[1], work[0]) < 0;
+        let run = 2;
+        while (run < count) {
+            const less = compare(work[run], work[run - 1]) < 0;
+            if (less !== descending) break;
+            run++;
+        }
+        if (descending) {
+            let left = 0;
+            let right = run - 1;
+            while (left < right) {
+                const saved = work[left];
+                work[left] = work[right];
+                work[right] = saved;
+                left++;
+                right--;
+            }
+        }
+
+        while (run < count) {
+            const pivot = work[run];
+            let low = 0;
+            let high = run;
+            while (low < high) {
+                const middle = Math.floor((low + high) / 2);
+                if (compare(pivot, work[middle]) < 0) high = middle;
+                else low = middle + 1;
+            }
+            let target = run;
+            while (target > low) {
+                work[target] = work[target - 1];
+                target--;
+            }
+            work[low] = pivot;
+            run++;
+        }
+    }
+
     static reverse(receiver: any[]): any[] {
         ArrayModelPrimitives.prepareOwnSlots(receiver);
         const length = receiver.length;

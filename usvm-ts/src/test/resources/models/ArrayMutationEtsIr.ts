@@ -1,7 +1,125 @@
 // @ts-nocheck
 // noinspection JSUnusedGlobalSymbols
 
+interface SortRecord {
+    key: string;
+    id: number;
+}
+
+class SortAccessor {
+    reads: number = 0;
+
+    get key(): string {
+        this.reads++;
+        return "a";
+    }
+}
+
 export class ArrayMutationEtsIr {
+    sortWithGetter(): number {
+        const first = new SortAccessor();
+        const values = [first, new SortAccessor()];
+
+        values.sort((left, right) => {
+            if (left.key < right.key) return -1;
+            if (left.key > right.key) return 1;
+            return 0;
+        });
+
+        return first.reads;
+    }
+
+    sortDeletedField(): SortRecord[] {
+        const values = [{ key: "b", id: 1 }, { key: "a", id: 2 }];
+        delete values[0].key;
+
+        return values.sort((left, right) => {
+            if (left.key < right.key) return -1;
+            if (left.key > right.key) return 1;
+            return 0;
+        });
+    }
+
+    sortInconsistentRecord(): SortRecord[] {
+        const values = [{ key: "b", id: 1 }, { key: "a", id: 2 }];
+
+        return values.sort((left, right) => {
+            if (left.key < right.key) return -1;
+            if (left.key > right.key) return -1;
+            return 0;
+        });
+    }
+
+    sortWithThis(): number[] {
+        return [3, 2, 1].sort(function(left, right) {
+            return left - this.key;
+        });
+    }
+
+    sortWithLoop(): number[] {
+        return [1, 2, 3].sort((left, right) => {
+            while (left > right) left = left - 1;
+            return left - right;
+        });
+    }
+
+    sortInconsistent(): number[] {
+        return [3, 2, 1].sort((left, right) => {
+            if (left < right) return right - left;
+            return left - right;
+        });
+    }
+
+    sortConditionalThrow(): number[] {
+        return [4, 2, 1, 5, 3].sort((left, right) => {
+            if (left > 4) throw 7;
+            return left - right;
+        });
+    }
+
+    sortCoercion(): number[] {
+        return [1, "4", 3].sort((left, right) => left - right);
+    }
+
+    sortTenRecords(): number {
+        const records: SortRecord[] = [
+            { key: "a", id: 1 }, { key: "b", id: 2 }, { key: "c", id: 3 }, { key: "d", id: 4 },
+            { key: "e", id: 5 }, { key: "f", id: 6 }, { key: "g", id: 7 }, { key: "h", id: 8 },
+            { key: "i", id: 9 }, { key: "j", id: 10 },
+        ];
+
+        const sorted = records.sort((a: SortRecord, b: SortRecord) => {
+            if (a.key < b.key) return -1;
+            if (a.key > b.key) return 1;
+            return 0;
+        });
+
+        return sorted === records && sorted[3].id === 4 && records[9].id === 10 ? 1 : 0;
+    }
+
+    sortAtCapacity(): number {
+        const values = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+
+        values.sort((left, right) => left - right);
+
+        return values[0] === 1 && values[7] === 8 && values[15] === 16 ? 1 : 0;
+    }
+
+    sortWithCall(): number[] {
+        return [3, 4].sort((left, right) => Math.floor(left - right));
+    }
+
+    sortFieldWrite(): number {
+        const records = [{ key: 0 }, { key: 1 }];
+
+        records.sort((left, right) => {
+            left.key = 3;
+            return left.key - right.key;
+        });
+
+        return records[0].key;
+    }
+
     pushBoxed(flag: boolean): number {
         const values = [1];
         const value: any = flag ? 7 : undefined;
@@ -150,6 +268,36 @@ export class ArrayMutationEtsIr {
         const values = [1, 2, 3, 4, 5, 6, 7, 8];
 
         return values.concat(values, [9]);
+    }
+
+    sortOwnSlots(): any[] {
+        const values: any[] = [undefined, 1, 3, 4];
+        delete values[1];
+
+        return values.sort((left, right) => right - left);
+    }
+
+    sortOversize(): number[] {
+        const values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+
+        return values.sort((left, right) => left - right);
+    }
+
+    sortMutating(): number[] {
+        const values = [3, 1, 2];
+
+        return values.sort((left, right) => {
+            values[0] = 7;
+            return left - right;
+        });
+    }
+
+    sortUnproven(values: number[]): number[] {
+        return values.sort((left, right) => left - right);
+    }
+
+    sortImplicit(): number[] {
+        return [10, 2].sort();
     }
 
     concatDense(values: number[], other: number[]): number {

@@ -341,6 +341,12 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 domainGuard = fillDomain,
             ),
             sourceModel(
+                id = "ts.array.sort",
+                methodName = "sort",
+                inputAdapter = TsArraySortModelSupport.adapter,
+                domainGuard = TsArraySlotPrimitives.knownSlotsDomain,
+            ),
+            sourceModel(
                 id = "ts.array.reverse",
                 methodName = "reverse",
                 inputAdapter = receiverOnlyAdapter,
@@ -422,7 +428,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             domainGuard = domainGuard,
             inputAdapter = inputAdapter,
             requiredModelIds = buildSet {
-                if (methodName in setOf("reverse", "unshift", "slice", "concat")) {
+                if (methodName in setOf("reverse", "unshift", "slice", "concat", "sort")) {
                     add("ts.array.primitive.prepareOwnSlots")
                     add("ts.array.primitive.hasOwnSlot")
                 }
@@ -435,13 +441,13 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                     add("ts.array.primitive.requireDense")
                     add("ts.typeError.constructor")
                 }
-                if (methodName in setOf("indexOf", "includes", "lastIndexOf", "fill", "reverse", "slice")) {
+                if (methodName in setOf("indexOf", "includes", "lastIndexOf", "fill", "reverse", "slice", "sort")) {
                     add(MATH_FLOOR_MODEL_ID)
                 }
                 if (methodName in setOf("push", "unshift")) {
                     add(PRIMITIVE_GROW_ID)
                 }
-                if (methodName in setOf("slice", "concat")) {
+                if (methodName in setOf("slice", "concat", "sort")) {
                     add(PRIMITIVE_ALLOCATE_LIKE_ID)
                 }
             },

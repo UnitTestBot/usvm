@@ -205,6 +205,51 @@ class TsArrayMutationEtsIrModelTest {
         assertTrue(result.modelIds.isEmpty())
     }
 
+    @Test
+    fun `sort keeps a run of typed records and reverses a full descending run`() {
+        for (name in listOf("sortTenRecords", "sortAtCapacity")) {
+            val result = analyze(methodName = name)
+
+            assertEquals(1.0, result.singleNumber(), name)
+            assertTrue("ts.array.sort" in result.modelIds)
+        }
+    }
+
+    @Test
+    fun `sort moves holes after explicit undefined`() {
+        assertOwnSlots(methodName = "sortOwnSlots", expected = listOf(true, true, true, false))
+    }
+
+    @Test
+    fun `sort leaves unproven shapes mutations and default comparison residual`() {
+        val cases = listOf(
+            "sortOversize",
+            "sortUnproven",
+            "sortMutating",
+            "sortImplicit",
+            "sortWithCall",
+            "sortFieldWrite",
+            "sortWithGetter",
+            "sortDeletedField",
+            "sortInconsistentRecord",
+            "sortWithThis",
+            "sortWithLoop",
+            "sortInconsistent",
+            "sortConditionalThrow",
+            "sortCoercion",
+        )
+
+        for (name in cases) {
+            val result = analyze(methodName = name)
+
+            assertTrue(result.values.isEmpty(), name)
+            val event = result.events.last()
+            assertEquals("sort", event.callee.name, name)
+            assertEquals(TsUnknownCallOutcome.PATH_STOPPED, event.outcome, name)
+            assertTrue(result.modelIds.isEmpty(), name)
+        }
+    }
+
     private fun assertOwnSlots(methodName: String, expected: List<Boolean>) {
         val entry = method(methodName)
 
