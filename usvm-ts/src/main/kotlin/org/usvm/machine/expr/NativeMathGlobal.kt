@@ -2,7 +2,9 @@ package org.usvm.machine.expr
 
 import org.jacodb.ets.model.EtsFile
 import org.usvm.UConcreteHeapRef
+import org.usvm.UExpr
 import org.usvm.UHeapRef
+import org.usvm.isFalse
 import org.usvm.machine.interpreter.getGlobals
 import org.usvm.machine.state.TsState
 import org.usvm.util.mkFieldLValue
@@ -52,4 +54,16 @@ internal fun TsState.isNativeMathConstant(instance: UHeapRef, field: String): Bo
     if (field !in nativeMathConstants) return false
     val owner = ctx.scene.sdkClasses.singleOrNull { it.name == "Math" } ?: return false
     return staticStorage[owner] == instance
+}
+
+/** Only the original method of the actual Math object may bypass virtual lookup. */
+internal fun TsState.isNativeMathSign(receiver: UExpr<*>): Boolean {
+    val owner = ctx.scene.sdkClasses.singleOrNull { it.name == "Math" } ?: return false
+    val instance = staticStorage[owner] ?: return false
+    if (receiver != instance) return false
+
+    val written = ctx.writtenPropertyLValue(instance, fieldName = "sign")
+    val deleted = ctx.deletedFieldLValue(instance, fieldName = "sign")
+    val untouched = memory.read(written).isFalse && memory.read(deleted).isFalse
+    return untouched && (instance to "sign") !in writtenConcreteFields
 }
