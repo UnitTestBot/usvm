@@ -67,6 +67,8 @@ data class PropertyCampaignResult(
     val diagnostic: String?,
     val symbolicInputReplays: List<SymbolicInputReplay> = emptyList(),
     val symbolicGoalReplays: List<SymbolicInputReplay> = emptyList(),
+    /** Null for the original eager policy. Each entry indexes the retained symbolic and native records. */
+    val nativeReplayQueue: List<NativeReplayEntry>? = null,
 ) {
     val confirmedViolation: Boolean
         get() = concrete?.failure?.kind == PropertyFailureKind.PROPERTY ||
@@ -90,6 +92,7 @@ class PropertyCampaignRunner(
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
         statementCoverageFeedback: Boolean = false,
+        prioritizeNativeReplay: Boolean = false,
     ): PropertyCampaignArtifact = runArtifact(
         property = property,
         mode = mode,
@@ -99,6 +102,7 @@ class PropertyCampaignRunner(
         shrinkWitness = shrinkWitness,
         completedInputLimit = completedInputLimit,
         statementCoverageFeedback = statementCoverageFeedback,
+        prioritizeNativeReplay = prioritizeNativeReplay,
         externalDeadlineEpochMillis = null,
         publicationReserveMillis = 0,
     )
@@ -113,6 +117,7 @@ class PropertyCampaignRunner(
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
         statementCoverageFeedback: Boolean = false,
+        prioritizeNativeReplay: Boolean = false,
         externalDeadlineEpochMillis: Long?,
         publicationReserveMillis: Long = 0,
     ): PropertyCampaignArtifact {
@@ -126,6 +131,9 @@ class PropertyCampaignRunner(
         }
         validateControls(mode, configuration, validationReserveMillis, pbtAllocationMillis)
         val guided = mode == PropertyCampaignMode.COVERAGE_FEEDBACK
+        require(!prioritizeNativeReplay || guided && completedInputLimit > 0) {
+            "Prioritized native replay requires coverage feedback with a positive completedInputLimit"
+        }
         require(!statementCoverageFeedback || guided) {
             "Statement coverage feedback requires coverage-feedback mode"
         }
@@ -163,6 +171,7 @@ class PropertyCampaignRunner(
                 confirmation = confirmation,
                 symbolicInputReplays = inputReplays?.replays.orEmpty(),
                 symbolicGoalReplays = inputReplays?.goalReplays.orEmpty(),
+                nativeReplayQueue = if (prioritizeNativeReplay) inputReplays?.queue.orEmpty() else null,
                 stop = stop,
                 stoppedAt = phase.takeUnless { stop == PropertyCampaignStop.COMPLETED },
                 elapsedMillis = (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND,
@@ -221,6 +230,8 @@ class PropertyCampaignRunner(
                 inputReplays = SymbolicInputReplayCollector(
                     property, backend, root, sources, coverageRequest.copy(admittedOnly = true),
                     deadline, validationReserveMillis, limit = completedInputLimit,
+                    prioritizeNativeReplay = prioritizeNativeReplay,
+                    elapsedCampaignMillis = { (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND },
                 )
             }
             symbolic = search(
@@ -234,6 +245,7 @@ class PropertyCampaignRunner(
                         nativeReplay = requireNotNull(inputReplays)::replayForGuidance,
                         includeStatements = statementCoverageFeedback,
                         crossingInputLimit = completedInputLimit,
+                        prioritizeNativeReplay = prioritizeNativeReplay,
                         nativeCrossingReplay = inputReplays.takeIf { completedInputLimit > 0 }?.let {
                             it::replayCrossedGoal
                         },
@@ -254,9 +266,12 @@ class PropertyCampaignRunner(
                     backend, property, symbolic, inputReplays?.sources ?: sources, usedConfiguration, deadline,
                     validationReserveMillis, shrinkWitness,
                 )
+                if (prioritizeNativeReplay) {
+                    inputReplays?.reuseConfirmation(confirmation, symbolic.completedInputs)
+                }
             }
             inputReplays?.collectCrossedGoals(symbolic.edgeGuidance, symbolic.completedInputs)
-            inputReplays?.collect(symbolic.completedInputs)
+            inputReplays?.collect(symbolic.completedInputs, symbolic.edgeGuidance?.newTransitionInputs.orEmpty())
             phaseDiagnostic = listOfNotNull(phaseDiagnostic, inputReplays?.diagnostic)
                 .joinToString(separator = "; ").takeIf(String::isNotEmpty)
 

@@ -87,6 +87,35 @@ selected site may survive a later search cutoff. Completed inputs and the origin
 take precedence. Only a timely, admitted replay of the original predicate with a matching native
 hit can confirm the goal. Inspect `symbolicGoalReplays` separately from completed symbolic inputs.
 
+### Native replay order
+
+For a `COVERAGE_FEEDBACK` campaign with positive `completedInputLimit`, set
+`prioritizeNativeReplay: true` in the campaign file or pass the corresponding `runArtifact` argument.
+Omitting it keeps eager validation of passing completions.
+
+In priority mode a passing completion triggers live replay only when it crosses an available exact goal.
+Live checks leave the validation reserve intact. A predicted violation goes directly to original witness
+confirmation. A matching, confirmed and timely fault receipt may satisfy the same completed input with
+`reusedConfirmation = true`, zero additional time and no duplicate coverage. The confirmation retains its
+original checks and evidence.
+
+With no original violation, unfinished crossings run in descending order of pending goal count before
+deferred completions. Among these completions, inputs introducing a symbolic transition unseen in earlier
+captured paths go first, followed by the remaining inputs in capture order. A transition is a pair of
+consecutive original statements after the entry guard, excluding transient call wrappers. Only native
+evidence changes coverage. The search cutoff, unrestricted search turns and per-goal attempt bound stay fixed.
+
+`result.nativeReplayQueue` lists distinct completed inputs in verification priority order. Each entry gives
+zero-based `inputIndices` into `result.symbolic.completedInputs` and an optional `replayIndex` into
+`result.symbolicInputReplays`. A missing replay index marks unchecked work. Inspect the receipt's predictions,
+admission, outcome, diagnostics and deadline flag for failures. The list describes priority, including already
+executed live checks. Unfinished paths retain their separate decisions in `result.symbolic.edgeGuidance.replays`.
+The existing capture limit bounds completed inputs and crossing candidates separately.
+For both scheduling modes, `recordedAtMillis` gives the time since campaign start when a receipt became
+available. It includes the concrete prefix and search. For a reused original it includes the full confirmation,
+including any reduction. Use this field for chronological comparisons and `elapsedMillis` for each replay's cost.
+Older artifacts have no queue or recording time. Rebuild Kotlin clients for the new optional fields.
+
 ### Symbolic solver controls for campaign files
 
 Set the top-level `solverType` to `YICES` (default, with SymFPU) or `Z3`.

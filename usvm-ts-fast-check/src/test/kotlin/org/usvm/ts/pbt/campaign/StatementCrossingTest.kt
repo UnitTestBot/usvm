@@ -61,7 +61,23 @@ class StatementCrossingTest {
         assertFalse(guided.confirmedViolation)
     }
 
-    private fun run(includeStatements: Boolean, exportName: String = "holds"): PropertyCampaignResult {
+    @Test
+    fun `priority mode checks the unfinished goal before draining completed paths`() {
+        val result = run(includeStatements = true, prioritizeNativeReplay = true)
+
+        val expected = listOf(JsConcreteValue.number(42.0))
+        val replay = result.symbolicGoalReplays.single { it.candidate.inputs == expected }
+        assertNotNull(replay.admittedCoverage)
+        assertTrue(result.symbolicInputReplays.none { it.candidate.inputs == expected })
+        assertNotNull(result.nativeReplayQueue)
+        assertFalse(result.confirmedViolation)
+    }
+
+    private fun run(
+        includeStatements: Boolean,
+        exportName: String = "holds",
+        prioritizeNativeReplay: Boolean = false,
+    ): PropertyCampaignResult {
         val runner = PropertyCampaignRunner(
             sourceRoot = testResourcesRoot().resolve("properties/statement-crossing"),
             machineOptions = UMachineOptions(solverType = SolverType.YICES, stepLimit = 150u),
@@ -86,6 +102,7 @@ class StatementCrossingTest {
             pbtAllocationMillis = 15_000,
             completedInputLimit = 8,
             statementCoverageFeedback = includeStatements,
+            prioritizeNativeReplay = prioritizeNativeReplay,
         ).result
     }
 }
