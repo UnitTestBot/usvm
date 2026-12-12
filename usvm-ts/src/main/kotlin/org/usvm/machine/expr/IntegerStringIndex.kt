@@ -5,6 +5,7 @@ import io.ksmt.expr.KFp64Value
 import io.ksmt.expr.KFpAddExpr
 import io.ksmt.expr.KFpDivExpr
 import io.ksmt.expr.KFpMulExpr
+import io.ksmt.expr.KFpNegationExpr
 import io.ksmt.expr.KFpRemExpr
 import io.ksmt.expr.KFpRoundToIntegralExpr
 import io.ksmt.expr.KFpRoundingMode
@@ -31,9 +32,48 @@ internal fun TsContext.integerStringIndex(number: UExpr<KFp64Sort>): UExpr<TsSiz
     return IndexDecoder(this).decode(number)?.bits
 }
 
+/**
+ * Return signed products for comparing a/d and b/e, with integral numerators and positive
+ * constant divisors. The decoded bounds must prove that a*e and b*d each fit in signed 32 bits.
+ *
+ * Nonzero quotients are normal binary64 numbers. Distinct exact quotients differ by at least
+ * 1/(d*e). With round-to-nearest-even their combined absolute error is at most
+ * (|a*e| + |b*d|) * 2^-53 / (d*e), strictly below that gap. Equal quotients round identically
+ * and both signs of zero compare equal. Compare the products directly, as their difference
+ * could overflow even when neither product does.
+ */
+internal fun TsContext.exactRatioProducts(
+    lhs: UExpr<KFp64Sort>,
+    rhs: UExpr<KFp64Sort>,
+): Pair<UExpr<TsSizeSort>, UExpr<TsSizeSort>>? {
+    if (lhs !is KFpDivExpr || rhs !is KFpDivExpr) return null
+
+    val nearest = mkFpRoundingModeExpr(KFpRoundingMode.RoundNearestTiesToEven)
+    if (lhs.roundingMode != nearest || rhs.roundingMode != nearest) return null
+
+    // KSMT can normalize subtraction in a numerator to addition with a negated operand.
+    val decoder = IndexDecoder(this, allowNegation = true)
+    val leftDivisor = decoder.positiveDivisor(lhs.arg1) ?: return null
+    val rightDivisor = decoder.positiveDivisor(rhs.arg1) ?: return null
+    val left = decoder.decode(lhs.arg0) ?: return null
+    val right = decoder.decode(rhs.arg0) ?: return null
+
+    // Magnitudes are at most 2^31, so the bound calculation itself fits in Long.
+    val leftBound = left.magnitude * rightDivisor
+    val rightBound = right.magnitude * leftDivisor
+    if (leftBound > Int.MAX_VALUE || rightBound > Int.MAX_VALUE) return null
+
+    val leftProduct = mkBvMulExpr(left.bits, mkBv(rightDivisor))
+    val rightProduct = mkBvMulExpr(right.bits, mkBv(leftDivisor))
+    return leftProduct to rightProduct
+}
+
 private data class IntegerKey(val bits: UExpr<TsSizeSort>, val magnitude: Long)
 
-private class IndexDecoder(private val ctx: TsContext) {
+private class IndexDecoder(
+    private val ctx: TsContext,
+    private val allowNegation: Boolean = false,
+) {
     private var remaining = MAX_INDEX_NODES
 
     fun decode(value: UExpr<KFp64Sort>): IntegerKey? {
@@ -43,6 +83,7 @@ private class IndexDecoder(private val ctx: TsContext) {
         return when (value) {
             is KFp64Value -> integerLiteral(value)
             is KBvToFpExpr -> fromBits(value)
+            is KFpNegationExpr -> negation(value)
             is KFpAddExpr -> arithmetic(value.arg0, value.arg1, Operation.ADD)
             is KFpSubExpr -> arithmetic(value.arg0, value.arg1, Operation.SUBTRACT)
             is KFpMulExpr -> arithmetic(value.arg0, value.arg1, Operation.MULTIPLY)
@@ -50,6 +91,15 @@ private class IndexDecoder(private val ctx: TsContext) {
             is KIteExpr -> remainder(value)
             else -> null
         }
+    }
+
+    private fun negation(value: KFpNegationExpr<KFp64Sort>): IntegerKey? {
+        if (!allowNegation) return null
+
+        val operand = decode(value.value) ?: return null
+        if (operand.magnitude > Int.MAX_VALUE) return null
+
+        return IntegerKey(ctx.mkBvNegationExpr(operand.bits), operand.magnitude)
     }
 
     private fun integerLiteral(value: KFp64Value): IntegerKey? {
@@ -123,7 +173,7 @@ private class IndexDecoder(private val ctx: TsContext) {
         IntegerKey(mkBvSignedRemExpr(input.bits, mkBv(d)), magnitude = d - 1L)
     }
 
-    private fun positiveDivisor(value: UExpr<KFp64Sort>): Int? {
+    fun positiveDivisor(value: UExpr<KFp64Sort>): Int? {
         val constant = (value as? KFp64Value)?.value ?: return null
         val integer = constant.toInt()
         return integer.takeIf { it > 0 && it.toDouble() == constant }
