@@ -6,6 +6,7 @@ import org.usvm.ts.pbt.backend.PropertyRunResult
 import org.usvm.ts.pbt.manifest.PropertyManifestJson
 import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
+import java.nio.file.Files
 import java.nio.file.Path
 
 /** Encodes one execution request and validates the private fast-check adapter response. */
@@ -14,6 +15,7 @@ internal class FastCheckProcessClient(
     private val adapterEntryPoint: Path,
     private val transportGraceMillis: Long = DEFAULT_TRANSPORT_GRACE_MILLIS,
     private val shutdownGraceMillis: Long = DEFAULT_SHUTDOWN_GRACE_MILLIS,
+    private val createCoverageDirectory: (String) -> Path = { prefix -> Files.createTempDirectory(prefix) },
 ) {
     private val transport = FastCheckProcessTransport(
         nodeExecutable = nodeExecutable,
@@ -31,6 +33,7 @@ internal class FastCheckProcessClient(
                 nodeExecutable = nodeExecutable,
                 adapterEntryPoint = adapterEntryPoint,
                 request = request,
+                createDirectory = createCoverageDirectory,
             )
         }
 
