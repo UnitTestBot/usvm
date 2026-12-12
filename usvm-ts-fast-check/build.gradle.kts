@@ -113,6 +113,7 @@ val buildFastCheckAdapter = tasks.register<Exec>("buildFastCheckAdapter") {
         fastCheckAdapterDir.file("tsconfig.json"),
     )
     inputs.dir(fastCheckAdapterDir.dir("src"))
+    inputs.dir(fastCheckAdapterDir.dir("offline"))
     inputs.dir(fastCheckAdapterDir.dir("test"))
     outputs.dir(fastCheckAdapterDir.dir("dist"))
 }
