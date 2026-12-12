@@ -2,6 +2,7 @@ package org.usvm.machine.expr
 
 import io.ksmt.utils.asExpr
 import org.jacodb.ets.model.EtsAssignStmt
+import org.jacodb.ets.model.EtsClassCategory
 import org.jacodb.ets.model.EtsClassType
 import org.jacodb.ets.model.EtsFunctionType
 import org.jacodb.ets.model.EtsInstanceCallExpr
@@ -16,6 +17,7 @@ import org.jacodb.ets.utils.callExpr
 import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.USort
+import org.usvm.api.typeStreamOf
 import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isTrue
 import org.usvm.machine.call.isBuiltinArrayConstructor
@@ -23,6 +25,7 @@ import org.usvm.machine.call.isBuiltinDateGlobalType
 import org.usvm.machine.call.isBuiltinGlobalType
 import org.usvm.machine.runtimeFunctionType
 import org.usvm.machine.state.lastStmt
+import org.usvm.types.singleOrNull
 import org.usvm.util.getAllFields
 import org.usvm.util.hasStringName
 import org.usvm.util.mkFieldLValue
@@ -60,13 +63,12 @@ internal fun TsExprResolver.tryCaptureInstanceCall(
         owner.getAllFields(hierarchy).any { it.hasStringName(field.field.name) }
     }
 
-    if (hasDeclaredField) {
-        return TsExprApproximationResult.NoApproximation
-    }
+    val receiver = resolve(field.instance) ?: return TsExprApproximationResult.ResolveFailure
+    val readField = hasDeclaredField && !implementsCallableProperty(receiver, field.field.name)
+    if (readField) return TsExprApproximationResult.NoApproximation
 
     val priorAssignments = method.cfg.stmts.takeWhile { it !== assignment }.filterIsInstance<EtsAssignStmt>()
     val source = originalReceiver(requireNotNull(call.receiver), priorAssignments)
-    val receiver = resolve(field.instance) ?: return TsExprApproximationResult.ResolveFailure
     val implicitGlobal = isBuiltinArrayConstructor(receiver) || isImplicitModeledGlobal(source, call.callee, method)
     val reference = when {
         implicitGlobal -> null
@@ -115,6 +117,31 @@ internal fun TsExprResolver.tryCaptureInstanceCall(
         )
     }
     TsExprApproximationResult.SuccessfulApproximation(pointer)
+}
+
+/** A function property in an interface creates no storage on an instance implementing it with a method. */
+private fun TsExprResolver.implementsCallableProperty(receiver: UExpr<*>, name: String): Boolean = with(ctx) {
+    if (receiver !is UConcreteHeapRef || !isAllocatedConcreteHeapRef(receiver)) return false
+
+    val written = scope.calcOnState {
+        (receiver to name) in writtenConcreteFields || (receiver to PROTOTYPE_PROPERTY_NAME) in writtenConcreteFields
+    }
+    if (written) return false
+
+    val type = scope.calcOnState { memory.typeStreamOf(receiver).singleOrNull() } as? EtsClassType ?: return false
+    val runtimeClass = hierarchy.classesForType(type).singleOrNull() ?: return false
+    if (runtimeClass.category != EtsClassCategory.CLASS) return false
+
+    val declarations = hierarchy.getAncestors(runtimeClass).filter { owner ->
+        owner.fields.any { !it.isStatic && it.name == name }
+    }
+    val interfaceOnly = declarations.isNotEmpty() && declarations.all { it.category == EtsClassCategory.INTERFACE }
+    if (!interfaceOnly) return false
+
+    val method = hierarchy.nearestInstanceMethod(runtimeClass, name) ?: return false
+    val owner = method.enclosingClass ?: return false
+
+    owner.category == EtsClassCategory.CLASS && owner in scene.projectClasses && method.cfg.stmts.isNotEmpty()
 }
 
 internal fun TsExprResolver.handleCapturedInstanceCall(
