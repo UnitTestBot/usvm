@@ -10,16 +10,19 @@ import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.usvm.PathSelectionStrategy
 import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
+import org.usvm.UConcreteHeapRef
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
 import org.usvm.api.initializeArray
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsMachine
 import org.usvm.machine.TsOptions
+import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
 import org.usvm.sizeSort
 import org.usvm.util.TsTestResolver
 import org.usvm.util.getResourcePath
+import org.usvm.util.knownArrayIndexPresence
 import org.usvm.util.markDenseInputArray
 import org.usvm.util.mkRegisterStackLValue
 import kotlin.test.Test
@@ -102,6 +105,31 @@ class TsArrayMutationEtsIrModelTest {
         assertEquals(47_812.0, unshifted.singleNumber())
         assertTrue("ts.array.reverse" in reversed.modelIds)
         assertTrue("ts.array.unshift" in unshifted.modelIds)
+    }
+
+    @Test
+    fun `slice preserves a hole next to an explicit undefined through a second copy`() {
+        val entry = method("sliceOwnSlots")
+
+        TsMachine(scene = scene, options = machineOptions, tsOptions = TsOptions()).use { machine ->
+            val outcome = machine.analyzeWithOutcome(methods = listOf(entry))
+
+            assertTrue(outcome.unsupportedPaths.isEmpty())
+            val state = outcome.states.single()
+            val result = assertIs<TsMethodResult.Success>(state.methodResult)
+            val copy = assertIs<UConcreteHeapRef>(result.value)
+            val slots = (0..3).map { index -> state.knownArrayIndexPresence(copy, state.ctx.mkBv(index)) }
+            val present = state.ctx.trueExpr
+            assertEquals(listOf(present, state.ctx.falseExpr, present, present), slots)
+        }
+    }
+
+    @Test
+    fun `slice on explicitly filled heap storage clamps reversed bounds and copies independently`() {
+        val result = analyze(methodName = "sliceHeapStorage")
+
+        assertEquals(79.0, result.singleNumber())
+        assertEquals(2, result.modelIds.count { it == "ts.array.slice" })
     }
 
     @Test

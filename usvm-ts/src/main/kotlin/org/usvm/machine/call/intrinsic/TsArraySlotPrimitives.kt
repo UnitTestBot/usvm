@@ -21,9 +21,9 @@ import org.usvm.util.knownArrayIndexPresence
 import org.usvm.util.markDenseArrayOwnSlots
 import org.usvm.util.mkArrayLengthLValue
 
-/** Own-slot metadata operations used by the source reverse and unshift algorithms. */
+/** Own-slot metadata operations used by the source array algorithms. */
 internal object TsArraySlotPrimitives {
-    val reverseDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
+    val knownSlotsDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
         knownSlotGuard(state, call, inputs, additionalSlots = 0)
     }
 

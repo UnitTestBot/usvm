@@ -141,16 +141,6 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         state.boundedArrayGuard(array, arrayType, maximumLength = MAX_SOURCE_ARRAY_LENGTH)
     }
 
-    private val denseReceiverDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
-        val (array, arrayType) = state.concreteArray(call, inputs)
-            ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        if (!state.hasDenseArrayShape(array, arrayType)) {
-            return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        }
-
-        state.boundedArrayGuard(array, arrayType, maximumLength = MAX_SOURCE_ARRAY_LENGTH)
-    }
-
     private val concatDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
         val (array, arrayType) = state.concreteArray(call, inputs)
             ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
@@ -361,7 +351,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 id = "ts.array.reverse",
                 methodName = "reverse",
                 inputAdapter = receiverOnlyAdapter,
-                domainGuard = TsArraySlotPrimitives.reverseDomain,
+                domainGuard = TsArraySlotPrimitives.knownSlotsDomain,
             ),
             sourceModel(
                 id = "ts.array.unshift",
@@ -373,7 +363,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 id = "ts.array.slice",
                 methodName = "slice",
                 inputAdapter = sliceAdapter,
-                domainGuard = denseReceiverDomain,
+                domainGuard = TsArraySlotPrimitives.knownSlotsDomain,
             ),
             sourceModel(
                 id = "ts.array.concat",
@@ -438,7 +428,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             domainGuard = domainGuard,
             inputAdapter = inputAdapter,
             requiredModelIds = buildSet {
-                if (methodName in setOf("reverse", "unshift")) {
+                if (methodName in setOf("reverse", "unshift", "slice")) {
                     add("ts.array.primitive.prepareOwnSlots")
                     add("ts.array.primitive.hasOwnSlot")
                 }
@@ -629,6 +619,8 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                     sizeSort = sizeSort,
                     count = length,
                 )
+                // The fresh array starts with holes. Only subsequent indexed writes create own slots.
+                knownArrayPropertyPresence += result
                 result
             },
         )

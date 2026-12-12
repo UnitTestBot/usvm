@@ -231,6 +231,7 @@ export class ArrayModels {
     }
 
     static slice(receiver: any[], start: number, end: number): any[] {
+        ArrayModelPrimitives.prepareOwnSlots(receiver);
         const length = receiver.length;
         const from = ArrayModels.normalizeSliceIndex(start, length);
         const to = ArrayModels.normalizeSliceIndex(end, length);
@@ -238,7 +239,11 @@ export class ArrayModels {
         const result = ArrayModelPrimitives.allocateLike(receiver, count);
         let index = 0;
         while (index < count) {
-            result[index] = receiver[from + index];
+            const sourceIndex = from + index;
+            if (ArrayModelPrimitives.hasOwnSlot(receiver, sourceIndex)) {
+                result[index] = receiver[sourceIndex];
+            }
+
             index++;
         }
         return result;

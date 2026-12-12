@@ -59,6 +59,26 @@ export class ArrayMutationEtsIr {
         return length * 10000 + values[0] * 1000 + values[1] * 100 + values[2] * 10 + values[3];
     }
 
+    sliceOwnSlots(): any[] {
+        const values: any[] = [9, 4, 5, undefined, 6];
+        delete values[2];
+
+        return values.slice(1, 5).slice(-4);
+    }
+
+    sliceHeapStorage(): number {
+        const values = new Array<number>(3);
+        values[0] = 7;
+        values[1] = 4;
+        values[2] = 1;
+
+        const empty = values.slice(2, 1);
+        const copy = values.slice(0, 1);
+        copy[0] = 9;
+
+        return empty.length * 100 + values[0] * 10 + copy[0];
+    }
+
     sliceDense(values: number[]): number {
         const result = values.slice(-3.8, Infinity);
         return result.length * 10000

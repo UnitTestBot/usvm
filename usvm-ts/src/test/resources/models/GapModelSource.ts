@@ -253,10 +253,12 @@ export class GapModelSource {
         return values.reduce((count, _value) => count + 1, 0);
     }
 
-    sliceAfterDenseSlotDeletion(): string[] {
+    sliceAfterDenseSlotDeletion(): boolean {
         const values = "a,b".split(",");
         values.reverse();
         delete values[1];
-        return values.slice();
+        const copy = values.slice();
+
+        return copy.length === 2 && copy[0] === "b" && copy[1] === undefined;
     }
 }

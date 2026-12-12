@@ -64,6 +64,7 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
                     setOf("ts.array.reverse")
                 }
 
+                "spreadLiteralSlice", "spreadSparseSlice" -> setOf("ts.array.slice")
                 "unshiftHoles", "unshiftSeveralHoles", "unshiftNoItems" -> setOf("ts.array.unshift")
                 else -> emptySet()
             }
@@ -224,6 +225,6 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
         "literalHoles", "newArrayHoles", "deletedSlot", "rewriteDeletedSlot", "movesPreserveHoles",
         "shiftMissingFirstSlot", "truncateAndMoveHoles", "destructureHoles", "forOfHoles", "liveDelete",
         "sourceObjectLookalike", "reverseAsymmetricHoles", "unshiftHoles", "fillAllHoles",
-        "unshiftSeveralHoles", "unshiftNoItems", "reverseBoxedValues",
+        "unshiftSeveralHoles", "unshiftNoItems", "reverseBoxedValues", "spreadLiteralSlice", "spreadSparseSlice",
     )
 }
