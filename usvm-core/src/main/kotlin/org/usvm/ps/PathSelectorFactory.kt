@@ -353,13 +353,17 @@ private fun <Method, Statement, State : UState<*, Method, Statement, *, *, State
     )
 }
 
+// A path with no remaining targets can still cover new statements on termination, e.g. a loop exit.
+// Bound the odds against such paths, using the same maximum penalty as interprocedural search.
+private const val MAX_COVERAGE_DISTANCE = 64u
+
 /** NURS weights change only on ordinary add/update; coverage changes never scan queued states. */
 fun <State : UState<*, *, *, *, *, State>> createClosestToUncoveredRandomPathSelector(
     distance: StateWeighter<State, UInt>,
     random: Random,
 ): UPathSelector<State> = WeightedPathSelector(
     priorityCollectionFactory = { RandomizedPriorityCollection(compareById()) { random.nextDouble() } },
-    weighter = { 1.0 / max(distance.weight(it).toDouble(), 1.0) },
+    weighter = { 1.0 / distance.weight(it).coerceIn(1u, MAX_COVERAGE_DISTANCE).toDouble() },
 )
 
 fun <Method, Statement, State : UState<*, Method, Statement, *, *, State>> createForkDepthPathSelector(
