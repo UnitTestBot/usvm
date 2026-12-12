@@ -2,6 +2,7 @@ package org.usvm.ts.pbt.fastcheck
 
 import kotlinx.serialization.decodeFromString
 import org.usvm.ts.pbt.FastCheckDiagnosticCode
+import org.usvm.ts.pbt.backend.PropertyInputExportArtifact
 import org.usvm.ts.pbt.backend.PropertyInputExportRequest
 import org.usvm.ts.pbt.backend.PropertyRunResult
 import org.usvm.ts.pbt.manifest.PropertyManifestJson
@@ -370,15 +371,41 @@ internal class FastCheckProcessClient(
                 (input is JsConcreteValue.Array && input.elements.size == request.manifest.inputs.size)
         }
         val bytes = PropertyManifestJson.json.encodeToUtf8SafeString(export).toByteArray(Charsets.UTF_8).size
+        val timesValid = validAdmissionTimes(
+            export,
+            enabled = controls.recordInputTiming,
+            executionTimeMillis = result.executionTimeMillis,
+        )
+
         val valid = export.verifiedSources == controls.sources && export.records.size <= controls.maxInvocations &&
             export.unsupportedInputs == unsupportedInputs && export.pendingInvocations == pendingInvocations &&
-            validInputs && bytes <= controls.maxBytes
+            validInputs && bytes <= controls.maxBytes && timesValid
         if (!valid) {
             throw invalidResponse(
                 message = "Input export violates its declared identity or capture bounds",
                 request = request,
             )
         }
+    }
+
+    private fun validAdmissionTimes(
+        export: PropertyInputExportArtifact,
+        enabled: Boolean,
+        executionTimeMillis: Long,
+    ): Boolean {
+        var previousMillis = 0L
+        for (record in export.records) {
+            val timed = enabled && record.admission == ObservationAdmission.ADMITTED &&
+                record.outcome != ObservationOutcome.PENDING
+            val admissionMillis = record.admittedAtMillis
+            if (timed != (admissionMillis != null)) return false
+            if (admissionMillis == null) continue
+            if (admissionMillis !in previousMillis..executionTimeMillis) return false
+
+            previousMillis = admissionMillis
+        }
+
+        return true
     }
 
     private fun invalidResponse(

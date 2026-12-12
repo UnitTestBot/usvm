@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { executeProperty } from '../src/execute-property.js';
-import { ProtocolError } from '../src/js-value.js';
+import { encodeJsValue, ProtocolError } from '../src/js-value.js';
 import { validateInputExportRequest } from '../src/input-export.js';
 
 const source = `export async function delayed(value: number): Promise<boolean> {
@@ -27,14 +27,19 @@ test('a late asynchronous outcome cannot rewrite the already published input rec
   try {
     await writeFile(path.join(directory, 'properties.ts'), source);
 
-    const result = (await executeProperty(request(directory))).result;
+    const base = request(directory);
+    const timed = { ...base, inputExportRequest: { ...base.inputExportRequest, recordInputTiming: true } };
+
+    const result = (await executeProperty(timed)).result;
     const receipt = result.inputExport;
 
     assert.equal(receipt?.pendingInvocations, 1);
     assert.equal(receipt?.records[0]?.outcome, 'pending');
+    assert.equal(receipt?.records[0]?.admittedAtMillis, undefined);
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal(receipt?.pendingInvocations, 1);
     assert.equal(receipt?.records[0]?.outcome, 'pending');
+    assert.equal(receipt?.records[0]?.admittedAtMillis, undefined);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -42,6 +47,8 @@ test('a late asynchronous outcome cannot rewrite the already published input rec
 
 test('input export rejects invalid wire bounds and source identities before loading the property', async () => {
   const invalid = [
+    { ...request('/missing').inputExportRequest, recordInputTiming: 'true' },
+    { ...request('/missing').inputExportRequest, recordInputTiming: null },
     { ...request('/missing').inputExportRequest, maxBytes: 64 * 1024 * 1024 + 1 },
     { ...request('/missing').inputExportRequest, maxInvocations: 100_001 },
     { ...request('/missing').inputExportRequest, sources: [null] },
@@ -50,6 +57,64 @@ test('input export rejects invalid wire bounds and source identities before load
   for (const inputExportRequest of invalid) {
     await assert.rejects(executeProperty({ ...request('/missing'), inputExportRequest }),
       error => error instanceof ProtocolError && error.code === 'protocol.request.invalid');
+  }
+});
+
+test('timing preserves the input sequence and records entry after each asynchronous precondition', async () => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'usvm-input-export-')));
+  try {
+    const code = `
+      export async function admit(value: number) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        return value !== 0;
+      }
+      export async function holds() { return true; }
+    `;
+    await writeFile(path.join(directory, 'properties.ts'), code);
+    const base = request(directory);
+    const inputExportRequest = { ...base.inputExportRequest,
+      sources: [{ module: 'properties.ts', sha256: createHash('sha256').update(code).digest('hex') }] };
+    const manifest = { ...base.manifest,
+      predicate: { ...base.manifest.predicate, exportName: 'holds' },
+      precondition: { ...base.manifest.predicate, exportName: 'admit' } };
+    const inputs = { ...base, manifest, inputExportRequest, timeoutMillis: 5000, numRuns: 2,
+      examples: [[encodeJsValue(1)], [encodeJsValue(0)], [encodeJsValue(1)]] };
+
+    const ordinary = (await executeProperty(inputs)).result;
+    const timed = (await executeProperty({ ...inputs,
+      inputExportRequest: { ...inputExportRequest, recordInputTiming: true } })).result;
+
+    const records = timed.inputExport!.records;
+    assert.deepEqual(records.map(({ admittedAtMillis, ...record }) => record), ordinary.inputExport!.records);
+    assert.deepEqual(records.map(r => r.admission), ['admitted', 'rejected', 'admitted']);
+    assert.equal(records[1]!.admittedAtMillis, undefined);
+    const first = records[0]!.admittedAtMillis!;
+    const last = records[2]!.admittedAtMillis!;
+    assert.ok(first >= 10 && last >= first + 20 && last <= timed.executionTimeMillis);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('timing stays within the byte cap even when synchronous inputs must be dropped', async () => {
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'usvm-input-export-')));
+  try {
+    const code = 'export function holds(value: number) { return true; }';
+    await writeFile(path.join(directory, 'properties.ts'), code);
+    const base = request(directory);
+    const manifest = { ...base.manifest, predicate: { module: 'properties.ts', exportName: 'holds', executionKind: 'sync' } };
+    const inputExportRequest = { ...base.inputExportRequest, maxBytes: 1024, recordInputTiming: true,
+      sources: [{ module: 'properties.ts', sha256: createHash('sha256').update(code).digest('hex') }] };
+
+    const { result } = await executeProperty({ ...base, manifest, inputExportRequest, numRuns: 100, timeoutMillis: 5000 });
+
+    const receipt = result.inputExport!;
+    assert.ok(receipt.records.length > 0 && receipt.droppedInvocations > 0);
+    assert.equal(receipt.records.length + receipt.droppedInvocations, 100);
+    assert.ok(receipt.records.every(r => Number.isInteger(r.admittedAtMillis)));
+    assert.ok(Buffer.byteLength(JSON.stringify(receipt)) <= inputExportRequest.maxBytes);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

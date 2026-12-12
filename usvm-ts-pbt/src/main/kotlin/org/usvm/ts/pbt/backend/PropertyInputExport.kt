@@ -1,5 +1,7 @@
 package org.usvm.ts.pbt.backend
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.observation.ObservationAdmission
@@ -9,12 +11,15 @@ import org.usvm.ts.pbt.observation.PropertyObservationSource
 import org.usvm.ts.pbt.observation.PropertyObservationValue
 
 /** Opt-in original inputs/outcomes without per-point events or execution trees. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class PropertyInputExportRequest(
     val sources: List<PropertyObservationSource>,
     val maxInvocations: Int = 20_000,
     val maxBytes: Int = DEFAULT_MAX_BYTES,
     val maxArrayElements: Int = MAX_INPUT_EXPORT_ARRAY_ELEMENTS,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val recordInputTiming: Boolean = false,
 ) {
     init {
         require(maxInvocations in 1..MAX_INPUT_EXPORT_INVOCATIONS)
@@ -35,6 +40,8 @@ data class PropertyInputRecord(
     val input: PropertyObservationValue,
     val admission: ObservationAdmission,
     val outcome: ObservationOutcome,
+    /** Elapsed adapter time at predicate entry, only for a completed admitted invocation with timing enabled. */
+    val admittedAtMillis: Long? = null,
 )
 
 /** Bounded receipt: omissions, unsupported snapshots and pending outcomes never imply a complete trace. */

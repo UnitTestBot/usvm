@@ -44,6 +44,25 @@ class FastCheckInputExportTest {
     private val configuration = PropertyRunConfiguration(seed = 37, numRuns = 300, timeoutMillis = 60_000)
 
     @Test
+    fun `admission timing preserves generated inputs and stays within adapter time`() {
+        val ordinary = PropertyInputExportRequest(sources = sources)
+        val timed = ordinary.copy(recordInputTiming = true)
+
+        val baseline = backend.run(property(), configuration.copy(inputExportRequest = ordinary))
+        val result = backend.run(property(), configuration.copy(inputExportRequest = timed))
+
+        val original = assertNotNull(baseline.inputExport)
+        val exported = assertNotNull(result.inputExport)
+        val times = exported.records.map { assertNotNull(it.admittedAtMillis) }
+        assertEquals(configuration.numRuns, times.size)
+        assertTrue(times.first() >= 0 && times.last() <= result.executionTimeMillis)
+        assertTrue(times.zipWithNext().all { (previous, next) -> previous <= next })
+        assertEquals(original.records, exported.records.map { it.copy(admittedAtMillis = null) })
+        assertTrue("recordInputTiming" !in PropertyManifestJson.json.encodeToUtf8SafeString(ordinary))
+        assertTrue("admittedAtMillis" !in PropertyManifestJson.json.encodeToUtf8SafeString(original))
+    }
+
+    @Test
     fun `public backend exports more than 64 inputs alongside bounded observations and actual coverage`() {
         val result = backend.run(
             property = property(),

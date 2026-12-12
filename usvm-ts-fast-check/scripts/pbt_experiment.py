@@ -64,6 +64,8 @@ def verify_runtime(frozen):
 
 
 def validate_manifest(manifest):
+    if not isinstance(manifest.get("recordInputTiming", False), bool):
+        raise ValueError("recordInputTiming must be a boolean")
     if manifest["schemaVersion"] != 1 or not manifest["experimentId"]:
         raise ValueError("Experiment identity or schema version is invalid")
     if manifest.get("comparisonKind") not in ("functional-quota", "equal-budget"):
@@ -209,7 +211,7 @@ def replay_inputs(artifact):
             omissions["pbtPendingInvocations"] = export["pendingInvocations"]
         records = (export or {}).get("records", []) if export is not None else (observation or {}).get("invocations", [])
         invocations = []
-        for invocation in records:
+        for index, invocation in enumerate(records):
             if invocation["phase"] == "shrink":
                 continue
             value = invocation["input"]
@@ -222,7 +224,10 @@ def replay_inputs(artifact):
             if admission is None or outcome is None:
                 omissions["pbtUnavailableInputs"] += 1
                 continue
-            invocations.append({"inputs": value["value"]["elements"], "admission": admission, "outcome": outcome})
+            replay = {"inputs": value["value"]["elements"], "admission": admission, "outcome": outcome}
+            if admission == "ADMITTED" and "admittedAtMillis" in invocation:
+                replay.update(recordIndex=index, admittedAtMillis=invocation["admittedAtMillis"])
+            invocations.append(replay)
         batches.append({"id": "pbt", "inputs": invocations})
     symbolic = result.get("symbolic")
     if symbolic is not None:
@@ -254,6 +259,31 @@ def replay_inputs(artifact):
     if concrete is None and result["mode"] != "SYMBOLIC_ONLY":
         omissions["pbtUnavailableInputs"] += 1
     return batches, omissions
+
+
+def first_verified_admissions(inputs, receipts, execution_millis):
+    """Match independent native replay to the exact occurrence, including repeated input tuples."""
+    if len(receipts) != len(inputs):
+        raise ValueError("Timed PBT replay changed the input count")
+
+    first = {}
+    previous = 0
+    for invocation, receipt in zip(inputs, receipts):
+        if receipt["input"] != invocation:
+            raise ValueError("Timed PBT replay changed the input identity or order")
+        if invocation["admission"] != "ADMITTED":
+            continue
+
+        admitted = invocation.get("admittedAtMillis")
+        if type(admitted) is not int or not previous <= admitted <= execution_millis:
+            raise ValueError("Missing or inconsistent PBT admission time")
+        previous = admitted
+        if not receipt["verified"]:
+            continue
+
+        for statement in receipt["creditedStatementIds"]:
+            first.setdefault(statement, {"recordIndex": invocation["recordIndex"], "admittedAtMillis": admitted})
+    return first
 
 
 def full_budget_eligible(summary):
@@ -288,6 +318,9 @@ def run_cell(frozen, case, seed, mode, output):
                                                 "maxInvocations": frozen["pbtInputLimit"],
                                                 "maxArrayElements": frozen["maxArrayElements"],
                                                 "maxBytes": frozen["maxObservationBytes"]}}
+        timed = frozen.get("recordInputTiming", False)
+        if timed:
+            configuration["inputExportRequest"]["recordInputTiming"] = True
         request = {"sourceRoot": case["sourceRoot"], "property": case["property"], "mode": mode,
                    "configuration": configuration, "validationReserveMillis": frozen["validationReserveMillis"],
                    "completedInputLimit": 0 if mode == "PBT_ONLY" else frozen["symbolicInputLimit"],
@@ -359,6 +392,10 @@ def run_cell(frozen, case, seed, mode, output):
                 verified = False
                 break
             receipts = read_json(directory / f"{stem}.replay.json")["records"]
+            if timed and stem == "pbt":
+                summary["firstVerifiedPbtAdmissions"] = first_verified_admissions(
+                    batch["inputs"], receipts, execution_millis=concrete["executionTimeMillis"],
+                )
             verified = verified and len(receipts) == len(batch["inputs"]) and all(record["verified"] for record in receipts)
             for receipt in receipts:
                 covered.update(receipt["creditedStatementIds"])
