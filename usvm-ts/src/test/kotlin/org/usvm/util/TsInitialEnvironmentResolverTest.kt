@@ -141,6 +141,42 @@ class TsInitialEnvironmentResolverTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `unsupported static value preserves the original receiver for partial export`() {
+        val (method, state) = analyze(className = "RegExpEnvironment", methodName = "run")
+        val resolver = TsTestResolver()
+
+        val failure = assertFailsWith<TsUnsupportedEnvironmentWitnessException> {
+            resolver.resolveInputs(method = method, state = state)
+        }
+        val partial = resolver.resolveInputs(method = method, state = state, resolveEnvironment = false)
+
+        assertTrue(failure.message.orEmpty().contains("pattern"))
+        assertIs<TsUnsupportedWitnessException>(failure.cause)
+        assertTrue(partial.globals.isEmpty())
+        assertIs<TsTestValue.TsClass>(partial.thisInstance)
+    }
+
+    @Test
+    fun `the same unsupported value as an entry receiver prevents even partial export`() {
+        val (method, state) = analyze(className = "RegExpEnvironment", methodName = "run")
+        val receiver = assertIs<TsMethodResult.Success>(state.methodResult).value
+
+        for (includeGlobals in listOf(true, false)) {
+            val failure = assertFailsWith<TsUnsupportedWitnessException> {
+                TsTestResolver().resolveInputs(
+                    method = method,
+                    state = state,
+                    receiverValue = receiver,
+                    resolveEnvironment = includeGlobals,
+                )
+            }
+
+            assertEquals(TsUnsupportedWitnessException::class, failure::class)
+            assertTrue(failure.message.orEmpty().contains("RegExp"))
+        }
+    }
+
+    @Test
     fun `stopped initializer rejects full environment while preserving original roots`() {
         val method = getMethod(methodName = "run", className = "PendingInitialEnvironment")
         var receiver: UExpr<*>? = null

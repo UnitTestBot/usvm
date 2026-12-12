@@ -85,3 +85,11 @@ class PendingInitialEnvironment {
         return PendingInitialEnvironment.counter;
     }
 }
+
+class RegExpEnvironment {
+    static pattern: RegExp = /abc/;
+
+    run(): RegExp {
+        return RegExpEnvironment.pattern;
+    }
+}

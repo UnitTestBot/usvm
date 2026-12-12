@@ -54,6 +54,7 @@ import org.usvm.machine.expr.readInputPropertyValue
 import org.usvm.machine.expr.toConcreteBoolValue
 import org.usvm.machine.expr.writtenPropertyLValue
 import org.usvm.machine.state.TsInitialEnvironmentHeap
+import org.usvm.machine.state.TsInitialEnvironmentSlot
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
 import org.usvm.machine.state.hasPendingInitialEnvironment
@@ -595,11 +596,25 @@ open class TsTestStateResolver(
                         }
                         resolutionMemory.read(mkFieldLValue(currentSort, slot.storage.ref, slot.field.name))
                     }
-                    val value = withMode(ResolveMode.CURRENT) { resolveExpr(expression) }
-                    GlobalFieldValue(field = slot.field, value = value)
+                    resolveGlobalValue(slot, expression)
                 } finally {
                     initialEnvironmentHeap = previousHeap
                 }
+            }
+        }
+    }
+
+    private fun resolveGlobalValue(slot: TsInitialEnvironmentSlot, expression: UExpr<*>): GlobalFieldValue {
+        try {
+            val value = withMode(ResolveMode.CURRENT) { resolveExpr(expression) }
+            return GlobalFieldValue(field = slot.field, value = value)
+        } catch (failure: TsUnsupportedEnvironmentWitnessException) {
+            throw failure
+        } catch (failure: TsUnsupportedWitnessException) {
+            // The original receiver and arguments have already been resolved independently.
+            val binding = "${slot.owner.signature}.${slot.field.name}"
+            throw TsUnsupportedEnvironmentWitnessException("$binding: ${failure.message}").also {
+                it.initCause(failure)
             }
         }
     }
