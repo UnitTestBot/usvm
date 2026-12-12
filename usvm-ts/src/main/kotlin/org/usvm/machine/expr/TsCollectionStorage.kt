@@ -1,5 +1,6 @@
 package org.usvm.machine.expr
 
+import io.ksmt.sort.KFp64Sort
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.cast
 import org.jacodb.ets.model.EtsClassSignature
@@ -22,6 +23,7 @@ import org.usvm.collection.map.length.UMapLengthLValue
 import org.usvm.collection.set.ref.URefSetEntryLValue
 import org.usvm.isFalse
 import org.usvm.isTrue
+import org.usvm.machine.TsContext
 import org.usvm.machine.call.TsUnknownCall
 import org.usvm.machine.state.TsState
 import org.usvm.machine.types.EtsFakeType
@@ -108,8 +110,7 @@ internal fun TsState.collectionInsert(
     value: TsUnresolvedValue,
 ) = with(ctx) {
     // SameValueZero stores either sign of numeric zero as positive zero.
-    val zero = mkFp64(0.0)
-    val normalizedKey = key.copy(fpValue = mkIte(mkFpEqualExpr(key.fpValue, zero), zero, key.fpValue))
+    val normalizedKey = key.copy(fpValue = canonicalNumberKey(key.fpValue))
     val identity = allocateCollectionPayload(normalizedKey)
     val storedValue = if (collection.kind == TsCollectionKind.SET) normalizedKey else value
     collectionPut(collection, identity, storedValue)
@@ -195,13 +196,32 @@ internal fun TsState.readCollectionPayload(ref: UHeapRef): TsUnresolvedValue = w
     TsUnresolvedValue(boolValue = boolean, fpValue = number, refValue = reference, type = type)
 }
 
+internal fun TsContext.canonicalNumberKey(value: UExpr<KFp64Sort>): UExpr<KFp64Sort> {
+    val zero = mkFp64(0.0)
+    return mkIte(mkFpEqualExpr(value, zero), zero, value)
+}
+
+// SameValueZero equates both signs of zero. Only remove the exact storage wrapper during lookup.
+private fun TsContext.lookupNumberKey(value: UExpr<KFp64Sort>): UExpr<KFp64Sort> {
+    if (value !is UIteExpr<KFp64Sort>) return value
+
+    val original = value.falseBranch
+    return if (value == canonicalNumberKey(original)) original else value
+}
+
+internal fun TsContext.sameNumberKey(left: UExpr<KFp64Sort>, right: UExpr<KFp64Sort>): UBoolExpr {
+    val lhs = lookupNumberKey(left)
+    val rhs = lookupNumberKey(right)
+    // SameValueZero is reflexive even for symbolic NaN.
+    if (lhs == rhs) return trueExpr
+
+    val bothNaN = mkAnd(mkFpIsNaNExpr(lhs), mkFpIsNaNExpr(rhs))
+    return mkOr(mkFpEqualExpr(lhs, rhs), bothNaN)
+}
+
 internal fun TsState.collectionKeyEquals(left: TsUnresolvedValue, right: TsUnresolvedValue): UBoolExpr? = with(ctx) {
     val booleanEqual = mkAnd(left.type.boolTypeExpr, right.type.boolTypeExpr, mkEq(left.boolValue, right.boolValue))
-    val leftIsNaN = mkFpIsNaNExpr(left.fpValue)
-    val rightIsNaN = mkFpIsNaNExpr(right.fpValue)
-    val bothNaN = mkAnd(leftIsNaN, rightIsNaN)
-    val sameNumber = mkFpEqualExpr(left.fpValue, right.fpValue)
-    val sameNumberKey = mkOr(sameNumber, bothNaN)
+    val sameNumberKey = sameNumberKey(left.fpValue, right.fpValue)
     val numberEqual = mkAnd(
         left.type.fpTypeExpr,
         right.type.fpTypeExpr,
