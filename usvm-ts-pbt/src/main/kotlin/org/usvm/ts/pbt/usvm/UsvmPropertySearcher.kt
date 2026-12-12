@@ -150,8 +150,10 @@ class UsvmPropertySearcher(
         val completionDiagnostics = mutableListOf<CapabilityDiagnostic>()
         var omittedCompletedInputs = 0
         val target = UsvmViolationTsTarget()
+        val runtimeLimitations = UsvmRuntimeLimitationObserver()
         lateinit var observer: UsvmViolationObserver
         observer = UsvmViolationObserver(
+            checks = runtimeLimitations.solverChecks,
             target = target,
             onSelectedState = { state ->
                 guidance?.rememberCrossing(state) {
@@ -187,7 +189,6 @@ class UsvmPropertySearcher(
             }
         }
 
-        val runtimeLimitations = UsvmRuntimeLimitationObserver()
         val objectShapes = PlainObjectInputShapes(scene, manifest.inputs.map { it.domain })
         val domainProjector = UsvmDomainProjector(projectionOptions, objectShapes)
 
@@ -240,6 +241,7 @@ class UsvmPropertySearcher(
                 diagnostics = (searchResult.diagnostics + runtimeDiagnostics + completionDiagnostics).distinct(),
                 completedInputs = completedInputs.toList(),
                 omittedCompletedInputs = omittedCompletedInputs,
+                solverStatistics = runtimeLimitations.solverChecks.snapshot(machineOptions),
             )
         }
     }
@@ -550,6 +552,7 @@ private fun UsvmPropertySearchResult.withCandidate(
 private class UsvmViolationTsTarget : TsTarget(location = null)
 
 private class UsvmViolationObserver(
+    private val checks: SolverChecks,
     private val target: UsvmViolationTsTarget,
     private val onSelectedState: (TsState) -> Unit,
     private val onCompletedState: (TsState) -> Unit = {},
@@ -559,8 +562,8 @@ private class UsvmViolationObserver(
     val violationStates: List<TsState>
         get() = mutableViolationStates
 
-    var solverUnknown: Boolean = false
-        private set
+    val solverUnknown: Boolean
+        get() = checks.unresolvedPredicates > 0
 
     override fun onStatePeeked(state: TsState) = onSelectedState(state)
 
@@ -579,6 +582,7 @@ private class UsvmViolationObserver(
                 val returnValue = result.value.takeIf { it.sort == boolSort }?.asExpr(boolSort) ?: return@with
                 val candidateState = state.clone()
                 candidateState.pathConstraints += returnValue.not()
+                val previousChecks = checks.total
                 val solverResult = solver<EtsType>().check(candidateState.pathConstraints)
 
                 when (solverResult) {
@@ -588,7 +592,7 @@ private class UsvmViolationObserver(
                     }
 
                     is UUnsatResult -> Unit
-                    is UUnknownResult -> solverUnknown = true
+                    is UUnknownResult -> checks.unresolved(state.id, previousChecks)
                 }
             }
 

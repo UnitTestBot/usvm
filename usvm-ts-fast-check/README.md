@@ -86,3 +86,17 @@ statements, including switch arms without an exact CFG edge. An original input c
 selected site may survive a later search cutoff. Completed inputs and the original violation
 take precedence. Only a timely, admitted replay of the original predicate with a matching native
 hit can confirm the goal. Inspect `symbolicGoalReplays` separately from completed symbolic inputs.
+
+### Symbolic solver controls for campaign files
+
+Set the top-level `solverType` to `YICES` (default, with SymFPU) or `Z3`.
+The optional `solverTimeoutMillis` limits each SMT check to a positive finite duration.
+The default comes from `UMachineOptions` and is currently 1,000 ms. The campaign keeps its own deadline.
+
+When the original symbolic engine runs, `result.symbolic.solverStatistics` records the backend,
+limit and aggregate SMT check times, including setup and retries. The times exclude assertion building,
+model decoding, type checks and Node. An SMT UNKNOWN can be followed by a successful retry.
+`unresolvedPredicates` counts checks of the negated predicate that USVM could not classify.
+`firstUnresolved` records the state and the half-open range of backend check indices for the first
+such query. An empty range can occur without an SMT call. A long check alone does not establish a timeout.
+Keep native receipts and their deadline checks separate from the status of the symbolic search.

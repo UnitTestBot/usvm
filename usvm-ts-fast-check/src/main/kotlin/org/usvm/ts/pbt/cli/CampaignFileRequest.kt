@@ -13,6 +13,7 @@ import org.usvm.ts.pbt.model.encodeToUtf8SafeString
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.milliseconds
 
 /** One frozen experiment cell using the public campaign, with no service-loaded registry. */
 @Serializable
@@ -29,7 +30,19 @@ internal data class CampaignFileRequest(
     val externalDeadlineEpochMillis: Long? = null,
     val publicationReserveMillis: Long = 0,
     val statementCoverageFeedback: Boolean = false,
-)
+    val solverType: SolverType = SolverType.YICES,
+    val solverTimeoutMillis: Long? = null,
+) {
+    fun machineOptions(): UMachineOptions {
+        val options = UMachineOptions(
+            solverType = solverType,
+            randomSeed = configuration.seed?.toLong() ?: 0,
+        )
+        val limit = solverTimeoutMillis ?: return options
+        require(limit > 0 && limit.milliseconds.isFinite()) { "solverTimeoutMillis must be positive and finite" }
+        return options.copy(solverTimeout = limit.milliseconds)
+    }
+}
 
 internal fun runCampaignFile(
     args: Array<String>,
@@ -43,10 +56,7 @@ internal fun runCampaignFile(
     val artifact = PropertyCampaignRunner(
         sourceRoot = root,
         nodeExecutable = request.nodeExecutable,
-        machineOptions = UMachineOptions(
-            solverType = SolverType.YICES,
-            randomSeed = request.configuration.seed?.toLong() ?: 0,
-        ),
+        machineOptions = request.machineOptions(),
     ).runArtifact(
         property = request.property,
         mode = request.mode,

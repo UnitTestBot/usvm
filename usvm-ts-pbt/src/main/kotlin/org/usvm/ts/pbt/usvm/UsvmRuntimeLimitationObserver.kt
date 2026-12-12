@@ -2,10 +2,15 @@ package org.usvm.ts.pbt.usvm
 
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsRuntimeFeatureLimitationEvent
+import org.usvm.machine.TsSolverQueryEvent
 import org.usvm.ts.pbt.backend.CapabilityDiagnostic
 
 /** Retains a bounded sample of distinct model boundaries without keeping live engine objects. */
 internal class UsvmRuntimeLimitationObserver : TsInterpreterObserver {
+    val solverChecks = SolverChecks()
+
+    override fun onSolverQuery(event: TsSolverQueryEvent) = solverChecks.record(event)
+
     private val limitations = linkedSetOf<CapabilityDiagnostic>()
     private var truncated = false
 

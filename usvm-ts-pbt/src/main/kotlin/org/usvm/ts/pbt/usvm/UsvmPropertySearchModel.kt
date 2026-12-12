@@ -54,6 +54,7 @@ data class UsvmPropertySearchResult(
     val edgeGuidance: UsvmEdgeGuidanceTrace? = null,
     val completedInputs: List<UsvmCompletedInput> = emptyList(),
     val omittedCompletedInputs: Int = 0,
+    val solverStatistics: UsvmSolverStatistics? = null,
 ) {
     init {
         require(omittedCompletedInputs >= 0)

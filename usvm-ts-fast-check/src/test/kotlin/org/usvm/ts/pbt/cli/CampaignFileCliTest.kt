@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.usvm.SolverType
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.campaign.PropertyCampaignArtifact
 import org.usvm.ts.pbt.campaign.PropertyCampaignMode
@@ -24,7 +25,9 @@ import java.io.Writer
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -51,6 +54,42 @@ class CampaignFileCliTest {
         assertEquals(PropertyCampaignMode.SYMBOLIC_ONLY, artifact.result.mode)
         assertFalse(artifact.shrinkWitness)
         assertTrue(artifact.result.symbolicInputReplays.isNotEmpty())
+        val solver = assertNotNull(artifact.result.symbolic?.solverStatistics)
+        assertEquals("YICES", solver.backend)
+        assertEquals(1_000L, solver.timeoutMillis)
+    }
+
+    @Test
+    fun `explicit solver selection reaches the engine and preserves the seed`() {
+        val request = request(mode = PropertyCampaignMode.SYMBOLIC_ONLY).copy(
+            solverType = SolverType.Z3,
+            solverTimeoutMillis = 750,
+        )
+        val path = directory.resolve("z3.json")
+        val destination = directory.resolve("result.json")
+        Files.writeString(path, PropertyManifestJson.json.encodeToUtf8SafeString(request))
+
+        val exit = runCampaignFile(arrayOf(path.toString(), destination.toString()), StringBuilder())
+        val artifact = PropertyCampaignArtifact.read(destination)
+
+        assertEquals(0, exit)
+        assertEquals(37L, request.machineOptions().randomSeed)
+        val solver = assertNotNull(artifact.result.symbolic?.solverStatistics)
+        assertEquals("Z3", solver.backend)
+        assertEquals(750L, solver.timeoutMillis)
+        assertTrue(solver.elapsedNanos >= solver.maxCheckNanos)
+        assertEquals(0L, solver.failedChecks)
+    }
+
+    @Test
+    fun `solver limits must be positive finite durations`() {
+        val request = request(mode = PropertyCampaignMode.SYMBOLIC_ONLY)
+
+        for (limit in listOf(-1L, 0L, Long.MAX_VALUE)) {
+            assertFailsWith<IllegalArgumentException> {
+                request.copy(solverTimeoutMillis = limit).machineOptions()
+            }
+        }
     }
 
     @Test
