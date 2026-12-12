@@ -13,6 +13,7 @@ import org.usvm.statistics.CoverageStatistics
 import org.usvm.statistics.distances.CallStackDistanceCalculator
 import org.usvm.statistics.distances.CfgStatistics
 import org.usvm.statistics.distances.CfgStatisticsImpl
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -33,7 +34,7 @@ class ClosestToUncoveredRandomPathSelectorTest {
     }
 
     @Test
-    fun `coverage and peek never recalculate queued weights while update touches only its state`() {
+    fun `default NURS only recalculates weights for added or updated states`() {
         val cfg = CfgStatisticsImpl(graph)
         val evaluated = mutableListOf<TestInstruction>()
         val countedCfg = object : CfgStatistics<String, TestInstruction> by cfg {
@@ -57,10 +58,7 @@ class ClosestToUncoveredRandomPathSelectorTest {
         val right = mockState(id = 2u, startMethod = "method", startInstruction = 3)
         val selector = createPathSelector(
             initialState = left,
-            options = UMachineOptions(
-                pathSelectionStrategies = listOf(PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM),
-                randomSeed = 0,
-            ),
+            options = UMachineOptions(),
             applicationGraph = graph,
             coverageStatisticsFactory = { nativeCoverage },
             cfgStatisticsFactory = { countedCfg },
@@ -89,6 +87,23 @@ class ClosestToUncoveredRandomPathSelectorTest {
         assertEquals(expected = listOf(fork.currentStatement), actual = evaluated)
         assertSame(expected = right, actual = selector.peek())
         assertEquals(expected = setOf(left, right, fork), actual = selector.drain().toHashSet())
+    }
+
+    @Test
+    fun `NURS can finish a loop exit even when only the body has reachable targets`() {
+        val body = mockState(id = 1u, startMethod = "method", startInstruction = 0)
+        val exit = mockState(id = 2u, startMethod = "method", startInstruction = 2)
+        val selector = createClosestToUncoveredRandomPathSelector<TestState>(
+            distance = { state -> if (state === body) 0u else UInt.MAX_VALUE },
+            random = Random(seed = 0),
+        )
+        selector.add(states = listOf(body, exit))
+
+        val draws = 1024
+        val exits = (1..draws).count { selector.peek() === exit }
+
+        assertTrue(exits > 0)
+        assertTrue(exits < draws / 2)
     }
 
     @Test
