@@ -1271,6 +1271,10 @@ class TsExprResolver(
 
         val signature = classConstructorSignature(constructorRef)
             ?: return rejectNonConstructorValue(constructorRef, operation)
+        if (signature == uint8ConstructorSignature && operation == RuntimeConstructorOperation.NEW) {
+            return EtsClassType(signature)
+        }
+
         val clazz = hierarchy.classesForType(EtsClassType(signature)).singleOrNull()
             ?: throw UnsupportedOperationException("Unknown or ambiguous ${operation.operator} class: $signature")
         val hasPotentialCustomHasInstance = hierarchy.getAncestors(clazz).any { ancestor ->
@@ -1584,6 +1588,9 @@ class TsExprResolver(
     private fun constructRuntimeClass(constructorValue: EtsValue): UExpr<out USort>? = with(ctx) {
         val constructorType = resolveRuntimeConstructor(constructorValue, operation = RuntimeConstructorOperation.NEW)
             ?: return@with null
+        if (constructorType.signature == uint8ConstructorSignature) {
+            return@with scope.calcOnState { memory.allocConcrete(uint8InstanceType) }
+        }
         if (constructorType.signature == intrinsicDateConstructorSignature) {
             return@with scope.calcOnState { memory.allocConcrete(intrinsicDateInstanceType) }
         }
@@ -1775,6 +1782,13 @@ class TsSimpleValueResolver(
     }
 
     override fun visit(local: EtsLocal): UExpr<out USort>? {
+        if (local.name == uint8ConstructorSignature.name) {
+            val method = scope.calcOnState { lastEnteredMethod }
+            if (ctx.isNativeUint8Constructor(local, method)) {
+                return ctx.classConstructorRef(uint8ConstructorSignature)
+            }
+        }
+
         val isNonFiniteNumericName = local.name == "NaN" || local.name == "Infinity"
         if (isNonFiniteNumericName && hasSourceBinding(local)) {
             return resolveLocal(local)

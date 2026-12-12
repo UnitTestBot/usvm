@@ -5,6 +5,7 @@ import org.usvm.UExpr
 import org.usvm.api.makeFreshUnknownCallResult
 import org.usvm.api.setMockMethodCallResult
 import org.usvm.machine.TsInterpreterObserver
+import org.usvm.machine.call.intrinsic.TsByteBufferModels
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
 import org.usvm.machine.call.intrinsic.TsInt32ArrayFrom
 import org.usvm.machine.call.intrinsic.TsObjectOwnPropertyModels
@@ -41,6 +42,7 @@ class TsModelUnknownCallDispatcher(
             val catalog = this@TsModelUnknownCallDispatcher.models
             val nativeCall = TsObjectOwnPropertyModels.canonicalModelCall(this, call)
                 ?: TsInt32ArrayFrom.canonicalModelCall(this, call)
+                ?: TsByteBufferModels.canonicalConstructorCall(this, call)
             val modelCall = if (nativeCall != null && catalog.select(nativeCall) != null) {
                 nativeCall
             } else if (catalog.select(call) != null) {

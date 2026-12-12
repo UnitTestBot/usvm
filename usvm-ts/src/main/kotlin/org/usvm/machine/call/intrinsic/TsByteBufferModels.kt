@@ -37,6 +37,7 @@ import org.usvm.machine.expr.integerOrZero
 import org.usvm.machine.expr.mkEcmaScriptToUint32
 import org.usvm.machine.expr.numberAsSmallByteIndex
 import org.usvm.machine.expr.readByte
+import org.usvm.machine.expr.uint8InstanceType
 import org.usvm.machine.expr.writeByte
 import org.usvm.machine.state.TsState
 import org.usvm.types.singleOrNull
@@ -50,6 +51,18 @@ private const val FLOAT64_BYTES = 8
 private const val SETTER_ARGUMENT_COUNT = 3
 
 internal object TsByteBufferModels : TsBuiltInUnknownCallModelFamily {
+    /** Dynamic new through a local can lack a declared owner. Only use the allocated receiver's identity. */
+    fun canonicalConstructorCall(state: TsState, call: TsUnknownCall): TsUnknownCall? {
+        val callee = call.callee
+        if (callee.name != CONSTRUCTOR_NAME || callee.enclosingClass != EtsClassSignature.UNKNOWN) return null
+
+        val receiver = call.receiver?.resolved as? UConcreteHeapRef ?: return null
+        val type = state.memory.typeStreamOf(receiver).singleOrNull()
+        if (type != uint8InstanceType || state.byteObject(receiver) != null) return null
+
+        return call.copy(callee = callee.copy(enclosingClass = uint8InstanceType.signature))
+    }
+
     fun includesMethod(kind: TsByteObjectKind, name: String): Boolean {
         val prefix = "ts.${kind.className.replaceFirstChar(Char::lowercaseChar)}."
         return models.any { model -> model.id.startsWith(prefix) && model.target.methodName == name }
