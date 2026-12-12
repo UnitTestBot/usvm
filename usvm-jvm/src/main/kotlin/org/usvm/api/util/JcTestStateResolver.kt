@@ -31,6 +31,7 @@ import org.jacodb.approximation.JcEnrichedVirtualField
 import org.usvm.INITIAL_INPUT_ADDRESS
 import org.usvm.INITIAL_STATIC_ADDRESS
 import org.usvm.NULL_ADDRESS
+import org.usvm.UAddressSort
 import org.usvm.UConcreteHeapAddress
 import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
@@ -49,6 +50,7 @@ import org.usvm.api.internal.SymbolicMapImpl
 import org.usvm.api.refSetContainsElement
 import org.usvm.api.typeStreamOf
 import org.usvm.collection.array.UArrayIndexLValue
+import org.usvm.collection.array.UArrayModelRegion
 import org.usvm.collection.array.length.UArrayLengthLValue
 import org.usvm.collection.field.UFieldLValue
 import org.usvm.collection.map.length.UMapLengthLValue
@@ -62,6 +64,7 @@ import org.usvm.jvm.util.allFields
 import org.usvm.jvm.util.cpWithoutApproximations
 import org.usvm.logger
 import org.usvm.machine.JcContext
+import org.usvm.machine.USizeSort
 import org.usvm.machine.extractBool
 import org.usvm.machine.extractByte
 import org.usvm.machine.extractChar
@@ -79,6 +82,7 @@ import org.usvm.memory.ULValue
 import org.usvm.memory.UReadOnlyMemory
 import org.usvm.memory.URegisterStackLValue
 import org.usvm.mkSizeExpr
+import org.usvm.model.UMemory2DArray
 import org.usvm.model.UModelBase
 import org.usvm.sizeSort
 import org.usvm.types.first
@@ -115,6 +119,8 @@ abstract class JcTestStateResolver<T>(
         }
 
     val resolvedCache = mutableMapOf<UConcreteHeapAddress, T>()
+    private val resolvedTypes = mutableMapOf<UConcreteHeapAddress, JcType>()
+
     val decoders = JcTestDecoders(ctx.cp)
     val typeSelector = JcTypeStreamPrioritization(
         typesToScore = JcFixedInheritorsNumberTypeSelector.DEFAULT_INHERITORS_NUMBER_TO_SCORE
@@ -234,6 +240,8 @@ abstract class JcTestStateResolver<T>(
         // is an element of an array of the wrong type.
 
         return resolveRef(ref.address) {
+            resolvedTypes[ref.address] = evaluatedType
+
             when (evaluatedType) {
                 is JcArrayType -> resolveArray(ref, heapRef, evaluatedType)
                 is JcClassType -> resolveObject(ref, heapRef, evaluatedType)
@@ -259,11 +267,44 @@ abstract class JcTestStateResolver<T>(
 
         for (idx in 0 until length) {
             val elemRef = UArrayIndexLValue(cellSort, currentRef, ctx.mkSizeExpr(idx), arrayDescriptor)
-            val element = resolveLValue(elemRef, type.elementType)
+            val element = resolveArrayElement(ref, elemRef, type.elementType)
             decoderApi.setArrayIndex(arrayInstance, decoderApi.createIntConst(idx), element)
         }
 
         return arrayInstance
+    }
+
+    private fun resolveArrayElement(
+        array: UConcreteHeapRef,
+        cell: UArrayIndexLValue<JcType, USort, USizeSort>,
+        elementType: JcType,
+    ): T {
+        val expr = memory.read(cell)
+        if (elementType is JcRefType && array.address <= INITIAL_INPUT_ADDRESS) {
+            val ref = evaluateInModel(expr) as UConcreteHeapRef
+            val cachedType = resolvedTypes[ref.address]
+            val incompatible = cachedType != null && !cachedType.isAssignable(elementType)
+
+            // The solver can give unrelated reference arrays the same default address.
+            // Keep explicit entries and compatible aliases, but leave incompatible defaults null.
+            if (incompatible && isArrayDefault(array, cell, ref)) {
+                return decoderApi.createNullConst(elementType)
+            }
+        }
+
+        return resolveExpr(expr, elementType)
+    }
+
+    private fun isArrayDefault(
+        array: UConcreteHeapRef,
+        cell: UArrayIndexLValue<JcType, USort, USizeSort>,
+        value: UConcreteHeapRef,
+    ): Boolean {
+        val region = model.getRegion(cell.memoryRegionId) as? UArrayModelRegion<JcType, USort, USizeSort>
+            ?: return false
+        val input = region.inputArray as? UMemory2DArray<UAddressSort, USizeSort, USort> ?: return false
+
+        return value == input.constValue && (array to cell.index) !in input.values
     }
 
     abstract fun allocateClassInstance(type: JcClassType): T
