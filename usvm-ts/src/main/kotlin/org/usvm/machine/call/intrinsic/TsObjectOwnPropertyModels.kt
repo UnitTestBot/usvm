@@ -32,6 +32,7 @@ import org.usvm.machine.call.TsUnknownCallTarget
 import org.usvm.machine.expr.PROTOTYPE_PROPERTY_NAME
 import org.usvm.machine.expr.deletedFieldLValue
 import org.usvm.machine.expr.hasPreviousPropertyDeletion
+import org.usvm.machine.expr.mayHaveUnknownOwnProperties
 import org.usvm.machine.expr.toEcmaScriptString
 import org.usvm.machine.expr.writtenPropertyLValue
 import org.usvm.machine.state.TsState
@@ -146,9 +147,9 @@ internal object TsObjectOwnPropertyModels : TsBuiltInUnknownCallModelFamily {
         reference: UHeapRef,
     ): TsUnknownCallModelCompletion.Normal? = with(ctx) {
         if (reference !is UConcreteHeapRef || !isAllocatedConcreteHeapRef(reference)) return null
-        val str = getStringConstantValue(reference)
-        val runtimeType = memory.typeStreamOf(reference).singleOrNull()
         if (operation == Operation.HAS_OWN) {
+            val str = getStringConstantValue(reference)
+            val runtimeType = memory.typeStreamOf(reference).singleOrNull()
             val key = knownKey(call) ?: return null
             val result = when {
                 str != null -> mkBool(key == "length" || arrayIndex(key)?.let { it < str.length } == true)
@@ -159,13 +160,22 @@ internal object TsObjectOwnPropertyModels : TsBuiltInUnknownCallModelFamily {
             return TsUnknownCallModelCompletion.Normal { result }
         }
 
-        val properties = when {
-            str != null -> stringProperties(str)
-            runtimeType is EtsArrayType -> arrayProperties(reference, runtimeType)
-            else -> literalProperties(reference)
-        } ?: return null
-
+        val properties = enumerableProperties(reference) ?: return null
         arrayResult(operation, properties)
+    }
+
+    /** Data-only sources have no getters that could change subsequent reads during a copy. */
+    fun snapshotForCopy(state: TsState, reference: UConcreteHeapRef): Map<String, TsUnresolvedValue>? = with(state) {
+        val properties = enumerableProperties(reference) ?: return null
+        properties.associate { it.key to it.value(this) }
+    }
+
+    private fun TsState.enumerableProperties(reference: UConcreteHeapRef): List<Property>? {
+        val string = ctx.getStringConstantValue(reference)
+        if (string != null) return stringProperties(string)
+
+        val type = memory.typeStreamOf(reference).singleOrNull()
+        return if (type is EtsArrayType) arrayProperties(reference, type) else literalProperties(reference)
     }
 
     private fun TsState.knownKey(call: TsUnknownCall): String? = with(ctx) {
@@ -262,6 +272,8 @@ internal object TsObjectOwnPropertyModels : TsBuiltInUnknownCallModelFamily {
     }
 
     private fun TsState.literalWrittenNames(reference: UConcreteHeapRef): List<String>? {
+        if (mayHaveUnknownOwnProperties(reference)) return null
+
         val type = memory.typeStreamOf(reference).singleOrNull() as? EtsClassType ?: return null
         val clazz = ctx.scene.projectClasses.singleOrNull { it.signature == type.signature } ?: return null
         if (clazz.category != EtsClassCategory.OBJECT) return null

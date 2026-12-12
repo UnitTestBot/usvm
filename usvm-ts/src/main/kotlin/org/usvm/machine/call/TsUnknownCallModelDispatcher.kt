@@ -9,6 +9,7 @@ import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
 import org.usvm.machine.call.intrinsic.TsObjectOwnPropertyModels
 import org.usvm.machine.expr.invalidateBytesAfterResidual
 import org.usvm.machine.expr.invalidateCollectionAfterResidual
+import org.usvm.machine.expr.invalidateOwnPropertiesAfterResidual
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
@@ -82,6 +83,7 @@ class TsModelUnknownCallDispatcher(
                 val result = makeFreshUnknownCallResult(scope, call) ?: return TsUnknownCallOutcome.PATH_STOPPED
                 scope.doWithState {
                     invalidateBytesAfterResidual()
+                    invalidateOwnPropertiesAfterResidual(call)
                     invalidateCollectionAfterResidual(call)
                     setMockMethodCallResult(call.callee, result)
                     newStmt(call.callSite)
@@ -142,6 +144,7 @@ class TsModelUnknownCallDispatcher(
         if (residualGuard != null && residualPolicy == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN) {
             guardedStateChanges += residualGuard to {
                 invalidateBytesAfterResidual()
+                invalidateOwnPropertiesAfterResidual(call)
                 invalidateCollectionAfterResidual(call)
                 setMockMethodCallResult(call.callee, requireNotNull(freshResidualResult))
                 newStmt(call.callSite)

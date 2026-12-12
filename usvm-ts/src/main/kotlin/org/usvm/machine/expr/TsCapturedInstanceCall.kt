@@ -37,7 +37,7 @@ class TsCapturedInstanceCall(
 internal fun TsExprResolver.tryCaptureInstanceCall(
     field: EtsInstanceFieldRef,
 ): TsExprApproximationResult = with(ctx) {
-    when (val native = tryCaptureNativeObjectAssign(field)) {
+    when (val native = tryCaptureNativeObjectMutation(field)) {
         TsExprApproximationResult.NoApproximation -> {}
         else -> return native
     }
