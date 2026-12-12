@@ -215,6 +215,9 @@ internal fun TsContext.sameNumberKey(left: UExpr<KFp64Sort>, right: UExpr<KFp64S
     // SameValueZero is reflexive even for symbolic NaN.
     if (lhs == rhs) return trueExpr
 
+    val proven = exactIntegerOperands(lhs, rhs) ?: exactRatioProducts(lhs, rhs)
+    if (proven != null) return mkEq(proven.first, proven.second)
+
     val bothNaN = mkAnd(mkFpIsNaNExpr(lhs), mkFpIsNaNExpr(rhs))
     return mkOr(mkFpEqualExpr(lhs, rhs), bothNaN)
 }

@@ -19,12 +19,15 @@ import org.usvm.isTrue
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.expr.ensureTruthinessSupported
+import org.usvm.machine.expr.exactIntegerOperands
+import org.usvm.machine.expr.exactRatioProducts
 import org.usvm.machine.expr.mkIsNullOrUndefined
 import org.usvm.machine.expr.mkNotNullOrUndefined
 import org.usvm.machine.expr.mkNumericExpr
 import org.usvm.machine.expr.mkNumericExprWithGuard
 import org.usvm.machine.expr.mkTruthyExpr
 import org.usvm.machine.interpreter.TsStepScope
+import org.usvm.machine.operator.TsBinaryOperator.Relational.Comparison
 import org.usvm.machine.state.prepareStringBacking
 import org.usvm.machine.types.ExprWithTypeConstraint
 import org.usvm.machine.types.iteWriteIntoFakeObject
@@ -181,12 +184,47 @@ private fun TsContext.stringValueLessThan(
     return lessThan
 }
 
+private fun TsContext.numericEquality(
+    lhs: UExpr<KFp64Sort>,
+    rhs: UExpr<KFp64Sort>,
+): UBoolExpr {
+    // Both proofs exclude NaN and infinities and map either sign of zero to integer zero.
+    val operands = exactIntegerOperands(lhs, rhs) ?: exactRatioProducts(lhs, rhs)
+    if (operands == null) return mkFpEqualExpr(lhs, rhs)
+
+    return mkEq(operands.first, operands.second)
+}
+
+internal fun TsContext.numericComparison(
+    lhs: UExpr<KFp64Sort>,
+    rhs: UExpr<KFp64Sort>,
+    comparison: Comparison,
+): UBoolExpr {
+    val operands = exactIntegerOperands(lhs, rhs) ?: exactRatioProducts(lhs, rhs)
+    if (operands != null) {
+        val (left, right) = operands
+        return when (comparison) {
+            Comparison.LT -> mkBvSignedLessExpr(left, right)
+            Comparison.GT -> mkBvSignedGreaterExpr(left, right)
+            Comparison.LTE -> mkBvSignedLessOrEqualExpr(left, right)
+            Comparison.GTE -> mkBvSignedGreaterOrEqualExpr(left, right)
+        }
+    }
+
+    return when (comparison) {
+        Comparison.LT -> mkFpLessExpr(lhs, rhs)
+        Comparison.GT -> mkFpGreaterExpr(lhs, rhs)
+        Comparison.LTE -> mkFpLessOrEqualExpr(lhs, rhs)
+        Comparison.GTE -> mkFpGreaterOrEqualExpr(lhs, rhs)
+    }
+}
+
 private fun TsContext.relationalComparison(
     lhs: UExpr<*>,
     rhs: UExpr<*>,
     scope: TsStepScope,
     activeGuard: UBoolExpr,
-    comparison: TsBinaryOperator.Relational.Comparison,
+    comparison: Comparison,
 ): UBoolExpr {
     if (lhs is UIteExpr<*>) {
         val trueGuard = mkAnd(activeGuard, lhs.condition)
@@ -214,25 +252,20 @@ private fun TsContext.relationalComparison(
 
     val leftNumber = mkNumericExprWithGuard(expr = lhs, scope = scope, activeGuard = numericGuard)
     val rightNumber = mkNumericExprWithGuard(expr = rhs, scope = scope, activeGuard = numericGuard)
-    val numericResult = when (comparison) {
-        TsBinaryOperator.Relational.Comparison.LT -> mkFpLessExpr(leftNumber, rightNumber)
-        TsBinaryOperator.Relational.Comparison.GT -> mkFpGreaterExpr(leftNumber, rightNumber)
-        TsBinaryOperator.Relational.Comparison.LTE -> mkFpLessOrEqualExpr(leftNumber, rightNumber)
-        TsBinaryOperator.Relational.Comparison.GTE -> mkFpGreaterOrEqualExpr(leftNumber, rightNumber)
-    }
+    val numericResult = numericComparison(leftNumber, rightNumber, comparison)
     if (lhsReference == null || rhsReference == null) return numericResult
 
     val stringResult = when (comparison) {
-        TsBinaryOperator.Relational.Comparison.LT -> {
+        Comparison.LT -> {
             stringValueLessThan(lhsReference, rhsReference, scope, stringGuard)
         }
-        TsBinaryOperator.Relational.Comparison.GT -> {
+        Comparison.GT -> {
             stringValueLessThan(rhsReference, lhsReference, scope, stringGuard)
         }
-        TsBinaryOperator.Relational.Comparison.LTE -> {
+        Comparison.LTE -> {
             mkNot(stringValueLessThan(rhsReference, lhsReference, scope, stringGuard))
         }
-        TsBinaryOperator.Relational.Comparison.GTE -> {
+        Comparison.GTE -> {
             mkNot(stringValueLessThan(lhsReference, rhsReference, scope, stringGuard))
         }
     }
@@ -886,7 +919,7 @@ sealed interface TsBinaryOperator {
             rhs: UExpr<KFp64Sort>,
             scope: TsStepScope,
         ): UBoolExpr {
-            return mkFpEqualExpr(lhs, rhs)
+            return numericEquality(lhs, rhs)
         }
 
         override fun TsContext.onRef(
@@ -1106,7 +1139,7 @@ sealed interface TsBinaryOperator {
             rhs: UExpr<KFp64Sort>,
             scope: TsStepScope,
         ): UBoolExpr {
-            return mkFpEqualExpr(lhs, rhs)
+            return numericEquality(lhs, rhs)
         }
 
         override fun TsContext.onRef(
@@ -1574,12 +1607,7 @@ sealed interface TsBinaryOperator {
             rhs: UExpr<KFp64Sort>,
             scope: TsStepScope,
         ): UBoolExpr {
-            return when (comparison) {
-                Comparison.LT -> mkFpLessExpr(lhs, rhs)
-                Comparison.GT -> mkFpGreaterExpr(lhs, rhs)
-                Comparison.LTE -> mkFpLessOrEqualExpr(lhs, rhs)
-                Comparison.GTE -> mkFpGreaterOrEqualExpr(lhs, rhs)
-            }
+            return numericComparison(lhs, rhs, comparison)
         }
 
         override fun TsContext.onRef(
