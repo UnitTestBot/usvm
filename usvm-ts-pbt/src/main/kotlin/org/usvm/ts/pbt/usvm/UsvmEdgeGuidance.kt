@@ -70,6 +70,27 @@ internal class UsvmEdgeGuidance(
         initialGoals = pendingGoals()
     }
 
+    fun inputRetry(deadlineReached: (() -> Boolean)?): InputModelRetry? {
+        val hints = feedback.inputHints ?: return null
+        val fresh = evidenceStatus == UsvmCoverageEvidenceStatus.EXACT ||
+            evidenceStatus == UsvmCoverageEvidenceStatus.PARTIAL
+        val modules = hints.sources.map { it.module }
+        val compatible = fresh && hints.propertyId.value == manifest.propertyId &&
+            manifest.predicate.module in modules && modules.distinct().size == modules.size &&
+            hints.sources.all { source ->
+                roots.count { root ->
+                    val path = root.resolve(source.module).normalize()
+                    path.startsWith(root) && identity.sourceSha256[path.toString()] == source.sha256
+                } == 1
+            }
+        if (!compatible) {
+            diagnostics += "Skipped PBT input restrictions because source or coverage evidence is incompatible"
+            return null
+        }
+
+        return InputModelRetry(hints, deadlineReached)
+    }
+
     private fun addTarget(goal: Goal, target: GoalTarget) {
         if (targets.putIfAbsent(goal, target) != null) return
 

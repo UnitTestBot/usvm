@@ -27,6 +27,7 @@ import org.usvm.machine.types.TsConstructorInputGuard
 import org.usvm.machine.types.TsInitialStateInputGuard
 import org.usvm.machine.types.TsTypeSystem
 import org.usvm.ps.createPathSelector
+import org.usvm.solver.USolverRetry
 import org.usvm.statistics.CompositeUMachineObserver
 import org.usvm.statistics.CoverageStatistics
 import org.usvm.statistics.StatisticsByMethodPrinter
@@ -98,6 +99,7 @@ class TsMachine(
     private val pathSelectorFactory: ((Map<EtsMethod, TsState>, TsGraph) -> UPathSelector<TsState>)? = null,
     /** Caller-owned monotonic deadline, checked before setup and between interpreter steps. */
     private val deadlineReached: (() -> Boolean)? = null,
+    solverRetry: USolverRetry? = null,
 ) : UMachine<TsState>() {
     init {
         val hasCompatibleCoverageScope = tsOptions.classCoverageTargets == null ||
@@ -136,6 +138,7 @@ class TsMachine(
         typeSystem = typeSystem,
         options = options,
         solverQueryObserver = observer?.let { it::onSolverQuery },
+        solverRetry = solverRetry,
     )
     private val ctx = TsContext(
         scene = runtimeScene,

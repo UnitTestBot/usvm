@@ -179,6 +179,31 @@ class GuidedPropertyCampaignTest {
         }
     }
 
+    @Test
+    fun `generated tuples reach the symbolic query without restricting a satisfiable search`() {
+        val inputs = listOf("left", "right").map { name ->
+            PropertyInput(name = name, domain = IntegerDomain(min = -100, max = 100))
+        }
+        val property = property(exportName = "pairHolds").copy(inputs = inputs)
+
+        val artifact = runner.runArtifact(
+            property = property,
+            mode = PropertyCampaignMode.COVERAGE_FEEDBACK,
+            configuration = configuration.copy(numRuns = 8),
+            pbtAllocationMillis = 15_000,
+            maxInputRetries = 2,
+        )
+
+        val observations = assertNotNull(artifact.result.concrete?.observations)
+        val retries = assertNotNull(artifact.result.symbolic?.solverStatistics?.inputRetries)
+        val distinct = observations.invocations.map { it.input.value }.distinct()
+        assertTrue(distinct.isNotEmpty())
+        assertEquals(distinct.size, retries.distinctTuples)
+        assertEquals(2, retries.limit)
+        assertTrue(retries.retries <= retries.limit)
+        assertEquals(UsvmPropertySearchStatus.NO_VIOLATION_REACHED, artifact.result.symbolic?.status)
+    }
+
     private fun run(
         exportName: String,
         examples: List<Int>,

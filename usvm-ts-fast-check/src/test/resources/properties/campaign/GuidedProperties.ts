@@ -26,3 +26,7 @@ export function growthLimit(value: number): boolean {
 export function severityHolds(value: number): boolean {
     return new Severity().code(value) > 0;
 }
+
+export function pairHolds(left: number, right: number): boolean {
+    return branch(left) > 0 && branch(right) > 0;
+}
