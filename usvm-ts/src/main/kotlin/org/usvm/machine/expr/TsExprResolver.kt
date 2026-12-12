@@ -1271,8 +1271,11 @@ class TsExprResolver(
 
         val signature = classConstructorSignature(constructorRef)
             ?: return rejectNonConstructorValue(constructorRef, operation)
-        if (signature == uint8ConstructorSignature && operation == RuntimeConstructorOperation.NEW) {
-            return EtsClassType(signature)
+        if (signature.isUnsignedArrayConstructor()) {
+            if (signature == uint8ConstructorSignature && operation == RuntimeConstructorOperation.NEW) {
+                return EtsClassType(signature)
+            }
+            throw UnsupportedOperationException("Unsupported ${operation.operator} for ${signature.name}")
         }
 
         val clazz = hierarchy.classesForType(EtsClassType(signature)).singleOrNull()
@@ -1680,6 +1683,11 @@ class TsSimpleValueResolver(
 
         val currentMethod = scope.calcOnState { lastEnteredMethod }
 
+        if (local is EtsLocal) {
+            val native = nativeUnsignedConstructor(local, currentMethod)
+            if (native != null) return classConstructorRef(native)
+        }
+
         // Handle closures
         if (local is EtsLocal && local.name.startsWith("%closures")) {
             val idx = getLocalIdx(local, currentMethod)
@@ -1782,13 +1790,6 @@ class TsSimpleValueResolver(
     }
 
     override fun visit(local: EtsLocal): UExpr<out USort>? {
-        if (local.name == uint8ConstructorSignature.name) {
-            val method = scope.calcOnState { lastEnteredMethod }
-            if (ctx.isNativeUint8Constructor(local, method)) {
-                return ctx.classConstructorRef(uint8ConstructorSignature)
-            }
-        }
-
         val isNonFiniteNumericName = local.name == "NaN" || local.name == "Infinity"
         if (isNonFiniteNumericName && hasSourceBinding(local)) {
             return resolveLocal(local)

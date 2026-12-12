@@ -51,7 +51,7 @@ class Uint8Constructor : TsMethodTestRunner() {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["localAlias", "parameter", "defaultValue", "shadowed", "typedShadow", "negative"])
+    @ValueSource(strings = ["localAlias", "parameter", "defaultValue", "shadowed", "typedShadow", "negative", "captured", "capturedShadow"])
     fun `evaluated constructors preserve storage and identity`(name: String) {
         discoverProperties<TsTestValue.TsBoolean>(
             method = getMethod(name),
@@ -97,13 +97,27 @@ class Uint8Constructor : TsMethodTestRunner() {
     }
 
     @Test
+    fun `captured wide constructors cannot allocate byte arrays`() {
+        val method = getMethod("wide")
+
+        val outcome = TsMachine(scene, options, tsOptions).use { machine ->
+            machine.analyzeWithMetadata(methods = listOf(method))
+        }
+
+        assertFalse(outcome.engineFailed)
+        assertTrue(outcome.states.isEmpty())
+        assertTrue(outcome.unsupportedPaths.any { "Uint16Array" in it })
+    }
+
+    @Test
     fun `Node confirms the constructor cases`(@TempDir directory: Path) {
         val assertions = """
             const sample = new Uint8Constructor();
-            for (const method of ["localAlias", "parameter", "defaultValue", "shadowed", "typedShadow", "negative"]) {
+            for (const method of ["localAlias", "parameter", "defaultValue", "shadowed", "typedShadow", "negative", "captured", "capturedShadow"]) {
                 if (!sample[method]()) throw new Error(method);
             }
             if (!sample.selected(true) || sample.selected(false)) throw new Error("selected");
+            if (sample.wide()) throw new Error("wide");
             if (!sample.prototypeAccess()) throw new Error("prototype");
             if (sample.oversized() !== 257) throw new Error("oversized");
         """.trimIndent()

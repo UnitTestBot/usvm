@@ -1,7 +1,7 @@
 class ByteMatrix {
-    private data: Uint8Array | Uint32Array;
+    private data: Uint8Array | Uint16Array | Uint32Array;
 
-    constructor(rows: number, columns: number, Buffer: Uint8ArrayConstructor | Uint32ArrayConstructor = Uint32Array) {
+    constructor(rows: number, columns: number, Buffer: Uint8ArrayConstructor | Uint16ArrayConstructor | Uint32ArrayConstructor = Uint32Array) {
         this.data = new Buffer(rows * columns);
     }
 
@@ -22,7 +22,29 @@ class UserBuffer {
     }
 }
 
+const capturedMatrix = (size: number): boolean => {
+    const Bytes = size < 255 ? Uint8Array : size < 65535 ? Uint16Array : Uint32Array;
+    const matrix = new ByteMatrix(2, 3, Bytes);
+
+    return matrix.check();
+};
+
 class Uint8Constructor {
+    captured(): boolean {
+        return capturedMatrix(3);
+    }
+
+    wide(): boolean {
+        return capturedMatrix(256);
+    }
+
+    capturedShadow(): boolean {
+        const Uint8Array = UserBuffer as unknown as Uint8ArrayConstructor;
+        const make = (): number => new Uint8Array(2).length;
+
+        return make() === 9;
+    }
+
     localAlias(): boolean {
         const Bytes = Uint8Array;
         const values = new Bytes(3);
