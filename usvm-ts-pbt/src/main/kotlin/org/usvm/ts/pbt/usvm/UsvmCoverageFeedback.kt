@@ -17,6 +17,7 @@ data class UsvmCoverageFeedback(
     val crossingInputLimit: Int = 0,
     /** Also guide on exactly mapped source statement records with zero native hits. */
     val includeStatements: Boolean = false,
+    val inputHints: UsvmInputHints? = null,
     /** Only reroutes toward sites ahead of this path count. Null retains unrestricted guidance. */
     val maxApproachReroutesPerGoal: Int? = null,
 ) {

@@ -28,6 +28,12 @@ abstract class USolver<in Query, out Model> {
     abstract fun check(query: Query): USolverResult<Model>
 }
 
+/** Suggests a restriction for one extra model search after an inconclusive hard query. */
+interface USolverRetry {
+    fun nextRestriction(): UBoolExpr?
+    fun onRetryResult(foundModel: Boolean)
+}
+
 open class USolverBase<Type>(
     protected val ctx: UContext<*>,
     protected val smtSolver: KSolver<*>,
@@ -35,11 +41,21 @@ open class USolverBase<Type>(
     protected val translator: UExprTranslator<Type, *>,
     protected val decoder: UModelDecoder<UModelBase<Type>>,
     // TODO this timeout must not exceed time budget for the MUT
-    private val timeout: Duration
+    private val timeout: Duration,
+    private val retry: USolverRetry? = null,
 ) : USolver<UPathConstraints<Type>, UModelBase<Type>>(), AutoCloseable {
 
-    override fun check(query: UPathConstraints<Type>): USolverResult<UModelBase<Type>> =
-        internalCheck(query, softConstraints = emptyList())
+    override fun check(query: UPathConstraints<Type>): USolverResult<UModelBase<Type>> {
+        val original = internalCheck(query, softConstraints = emptyList())
+        if (original !is UUnknownResult || retry == null) return original
+
+        val restriction = retry.nextRestriction() ?: return original
+        val restricted = internalCheck(query, softConstraints = emptyList(), restriction = restriction)
+        retry.onRetryResult(foundModel = restricted is USatResult)
+
+        // SAT of the stronger query witnesses the original. UNSAT only excludes this restriction.
+        return if (restricted is USatResult) restricted else original
+    }
 
     fun checkWithSoftConstraints(
         pc: UPathConstraints<Type>,
@@ -49,13 +65,19 @@ open class USolverBase<Type>(
     private fun internalCheck(
         pc: UPathConstraints<Type>,
         softConstraints: Iterable<UBoolExpr>,
+        restriction: UBoolExpr? = null,
     ): USolverResult<UModelBase<Type>> {
         if (pc.isFalse) {
             return UUnsatResult()
         }
 
         smtSolver.withAssertionsScope {
-            val assertions = pc.constraints(translator).toList()
+            val original = pc.constraints(translator)
+            val assertions = if (restriction == null) {
+                original.toList()
+            } else {
+                (original + translator.translate(restriction)).toList()
+            }
             smtSolver.assert(assertions)
 
             val translatedSoftConstraints = softConstraints

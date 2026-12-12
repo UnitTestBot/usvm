@@ -1,6 +1,8 @@
 package org.usvm.solver
 
 import io.ksmt.expr.KBitVec32Value
+import io.ksmt.solver.KSolver
+import io.ksmt.solver.KSolverStatus
 import io.ksmt.solver.z3.KZ3Solver
 import io.ksmt.utils.cast
 import io.mockk.every
@@ -9,6 +11,7 @@ import io.mockk.verify
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
+import org.usvm.UBoolExpr
 import org.usvm.UBv32SizeExprProvider
 import org.usvm.UComponents
 import org.usvm.UComposer
@@ -22,6 +25,8 @@ import org.usvm.model.ULazyModelDecoder
 import org.usvm.sizeSort
 import org.usvm.types.single.SingleTypeSystem
 import org.usvm.utils.ensureSat
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.time.Duration.Companion.INFINITE
 
@@ -55,6 +60,54 @@ open class SoftConstraintsTest {
         val typeSolver = UTypeSolver(SingleTypeSystem)
         solver = USolverBase(ctx, KZ3Solver(ctx), typeSolver, translator, decoder, timeout = INFINITE)
     }
+
+    @Test
+    fun retryReturnsOnlyModelsOfTheOriginalQuery() = with(ctx) {
+        val register = mkRegisterReading(idx = 0, bv32Sort)
+        val constraint = mkEq(register, mkBv(42))
+        val pc = UPathConstraints<Type>(ctx, ownership)
+        pc += constraint
+
+        val accepted = retryAfterUnknown(pc, constraint)
+        val rejected = retryAfterUnknown(pc, constraint.not())
+
+        assertSame(trueExpr, accepted.ensureSat().model.eval(constraint))
+        assertIs<UUnknownResult<*>>(rejected)
+        assertSame(trueExpr, solver.check(pc).ensureSat().model.eval(constraint))
+    }
+
+    private fun retryAfterUnknown(pc: UPathConstraints<Type>, hint: UBoolExpr) =
+        KZ3Solver(ctx).use { backend ->
+            var checks = 0
+            val forced = object : KSolver<io.ksmt.solver.z3.KZ3SolverConfiguration> by backend {
+                override fun check(timeout: kotlin.time.Duration): KSolverStatus {
+                    checks++
+                    return if (checks == 1) KSolverStatus.UNKNOWN else backend.check(timeout)
+                }
+            }
+            var outcome: Boolean? = null
+            val retry = object : USolverRetry {
+                override fun nextRestriction() = hint
+
+                override fun onRetryResult(foundModel: Boolean) {
+                    outcome = foundModel
+                }
+            }
+
+            val result = USolverBase(
+                ctx = ctx,
+                smtSolver = forced,
+                typeSolver = UTypeSolver(SingleTypeSystem),
+                translator = translator,
+                decoder = decoder,
+                timeout = INFINITE,
+                retry = retry,
+            ).check(pc)
+
+            assertEquals(2, checks)
+            assertEquals(result is USatResult, outcome)
+            result
+        }
 
     @Test
     fun testItWorks() = with(ctx) {

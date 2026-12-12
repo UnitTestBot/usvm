@@ -151,6 +151,7 @@ class UsvmPropertySearcher(
         var omittedCompletedInputs = 0
         val target = UsvmViolationTsTarget()
         val runtimeLimitations = UsvmRuntimeLimitationObserver()
+        val retry = guidance?.inputRetry(deadlineReached)
         lateinit var observer: UsvmViolationObserver
         observer = UsvmViolationObserver(
             checks = runtimeLimitations.solverChecks,
@@ -200,6 +201,7 @@ class UsvmPropertySearcher(
             deadlineReached = deadlineReached,
             pathSelectorFactory = guidance?.takeIf { it.selectionSupported }?.let { it::selector },
             observer = runtimeLimitations,
+            solverRetry = retry,
         ).use { machine ->
             val analysis = machine.analyzeWithMetadata(
                 methods = listOf(predicate.method),
@@ -212,6 +214,7 @@ class UsvmPropertySearcher(
                         bindings = predicate.bindings.inputs,
                         generator = manifest.generator,
                     )
+                    retry?.bind(projection)
                     if (precondition != null) {
                         state.prependBooleanEntryPointGuard(
                             guard = precondition.method,
@@ -221,11 +224,7 @@ class UsvmPropertySearcher(
                 },
             )
             val candidate = firstViolation(manifest, capability, observer.violationStates) { projection }
-            val terminalFailure = classifyTerminalFailure(
-                manifest = manifest,
-                capability = capability,
-                analysis = analysis,
-            )
+            val terminalFailure = classifyTerminalFailure(manifest, capability, analysis)
             val runtimeDiagnostics = runtimeLimitations.diagnostics
             val searchResult = terminalFailure?.withCandidate(candidate)
                 ?: candidate
@@ -237,11 +236,12 @@ class UsvmPropertySearcher(
                     runtimeLimited = runtimeDiagnostics.isNotEmpty(),
                 )
 
+            val retryStatistics = retry?.snapshot()
             searchResult.copy(
                 diagnostics = (searchResult.diagnostics + runtimeDiagnostics + completionDiagnostics).distinct(),
                 completedInputs = completedInputs.toList(),
                 omittedCompletedInputs = omittedCompletedInputs,
-                solverStatistics = runtimeLimitations.solverChecks.snapshot(machineOptions),
+                solverStatistics = runtimeLimitations.solverChecks.snapshot(machineOptions, retryStatistics),
             )
         }
     }

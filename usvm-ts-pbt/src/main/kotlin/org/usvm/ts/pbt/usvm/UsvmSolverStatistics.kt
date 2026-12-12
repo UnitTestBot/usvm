@@ -17,6 +17,7 @@ data class UsvmSolverStatistics(
     val failedChecks: Long,
     val unresolvedPredicates: Long,
     val firstUnresolved: UsvmUnresolvedPredicate?,
+    val inputRetries: UsvmInputRetryStatistics? = null,
 )
 
 /** Half-open interval of zero-based SMT checks for the first unresolved predicate, possibly empty. */
@@ -59,7 +60,7 @@ internal class SolverChecks {
         }
     }
 
-    fun snapshot(options: UMachineOptions) = UsvmSolverStatistics(
+    fun snapshot(options: UMachineOptions, retries: UsvmInputRetryStatistics? = null) = UsvmSolverStatistics(
         backend = options.solverType.name,
         timeoutMillis = options.solverTimeout.inWholeMilliseconds,
         checks = total,
@@ -69,5 +70,6 @@ internal class SolverChecks {
         failedChecks = failures,
         unresolvedPredicates = unresolvedPredicates,
         firstUnresolved = firstUnresolved,
+        inputRetries = retries,
     )
 }

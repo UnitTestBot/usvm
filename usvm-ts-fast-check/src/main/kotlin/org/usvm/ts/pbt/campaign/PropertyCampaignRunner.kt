@@ -31,6 +31,7 @@ import org.usvm.ts.pbt.observation.PropertyObservationRequest
 import org.usvm.ts.pbt.observation.PropertyObservationSource
 import org.usvm.ts.pbt.usvm.UsvmCompletedInput
 import org.usvm.ts.pbt.usvm.UsvmCoverageFeedback
+import org.usvm.ts.pbt.usvm.UsvmInputHints
 import org.usvm.ts.pbt.usvm.UsvmPropertySearchResult
 import org.usvm.ts.pbt.usvm.UsvmPropertySearchStatus
 import org.usvm.ts.pbt.usvm.UsvmPropertySearcher
@@ -91,6 +92,7 @@ class PropertyCampaignRunner(
         completedInputLimit: Int = 0,
         statementCoverageFeedback: Boolean = false,
         maxApproachReroutesPerGoal: Int? = null,
+        maxInputRetries: Int = 0,
     ): PropertyCampaignArtifact = runArtifact(
         property = property,
         mode = mode,
@@ -101,6 +103,7 @@ class PropertyCampaignRunner(
         completedInputLimit = completedInputLimit,
         statementCoverageFeedback = statementCoverageFeedback,
         maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
+        maxInputRetries = maxInputRetries,
         externalDeadlineEpochMillis = null,
         publicationReserveMillis = 0,
     )
@@ -116,6 +119,7 @@ class PropertyCampaignRunner(
         completedInputLimit: Int = 0,
         statementCoverageFeedback: Boolean = false,
         maxApproachReroutesPerGoal: Int? = null,
+        maxInputRetries: Int = 0,
         externalDeadlineEpochMillis: Long?,
         publicationReserveMillis: Long = 0,
     ): PropertyCampaignArtifact {
@@ -129,6 +133,9 @@ class PropertyCampaignRunner(
         }
         validateControls(mode, configuration, validationReserveMillis, pbtAllocationMillis)
         val guided = mode == PropertyCampaignMode.COVERAGE_FEEDBACK
+        require(maxInputRetries in 0..UsvmInputHints.MAX_RETRIES && (guided || maxInputRetries == 0)) {
+            "Input retries require coverage feedback and a limit between 0 and ${UsvmInputHints.MAX_RETRIES}"
+        }
         if (maxApproachReroutesPerGoal != null) {
             require(guided && maxApproachReroutesPerGoal >= 0) {
                 "An approach limit must be non-negative and requires coverage-feedback mode"
@@ -164,6 +171,7 @@ class PropertyCampaignRunner(
             completedInputLimit = completedInputLimit,
             statementCoverageFeedback = statementCoverageFeedback,
             maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
+            maxInputRetries = maxInputRetries,
             result = PropertyCampaignResult(
                 propertyId = property.id,
                 mode = mode,
@@ -240,6 +248,9 @@ class PropertyCampaignRunner(
                 feedback = if (guided) {
                     UsvmCoverageFeedback(
                         initialCoverage = concrete?.coverage,
+                        inputHints = concrete?.observations?.takeIf { maxInputRetries > 0 }?.let {
+                            UsvmInputHints.fromObservations(it, limit = maxInputRetries)
+                        },
                         nativeReplay = requireNotNull(inputReplays)::replayForGuidance,
                         includeStatements = statementCoverageFeedback,
                         maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,

@@ -31,6 +31,7 @@ internal data class CampaignFileRequest(
     val publicationReserveMillis: Long = 0,
     val statementCoverageFeedback: Boolean = false,
     val maxApproachReroutesPerGoal: Int? = null,
+    val maxInputRetries: Int = 0,
     val solverType: SolverType = SolverType.YICES,
     val solverTimeoutMillis: Long? = null,
 ) {
@@ -70,6 +71,7 @@ internal fun runCampaignFile(
         publicationReserveMillis = request.publicationReserveMillis,
         statementCoverageFeedback = request.statementCoverageFeedback,
         maxApproachReroutesPerGoal = request.maxApproachReroutesPerGoal,
+        maxInputRetries = request.maxInputRetries,
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)
