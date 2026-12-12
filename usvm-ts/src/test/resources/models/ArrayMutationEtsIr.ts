@@ -109,6 +109,49 @@ export class ArrayMutationEtsIr {
         return values[0] * 100 + values[1] * 10 + values[2];
     }
 
+    concatOwnSlots(): any[] {
+        const left: any[] = [7, undefined];
+        const other: any[] = [9, undefined];
+        delete left[1];
+        delete other[0];
+
+        return left.concat(other, left);
+    }
+
+    concatTooManyArguments(): number[] {
+        return [1].concat([2], [3], [4]);
+    }
+
+    concatScalar(): number[] {
+        return [1].concat([2], 3);
+    }
+
+    concatUnknownArgument(other: number[]): number[] {
+        return [1].concat([2], other);
+    }
+
+    concatIncompatibleStorage(): any[] {
+        return [1].concat([true]);
+    }
+
+    concatExplicitUndefined(): any[] {
+        return [1].concat([2], undefined);
+    }
+
+    concatAtCapacity(): number {
+        const values = [1, 2, 3, 4, 5, 6, 7, 8];
+
+        const result = values.concat(values);
+
+        return result.length === 16 && result[7] === 8 && result[8] === 1 && result[15] === 8 ? 1 : 0;
+    }
+
+    concatOversize(): number[] {
+        const values = [1, 2, 3, 4, 5, 6, 7, 8];
+
+        return values.concat(values, [9]);
+    }
+
     concatDense(values: number[], other: number[]): number {
         const result = values.concat(other);
         return result.length * 10000

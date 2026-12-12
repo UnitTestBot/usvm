@@ -64,6 +64,7 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
                     setOf("ts.array.reverse")
                 }
 
+                "concatSparseAlias", "concatSearchResults", "concatArgumentOrder" -> setOf("ts.array.concat")
                 "spreadLiteralSlice", "spreadSparseSlice" -> setOf("ts.array.slice")
                 "unshiftHoles", "unshiftSeveralHoles", "unshiftNoItems" -> setOf("ts.array.unshift")
                 else -> emptySet()
@@ -222,6 +223,7 @@ class SparseArrayIteratorSourceTest : TsMethodTestRunner() {
     private fun method(name: String): EtsMethod = getMethod(methodName = name, className = "SparseArrayIteratorSource")
 
     private val supportedMethods = listOf(
+        "concatSparseAlias", "concatSearchResults", "concatArgumentOrder",
         "literalHoles", "newArrayHoles", "deletedSlot", "rewriteDeletedSlot", "movesPreserveHoles",
         "shiftMissingFirstSlot", "truncateAndMoveHoles", "destructureHoles", "forOfHoles", "liveDelete",
         "sourceObjectLookalike", "reverseAsymmetricHoles", "unshiftHoles", "fillAllHoles",

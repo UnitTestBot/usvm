@@ -249,21 +249,32 @@ export class ArrayModels {
         return result;
     }
 
-    static concat(receiver: any[], other: any[]): any[] {
-        const receiverLength = receiver.length;
-        const otherLength = other.length;
-        const result = ArrayModelPrimitives.allocateLike(receiver, receiverLength + otherLength);
+    static concat(receiver: any[], first: any[], second: any[] | undefined): any[] {
+        const firstOffset = receiver.length;
+        const secondOffset = firstOffset + first.length;
+        const length = second === undefined ? secondOffset : secondOffset + second.length;
+        const result = ArrayModelPrimitives.allocateLike(receiver, length);
+
+        ArrayModels.copyOwnSlots(receiver, result, 0);
+        ArrayModels.copyOwnSlots(first, result, firstOffset);
+        if (second !== undefined) {
+            ArrayModels.copyOwnSlots(second, result, secondOffset);
+        }
+
+        return result;
+    }
+
+    private static copyOwnSlots(source: any[], result: any[], offset: number): void {
+        ArrayModelPrimitives.prepareOwnSlots(source);
+        const length = source.length;
         let index = 0;
-        while (index < receiverLength) {
-            result[index] = receiver[index];
+        while (index < length) {
+            if (ArrayModelPrimitives.hasOwnSlot(source, index)) {
+                result[offset + index] = source[index];
+            }
+
             index++;
         }
-        let otherIndex = 0;
-        while (otherIndex < otherLength) {
-            result[receiverLength + otherIndex] = other[otherIndex];
-            otherIndex++;
-        }
-        return result;
     }
 
     private static normalizeRelativeIndex(fromIndex: number, length: number): number {

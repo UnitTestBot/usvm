@@ -234,6 +234,44 @@ export class SparseArrayIteratorSource {
         return copy.length === 3 && copy[0] === 7 && copy[1] === undefined && copy[2] === 11 ? 1 : 0;
     }
 
+    static concatSparseAlias(): number {
+        const left = [7, 8];
+        const right = [9, 10];
+        delete left[1];
+        delete right[0];
+
+        const copy = left.concat(right, left);
+        copy[0] = 11;
+        right[1] = 12;
+
+        return left[0] === 7 && copy.length === 6 && copy[0] === 11 &&
+            copy[1] === undefined && copy[2] === undefined && copy[3] === 10 &&
+            copy[4] === 7 && copy[5] === undefined ? 1 : 0;
+    }
+
+    static concatArgumentOrder(): number {
+        const receiver = [1];
+
+        const result = receiver.concat([receiver[0] = 2], [receiver[0] = 3]);
+
+        return receiver[0] === 3 && result.length === 3 &&
+            result[0] === 3 && result[1] === 2 && result[2] === 3 ? 1 : 0;
+    }
+
+    static concatSearchResults(): number {
+        const left: number[] = [];
+        const own: number[] = [];
+        const right: number[] = [];
+        own.push(2);
+        right.push(3);
+
+        const prefix = left.concat(own);
+        const result = prefix.concat(own, right);
+
+        return prefix.length === 1 && prefix[0] === 2 && result.length === 3 &&
+            result[0] === 2 && result[1] === 2 && result[2] === 3 ? 1 : 0;
+    }
+
     static unknownCopiedStorage(input: number[]): number {
         return [...input.slice()].length;
     }
