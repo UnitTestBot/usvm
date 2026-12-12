@@ -4,9 +4,9 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { executeProperty } from '../src/execute-property.js';
+import { executeProperty, invokePropertyOnce } from '../src/execute-property.js';
 import { encodeJsValue, ProtocolError } from '../src/js-value.js';
-import { validateInputExportRequest } from '../src/input-export.js';
+import { InputExportRecorder, validateInputExportRequest } from '../src/input-export.js';
 
 const source = `export async function delayed(value: number): Promise<boolean> {
   await new Promise(resolve => setTimeout(resolve, 100)); return true;
@@ -23,26 +23,31 @@ function request(sourceRoot: string) {
 }
 
 test('a late asynchronous outcome cannot rewrite the already published input receipt', async () => {
-  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'usvm-input-export-')));
-  try {
-    await writeFile(path.join(directory, 'properties.ts'), source);
+  const base = request('/unused');
+  const options = { ...base.inputExportRequest, recordInputTiming: true };
+  const recorder = new InputExportRecorder(base.manifest.propertyId, options, performance.now());
+  let finish!: (result: boolean) => void;
+  const pending = new Promise<boolean>(resolve => { finish = resolve; });
+  const predicate = { executionKind: 'async' as const, invoke: () => pending };
 
-    const base = request(directory);
-    const timed = { ...base, inputExportRequest: { ...base.inputExportRequest, recordInputTiming: true } };
+  // Publish while the invocation is pending, independent of fast-check's timeout scheduling.
+  const invocation = invokePropertyOnce([1], predicate, undefined, undefined, 'generation', undefined, undefined, recorder);
+  const receipt = recorder.result;
 
-    const result = (await executeProperty(timed)).result;
-    const receipt = result.inputExport;
+  assert.equal(receipt.pendingInvocations, 1);
+  assert.equal(receipt.records[0]?.outcome, 'pending');
+  assert.equal(receipt.records[0]?.admittedAtMillis, undefined);
 
-    assert.equal(receipt?.pendingInvocations, 1);
-    assert.equal(receipt?.records[0]?.outcome, 'pending');
-    assert.equal(receipt?.records[0]?.admittedAtMillis, undefined);
-    await new Promise(resolve => setTimeout(resolve, 150));
-    assert.equal(receipt?.pendingInvocations, 1);
-    assert.equal(receipt?.records[0]?.outcome, 'pending');
-    assert.equal(receipt?.records[0]?.admittedAtMillis, undefined);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  finish(true);
+  await invocation;
+
+  const completed = recorder.result;
+  assert.equal(completed.pendingInvocations, 0);
+  assert.equal(completed.records[0]?.outcome, 'holds');
+  assert.ok(Number.isInteger(completed.records[0]?.admittedAtMillis));
+  assert.equal(receipt.pendingInvocations, 1);
+  assert.equal(receipt.records[0]?.outcome, 'pending');
+  assert.equal(receipt.records[0]?.admittedAtMillis, undefined);
 });
 
 test('input export rejects invalid wire bounds and source identities before loading the property', async () => {
