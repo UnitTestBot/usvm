@@ -6,8 +6,6 @@ import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.model.EtsStaticCallExpr
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
@@ -337,12 +335,10 @@ class TsEtsIrUnknownCallModelExecutionTest {
         }
 
         val machineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             exceptionsPropagation = true,
             timeout = Duration.INFINITE,
             stepsFromLastCovered = 3_500L,
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
         )
