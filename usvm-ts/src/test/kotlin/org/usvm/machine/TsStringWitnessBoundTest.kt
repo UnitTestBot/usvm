@@ -3,8 +3,6 @@ package org.usvm.machine
 import org.jacodb.ets.model.EtsScene
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
 import org.usvm.util.TsMethodTestRunner
@@ -33,8 +31,6 @@ class TsStringWitnessBoundTest : TsMethodTestRunner() {
         val method = getMethod(methodName = "lengthIs10001", className = "SymbolicStringInput")
         val maxStringLength = 10_001
         val machineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
         )
