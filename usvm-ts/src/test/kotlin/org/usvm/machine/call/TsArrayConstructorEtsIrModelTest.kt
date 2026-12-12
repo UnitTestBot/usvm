@@ -88,6 +88,55 @@ class TsArrayConstructorEtsIrModelTest {
     }
 
     @Test
+    fun `explicit full fill initializes sparse array fields in place`() {
+        val result = analyze(methodName = "fillTracker")
+
+        assertEquals(1.0, result.singleNumber())
+        assertTrue("ts.array.fill" in result.modelIds)
+    }
+
+    @Test
+    fun `full fill recognizes explicit and default bounds on sparse arrays`() {
+        val expectedResults = mapOf(
+            "fillWithCurrentLength" to 777.0,
+            "fillWithOmittedEnd" to 77.0,
+            "fillWithDefaultBounds" to 77.0,
+            "fillAtCapacity" to 77.0,
+        )
+
+        for ((methodName, expected) in expectedResults) {
+            val result = analyze(methodName = methodName)
+
+            assertEquals(expected, result.singleNumber(), methodName)
+            assertTrue("ts.array.fill" in result.modelIds, methodName)
+        }
+    }
+
+    @Test
+    fun `sparse partial fills and oversized fills remain residual`() {
+        val unsupported = listOf("fillFromOne", "fillWithShorterLength", "fillAboveCapacity")
+
+        for (methodName in unsupported) {
+            val result = analyze(methodName = methodName)
+            val last = result.events.last()
+
+            assertTrue(result.values.isEmpty(), methodName)
+            assertEquals("fill", last.callee.name, methodName)
+            assertEquals(TsUnknownCallFailureReason.PARTIAL_APPROXIMATION, last.failureReason, methodName)
+            assertEquals(TsUnknownCallOutcome.PATH_STOPPED, last.outcome, methodName)
+            assertTrue("ts.array.fill" !in result.modelIds, methodName)
+        }
+    }
+
+    @Test
+    fun `shadowed fill is not dispatched to the builtin model`() {
+        val result = analyze(methodName = "shadowedFill")
+
+        assertTrue(result.values.isEmpty())
+        assertTrue("ts.array.fill" !in result.modelIds)
+    }
+
+    @Test
     fun `shadowed Array function is not modeled as the global constructor`() {
         val result = analyze(methodName = "shadowedArrayIsNotModeled")
 
