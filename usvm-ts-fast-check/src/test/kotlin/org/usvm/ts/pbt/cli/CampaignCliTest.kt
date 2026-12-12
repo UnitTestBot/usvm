@@ -139,6 +139,36 @@ class CampaignCliTest {
     }
 
     @Test
+    fun `direct CLI accepts zero deferred replays only under a bounded priority queue`() {
+        val destination = directory.resolve("priority.json")
+        val guided = arguments(PropertyCampaignMode.COVERAGE_FEEDBACK, destination) + arrayOf(
+            "--pbt-allocation-ms", "1000", "--completed-input-limit", "8",
+        )
+        val priority = guided + "--prioritize-native-replay"
+        val limit = arrayOf("--max-deferred-native-replays", "0")
+
+        val parsed = parseCliOptions(priority + limit) as CliParseResult.Success
+
+        assertTrue(parsed.options.prioritizeNativeReplay)
+        assertEquals(0, parsed.options.maxDeferredNativeReplays)
+
+        val invalid = listOf(
+            guided + limit,
+            priority + arrayOf("--max-deferred-native-replays", "-1"),
+            arguments(PropertyCampaignMode.SYMBOLIC_ONLY, destination) + "--prioritize-native-replay",
+            arguments(PropertyCampaignMode.COVERAGE_FEEDBACK, destination) +
+                arrayOf("--pbt-allocation-ms", "1000", "--prioritize-native-replay"),
+        )
+        for (args in invalid) {
+            val run = runCli(args)
+
+            assertEquals(2, run.exitCode)
+            assertEquals("cli.argument.invalid", diagnosticCode(run))
+            assertFalse(Files.exists(destination))
+        }
+    }
+
+    @Test
     fun `completed direct controls with no finding return zero`() {
         val admittedSingleton = property().copy(
             inputs = listOf(PropertyInput(name = "value", domain = IntegerDomain(min = 20, max = 20))),

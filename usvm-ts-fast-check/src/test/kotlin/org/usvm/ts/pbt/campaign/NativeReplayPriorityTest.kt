@@ -21,6 +21,7 @@ import org.usvm.ts.pbt.usvm.UsvmCompletedInput
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -62,17 +63,7 @@ class NativeReplayPriorityTest {
 
     @Test
     fun `live goals and unfinished crossings run before the deferred queue without duplicate calls`() {
-        val calls = directory.resolve("calls")
-        val log = PropertyManifestJson.json.encodeToUtf8SafeString(calls.toString())
-        directory.resolve(MODULE).writeText(
-            """
-            import { appendFileSync } from 'node:fs';
-            export function holds(value: number): boolean {
-                appendFileSync($log, String(value) + '\n');
-                return true;
-            }
-            """.trimIndent()
-        )
+        val calls = recordPassingCalls()
         val collector = collector()
         val inputs = listOf(completion(value = 1), completion(value = 2), completion(value = 3), completion(value = 1))
         inputs.forEach(collector::captureForValidation)
@@ -89,6 +80,88 @@ class NativeReplayPriorityTest {
         assertEquals(listOf(0, 3), collector.queue.last().inputIndices)
         assertEquals(3, collector.replays.size)
         assertTrue(collector.replays.all { it.admittedCoverage != null })
+        assertTrue(collector.queue.all { it.deferredReplay == null })
+    }
+
+    @Test
+    fun `the limit charges one new transition and preserves cached checks on both sides of a skip`() {
+        val calls = recordPassingCalls()
+        val collector = collector(maxDeferredNativeReplays = 1)
+        val inputs = listOf(
+            completion(value = 1),
+            completion(value = 2),
+            completion(value = 3),
+            completion(value = 4),
+            completion(value = 4),
+            completion(value = 5),
+        )
+
+        collector.replayForGuidance(inputs[1].inputs)
+        collector.replayCrossedGoal(inputs[2].inputs, inputs)
+        collector.collect(inputs, newTransitionInputs = setOf(3))
+        collector.collect(inputs)
+
+        assertEquals(listOf("2", "2", "3", "3", "4", "4"), calls.readLines())
+        assertEquals(listOf(1, 3, 0, 2, 5), collector.queue.map { it.inputIndices.first() })
+        assertEquals(listOf(3, 4), collector.queue[1].inputIndices)
+        assertEquals(listOf(0, 1, null, 2, null), collector.queue.map { it.replayIndex })
+        val skipped = DeferredNativeReplay.SKIPPED_BY_LIMIT
+        val attempted = DeferredNativeReplay.ATTEMPTED
+        assertEquals(listOf(null, attempted, skipped, null, skipped), collector.queue.map { it.deferredReplay })
+        assertEquals(3, collector.replays.size)
+        assertTrue(collector.replays.all { it.admittedCoverage != null })
+        assertFalse(collector.timedOut)
+        assertNull(collector.diagnostic)
+    }
+
+    @Test
+    fun `a zero limit still checks fault and conflicting predictions exactly once`() {
+        val calls = recordPassingCalls()
+        val collector = collector(maxDeferredNativeReplays = 0)
+        val passing = completion(value = 1)
+        val fault = completion(value = 2).copy(expectedOutcome = WitnessOracleOutcome.FALSE)
+        val conflict = passing.copy(expectedOutcome = WitnessOracleOutcome.THREW)
+
+        collector.collect(listOf(passing, fault, conflict, completion(value = 3)))
+
+        assertEquals(listOf("1", "1", "2", "2"), calls.readLines())
+        assertEquals(listOf(0, 2), collector.queue.first().inputIndices)
+        assertEquals(listOf(0, 1, null), collector.queue.map { it.replayIndex })
+        assertTrue(collector.queue.take(2).all { it.deferredReplay == null })
+        assertEquals(DeferredNativeReplay.SKIPPED_BY_LIMIT, collector.queue.last().deferredReplay)
+        assertTrue(collector.replays.all { it.replay.diagnostic == "symbolic.native.oracle-mismatch" })
+        assertTrue(collector.replays.all { it.admittedCoverage == null })
+        assertFalse(collector.timedOut)
+    }
+
+    @Test
+    fun `an unsuccessful new check spends one attempt without adding coverage`() {
+        val source = directory.resolve(MODULE)
+        source.writeText("export function holds(value: number): boolean { return true; }")
+        val collector = collector(maxDeferredNativeReplays = 1)
+        source.writeText("export function holds(value: number): boolean { return false; }")
+
+        collector.collect(listOf(completion(value = 1), completion(value = 2)))
+
+        assertEquals(DeferredNativeReplay.ATTEMPTED, collector.queue.first().deferredReplay)
+        assertEquals(DeferredNativeReplay.SKIPPED_BY_LIMIT, collector.queue.last().deferredReplay)
+        assertNull(collector.queue.last().replayIndex)
+        assertNull(collector.replays.single().admittedCoverage)
+        assertNotNull(collector.diagnostic)
+        assertFalse(collector.timedOut)
+    }
+
+    @Test
+    fun `a real timeout before any attempt is not a limit skip`() {
+        val calls = recordPassingCalls()
+        val collector = collector(timeoutMillis = 1, maxDeferredNativeReplays = 1)
+
+        collector.collect(listOf(completion(value = 1), completion(value = 2)))
+
+        assertTrue(collector.timedOut)
+        assertTrue(collector.replays.isEmpty())
+        assertTrue(collector.queue.all { it.replayIndex == null && it.deferredReplay == null })
+        assertFalse(calls.exists())
     }
 
     @Test
@@ -109,6 +182,15 @@ class NativeReplayPriorityTest {
 
     @Test
     fun `a predicted fault bypasses optional goal replay and reuses only the confirmed original`() {
+        verifyOriginalReuse(maxDeferredNativeReplays = null)
+    }
+
+    @Test
+    fun `zero deferred checks preserve the original confirmation without an extra operation`() {
+        verifyOriginalReuse(maxDeferredNativeReplays = 0)
+    }
+
+    private fun verifyOriginalReuse(maxDeferredNativeReplays: Int?) {
         val root = testResourcesRoot().resolve("properties/campaign")
         val property = property().copy(
             predicate = TypeScriptEntryPoint(module = "GuidedProperties.ts", exportName = "branchDifferent"),
@@ -129,10 +211,19 @@ class NativeReplayPriorityTest {
             pbtAllocationMillis = 15_000,
             completedInputLimit = 8,
             prioritizeNativeReplay = true,
+            maxDeferredNativeReplays = maxDeferredNativeReplays,
             shrinkWitness = false,
         )
         artifact.write(file)
-        val result = PropertyCampaignArtifact.read(file).result
+        val saved = PropertyCampaignArtifact.read(file)
+        val result = saved.result
+
+        assertEquals(maxDeferredNativeReplays, saved.maxDeferredNativeReplays)
+        if (maxDeferredNativeReplays == null) {
+            val json = file.readText()
+            assertFalse(json.contains("maxDeferredNativeReplays"))
+            assertFalse(json.contains("deferredReplay"))
+        }
 
         val symbolic = assertNotNull(result.symbolic)
         val trace = assertNotNull(symbolic.edgeGuidance)
@@ -144,6 +235,7 @@ class NativeReplayPriorityTest {
         assertTrue(result.confirmedViolation)
         val entry = assertNotNull(result.nativeReplayQueue).first()
         assertEquals(NativeReplayPriority.FAULT, entry.priority)
+        assertNull(entry.deferredReplay)
         val receipt = result.symbolicInputReplays[assertNotNull(entry.replayIndex)]
         assertEquals(symbolic.inputs, receipt.candidate.inputs)
         assertEquals(0L, receipt.elapsedMillis)
@@ -259,7 +351,25 @@ class NativeReplayPriorityTest {
         expectedOutcome = WitnessOracleOutcome.HOLDS,
     )
 
-    private fun collector(timeoutMillis: Long = 30_000) = SymbolicInputReplayCollector(
+    private fun recordPassingCalls(): Path {
+        val calls = directory.resolve("calls")
+        val log = PropertyManifestJson.json.encodeToUtf8SafeString(calls.toString())
+        directory.resolve(MODULE).writeText(
+            """
+            import { appendFileSync } from 'node:fs';
+            export function holds(value: number): boolean {
+                appendFileSync($log, String(value) + '\n');
+                return true;
+            }
+            """.trimIndent()
+        )
+        return calls
+    }
+
+    private fun collector(
+        timeoutMillis: Long = 30_000,
+        maxDeferredNativeReplays: Int? = null,
+    ) = SymbolicInputReplayCollector(
         property = property(),
         backend = FastCheckBackend(sourceRoots = listOf(directory)),
         root = directory.toRealPath(),
@@ -269,6 +379,7 @@ class NativeReplayPriorityTest {
         validationReserveMillis = 0,
         limit = 8,
         prioritizeNativeReplay = true,
+        maxDeferredNativeReplays = maxDeferredNativeReplays,
     )
 
     private fun property() = PropertyDefinition(

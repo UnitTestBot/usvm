@@ -90,7 +90,8 @@ hit can confirm the goal. Inspect `symbolicGoalReplays` separately from complete
 ### Native replay order
 
 For a `COVERAGE_FEEDBACK` campaign with positive `completedInputLimit`, set
-`prioritizeNativeReplay: true` in the campaign file or pass the corresponding `runArtifact` argument.
+`prioritizeNativeReplay: true` in the campaign file, use `--prioritize-native-replay` on the command line,
+or pass the corresponding `runArtifact` argument.
 Omitting it keeps eager validation of passing completions.
 
 In priority mode a passing completion triggers live replay only when it crosses an available exact goal.
@@ -115,6 +116,26 @@ For both scheduling modes, `recordedAtMillis` gives the time since campaign star
 available. It includes the concrete prefix and search. For a reused original it includes the full confirmation,
 including any reduction. Use this field for chronological comparisons and `elapsedMillis` for each replay's cost.
 Older artifacts have no queue or recording time. Rebuild Kotlin clients for the new optional fields.
+
+### Limit on deferred native checks
+
+In priority mode, set `maxDeferredNativeReplays` on the campaign file or runner, or pass
+`--max-deferred-native-replays N`. The default leaves the queue unlimited within the existing deadline
+and capture limit. Zero disables new post-search checks for inputs predicted to pass.
+Negative values and limits outside priority mode are rejected.
+
+Each distinct uncached input with only `HOLDS` predictions spends one attempt, including a failed check.
+Live goal checks, unfinished crossings, original witness confirmation and inputs with any predicted
+violation or conflicting predictions remain outside this allowance. Cached receipts stay available
+even after the allowance runs out.
+
+With an explicit limit, the artifact records `maxDeferredNativeReplays`. Inspect each
+`result.nativeReplayQueue` entry's optional `deferredReplay` field.
+
+* `ATTEMPTED` records a charged check. Follow `replayIndex` to inspect its actual outcome.
+* `SKIPPED_BY_LIMIT` has no receipt and contributes no coverage. A skip alone leaves the campaign
+  stop reason and exit code unchanged.
+* An absent field means no limit decision was recorded. A deadline can still leave work unchecked.
 
 ### Symbolic solver controls for campaign files
 

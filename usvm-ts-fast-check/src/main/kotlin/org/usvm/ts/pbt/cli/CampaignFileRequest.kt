@@ -33,6 +33,7 @@ internal data class CampaignFileRequest(
     val solverType: SolverType = SolverType.YICES,
     val solverTimeoutMillis: Long? = null,
     val prioritizeNativeReplay: Boolean = false,
+    val maxDeferredNativeReplays: Int? = null,
 ) {
     fun machineOptions(): UMachineOptions {
         val options = UMachineOptions(
@@ -70,6 +71,7 @@ internal fun runCampaignFile(
         publicationReserveMillis = request.publicationReserveMillis,
         statementCoverageFeedback = request.statementCoverageFeedback,
         prioritizeNativeReplay = request.prioritizeNativeReplay,
+        maxDeferredNativeReplays = request.maxDeferredNativeReplays,
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)

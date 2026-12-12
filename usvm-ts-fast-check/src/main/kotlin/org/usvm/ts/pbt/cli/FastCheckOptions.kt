@@ -42,6 +42,8 @@ internal data class CliOptions(
     val pbtAllocationMillis: Long? = null,
     val shrinkWitness: Boolean = true,
     val completedInputLimit: Int = 0,
+    val prioritizeNativeReplay: Boolean = false,
+    val maxDeferredNativeReplays: Int? = null,
 )
 
 internal class CliUsageException(
@@ -135,6 +137,16 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
         help = "Maximum completed symbolic inputs to verify natively; defaults to disabled",
     ).int().default(0)
 
+    private val prioritizeNativeReplay by option(
+        "--prioritize-native-replay",
+        help = "Prioritize native confirmation and live goals in COVERAGE_FEEDBACK with a positive capture limit",
+    ).flag()
+
+    private val maxDeferredNativeReplays by option(
+        "--max-deferred-native-replays",
+        help = "Limit new passing-input checks after search (zero allowed). Requires --prioritize-native-replay",
+    ).int()
+
     private val noShrinking by option(
         "--no-shrinking",
         help = "Disable native candidate reduction; requires --mode",
@@ -185,6 +197,8 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
             pbtAllocationMillis = pbtAllocationMillis,
             shrinkWitness = !noShrinking,
             completedInputLimit = completedInputLimit,
+            prioritizeNativeReplay = prioritizeNativeReplay,
+            maxDeferredNativeReplays = maxDeferredNativeReplays,
         )
     }
 
@@ -218,12 +232,15 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
 
     private fun requireCampaignControls() {
         val hasCampaignDetails = artifactFile != null || validationReserveMillis != null ||
-            pbtAllocationMillis != null || noShrinking || completedInputLimit != 0
+            pbtAllocationMillis != null || noShrinking || completedInputLimit != 0 ||
+            prioritizeNativeReplay || maxDeferredNativeReplays != null
         val reserve = validationReserveMillis
         val allocation = pbtAllocationMillis
         val twoPhase = mode == PropertyCampaignMode.SEQUENTIAL || mode == PropertyCampaignMode.COVERAGE_FEEDBACK
         val invalidAllocation = allocation != null && (!twoPhase || allocation !in 1 until timeoutMillis)
         val missingAllocation = mode == PropertyCampaignMode.COVERAGE_FEEDBACK && allocation == null
+        val invalidPriority = mode != PropertyCampaignMode.COVERAGE_FEEDBACK || completedInputLimit <= 0
+        val maximum = maxDeferredNativeReplays
         val error = when {
             mode == null && hasCampaignDetails -> CliUsageException(
                 code = FastCheckDiagnosticCode.CLI_CAMPAIGN_MODE_REQUIRED,
@@ -246,6 +263,16 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
                     message = "--completed-input-limit must be non-negative and requires a symbolic campaign mode",
                     path = "completedInputLimit",
                 )
+            prioritizeNativeReplay && invalidPriority -> CliUsageException(
+                code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
+                message = "--prioritize-native-replay requires COVERAGE_FEEDBACK and positive --completed-input-limit",
+                path = "prioritizeNativeReplay",
+            )
+            maximum != null && (!prioritizeNativeReplay || maximum < 0) -> CliUsageException(
+                code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
+                message = "--max-deferred-native-replays must be non-negative and requires --prioritize-native-replay",
+                path = "maxDeferredNativeReplays",
+            )
             invalidAllocation || missingAllocation -> CliUsageException(
                 code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
                 message = "COVERAGE_FEEDBACK requires --pbt-allocation-ms between 1 and the total timeout; " +
