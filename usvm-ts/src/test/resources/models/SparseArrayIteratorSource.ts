@@ -222,9 +222,20 @@ export class SparseArrayIteratorSource {
         return [...values][0];
     }
 
-    static unknownCopiedStorage(): number {
+    static spreadLiteralSlice(): number {
         const values = [7, 11].slice();
-        return [...values].length;
+        const copy = [...values];
+        return copy.length === 2 && copy[0] === 7 && copy[1] === 11 ? 1 : 0;
+    }
+
+    static spreadSparseSlice(): number {
+        const values = [9, 7, , 11].slice(1);
+        const copy = [...values];
+        return copy.length === 3 && copy[0] === 7 && copy[1] === undefined && copy[2] === 11 ? 1 : 0;
+    }
+
+    static unknownCopiedStorage(input: number[]): number {
+        return [...input.slice()].length;
     }
 
     static fillAllHoles(): number {
