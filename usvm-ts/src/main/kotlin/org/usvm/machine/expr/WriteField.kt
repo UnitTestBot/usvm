@@ -256,7 +256,7 @@ fun TsContext.assignToInstanceField(
 
         else -> when (val etsField = resolveEtsField(instanceLocal, field, hierarchy)) {
             is TsResolutionResult.Empty -> unresolvedSort
-            is TsResolutionResult.Unique -> typeToSort(etsField.property.type)
+            is TsResolutionResult.Unique -> declaredFieldSort(etsField.property, hierarchy)
             is TsResolutionResult.Ambiguous -> resolveAmbiguousFieldSort(
                 scope = scope,
                 instance = unwrappedInstance,
