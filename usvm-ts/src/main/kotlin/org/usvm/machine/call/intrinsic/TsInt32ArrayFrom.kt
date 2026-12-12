@@ -56,21 +56,24 @@ internal fun EtsMethod.isNativeInt32ArrayFrom(source: EtsLocal, callee: EtsMetho
 internal object TsInt32ArrayFrom : TsUnknownCallModel {
     override val id = "ts.int32Array.from"
     override val target = TsUnknownCallTarget(
-        methodName = "from",
+        methodName = "%int32Array.from",
         failureReason = TsUnknownCallFailureReason.PARTIAL_APPROXIMATION,
     )
 
-    override fun residualPolicy(state: TsState, call: TsUnknownCall): TsResidualCallPolicy? {
+    // Only the lookup key changes. Ordinary Array.from and user methods keep their original target.
+    fun canonicalModelCall(state: TsState, call: TsUnknownCall): TsUnknownCall? {
+        if (call.callee.name != "from" || call.failureReason != target.failureReason) return null
+
         val source = call.receiver?.source as? EtsLocal ?: return null
         if (!state.lastEnteredMethod.isNativeInt32ArrayFrom(source, call.callee)) return null
 
-        return TsResidualCallPolicy.STOP_PATH
+        return call.copy(callee = call.callee.copy(name = target.methodName))
     }
 
-    override fun apply(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? {
-        val source = call.receiver?.source as? EtsLocal ?: return null
-        if (!state.lastEnteredMethod.isNativeInt32ArrayFrom(source, call.callee)) return null
+    override fun residualPolicy(state: TsState, call: TsUnknownCall): TsResidualCallPolicy =
+        TsResidualCallPolicy.STOP_PATH
 
+    override fun apply(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? {
         val array = call.arguments.singleOrNull()?.resolved as? UConcreteHeapRef ?: return null
         val numbers = state.denseNumbers(array) ?: return null
 
