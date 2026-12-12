@@ -5,8 +5,6 @@ import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.model.EtsStmt
 import org.usvm.CoverageZone
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachine
 import org.usvm.UMachineOptions
@@ -83,10 +81,7 @@ data class TsMachineAnalysisResult(
 /** Symbolically executes TypeScript entry points with shared coverage guidance. */
 class TsMachine(
     scene: EtsScene,
-    override val options: UMachineOptions = UMachineOptions(
-        solverType = SolverType.YICES,
-        pathSelectionStrategies = listOf(PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM),
-    ),
+    override val options: UMachineOptions = UMachineOptions(),
     private val tsOptions: TsOptions,
     private val machineObserver: UMachineObserver<TsState>? = null,
     private val observer: TsInterpreterObserver? = null,

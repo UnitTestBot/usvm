@@ -11,7 +11,7 @@ import java.util.stream.Stream
 import kotlin.time.Duration.Companion.milliseconds
 
 annotation class Options(
-    val strategies: Array<PathSelectionStrategy>,
+    val strategies: Array<PathSelectionStrategy> = [],
     val combinationStrategy: PathSelectorCombinationStrategy = PathSelectorCombinationStrategy.INTERLEAVED,
     val stopOnCoverage: Int = 100,
     val timeout: Long = 20_000,
@@ -22,7 +22,7 @@ annotation class Options(
 
 @ParameterizedTest
 @ArgumentsSource(MachineOptionsArgumentsProvider::class)
-annotation class UsvmTest(val options: Array<Options>)
+annotation class UsvmTest(val options: Array<Options> = [Options()])
 
 class MachineOptionsArgumentsProvider : ArgumentsProvider, AnnotationConsumer<UsvmTest> {
 
@@ -34,9 +34,11 @@ class MachineOptionsArgumentsProvider : ArgumentsProvider, AnnotationConsumer<Us
 
     override fun accept(t: UsvmTest?) {
         requireNotNull(t)
+        val defaults = UMachineOptions()
+
         options = t.options.map {
-            UMachineOptions(
-                pathSelectionStrategies = it.strategies.toList(),
+            defaults.copy(
+                pathSelectionStrategies = it.strategies.toList().ifEmpty { defaults.pathSelectionStrategies },
                 pathSelectorCombinationStrategy = it.combinationStrategy,
                 stopOnCoverage = it.stopOnCoverage,
                 timeout = it.timeout.milliseconds,

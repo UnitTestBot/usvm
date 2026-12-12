@@ -7,8 +7,6 @@ import org.jacodb.ets.utils.DEFAULT_ARK_CLASS_NAME
 import org.jacodb.ets.utils.DEFAULT_ARK_METHOD_NAME
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.StepScope
 import org.usvm.UMachineOptions
@@ -69,10 +67,8 @@ class TsModuleInitializationTest : TsMethodTestRunner() {
             }
         }
         val options = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             timeout = 5.seconds,
-            solverType = SolverType.YICES,
             throwExceptionOnStepFailure = true,
         )
 
@@ -107,10 +103,8 @@ class TsModuleInitializationTest : TsMethodTestRunner() {
         val method = target.methods.single { it.name == "read" }
         val owner = failedScene.projectClasses.single { it.name == DEFAULT_ARK_CLASS_NAME }
         val options = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             timeout = 5.seconds,
-            solverType = SolverType.YICES,
             throwExceptionOnStepFailure = true,
         )
 

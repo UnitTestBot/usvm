@@ -3,7 +3,6 @@ package org.usvm.samples.casts
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.CoverageZone
-import org.usvm.PathSelectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.samples.JavaMethodTestRunner
 import org.usvm.test.util.checkers.eq
@@ -67,7 +66,7 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
         )
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.BFS], coverageZone = CoverageZone.TRANSITIVE)])
+    @UsvmTest([Options(coverageZone = CoverageZone.TRANSITIVE)])
     fun testVirtualCallWithoutOneInheritorInverse(options: UMachineOptions) = withOptions(options) {
         checkDiscoveredProperties(
             InstanceOfExample::virtualCallWithoutOneInheritorInverse,
@@ -99,9 +98,22 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
         )
     }
 
+    @Test
+    fun `compatible array elements share an object until one cell is overwritten`() {
+        checkThisAndParamsMutations(
+            InstanceOfExample::replaceSharedElement,
+            eq(1),
+            { _, base, derived, _, baseAfter, derivedAfter, result ->
+                val sharedBefore = base !== derived && base.single() != null && base.single() === derived.single()
+                val clearedAfter = derivedAfter.single() == null && baseAfter.single() === result
+
+                sharedBefore && clearedAfter && result is CastClassFirstSucc
+            },
+            checkMode = CheckMode.MATCH_EXECUTIONS,
+        )
+    }
 
     @Test
-    @Disabled("java.lang.ArrayStoreException: java.lang.Object. Support connection between array and element type")
     fun testInstanceOfAsPartOfInternalExpressions() {
         checkDiscoveredProperties(
             InstanceOfExample::instanceOfAsPartOfInternalExpressions,
@@ -130,6 +142,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
 
                 !and && !or && r == 3
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressions(input)
+            }),
         )
     }
 
@@ -162,6 +177,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
 
                 and && or && r == 3
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressionsCastClass(input)
+            }),
         )
     }
 
@@ -191,6 +209,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
                 val o1isFirst = o[1].isInstanceOfArray<CastClassFirstSucc>()
                 r == 4 && !o0isSecond && !o1isFirst
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressionsXor(input)
+            }),
         )
     }
 
@@ -220,6 +241,9 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
                 val o1isFirst = o[1].isInstanceOfArray<CastClassFirstSucc>()
                 r == 4 && !o0isSecond && o1isFirst
             },
+            invariants = arrayOf({ example, input, result ->
+                result == example.instanceOfAsPartOfInternalExpressionsXorInverse(input)
+            }),
         )
     }
 

@@ -18,7 +18,6 @@ import org.jacodb.ets.utils.callExpr
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.junit.jupiter.api.Test
 import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UBoolSort
 import org.usvm.UConcreteHeapRef
@@ -908,22 +907,21 @@ class TsUnknownCallDispatcherTest {
                 ),
             )
 
-        val machineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.TARGETED),
-            exceptionsPropagation = true,
-            stopOnTargetsReached = true,
+        val baseOptions = UMachineOptions(
             timeout = Duration.INFINITE,
             stepsFromLastCovered = 3_500L,
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
         )
 
-        val allStatesMachineOptions = machineOptions.copy(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
+        val machineOptions = baseOptions.copy(
+            pathSelectionStrategies = listOf(PathSelectionStrategy.TARGETED),
+            stopOnTargetsReached = true,
+        )
+
+        val allStatesMachineOptions = baseOptions.copy(
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             stopOnCoverage = 0,
-            stopOnTargetsReached = false,
         )
     }
 }

@@ -7,7 +7,6 @@ import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.junit.jupiter.api.Disabled
 import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
@@ -41,15 +40,16 @@ class LoopsReachabilityTest {
         EtsScene(listOf(file))
     }
 
-    private val options = UMachineOptions(
-        pathSelectionStrategies = listOf(PathSelectionStrategy.TARGETED),
-        exceptionsPropagation = true,
-        stopOnTargetsReached = true,
+    private val baseOptions = UMachineOptions(
         timeout = Duration.INFINITE,
-        stepsFromLastCovered = 3500L,
-        solverType = SolverType.YICES,
         solverTimeout = Duration.INFINITE,
         typeOperationsTimeout = Duration.INFINITE,
+    )
+
+    private val options = baseOptions.copy(
+        pathSelectionStrategies = listOf(PathSelectionStrategy.TARGETED),
+        stopOnTargetsReached = true,
+        stepsFromLastCovered = 3500L,
     )
 
     private val tsOptions = TsOptions()
@@ -122,12 +122,9 @@ class LoopsReachabilityTest {
         }.toSet()
 
     private fun analyzeWhileLoopBreak(method: EtsMethod, start: Double): TsMachineAnalysisResult {
-        val exhaustiveOptions = options.copy(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
+        val exhaustiveOptions = baseOptions.copy(
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             stopOnCoverage = 0,
-            stopOnTargetsReached = false,
-            stepsFromLastCovered = null,
         )
 
         return TsMachine(scene = scene, options = exhaustiveOptions, tsOptions = tsOptions).use { machine ->

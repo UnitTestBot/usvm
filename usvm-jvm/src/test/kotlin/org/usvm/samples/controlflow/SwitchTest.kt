@@ -3,8 +3,9 @@ package org.usvm.samples.controlflow
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.samples.JavaMethodTestRunner
+import org.usvm.test.util.checkers.eq
 import org.usvm.test.util.checkers.ge
-import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
+import org.usvm.util.isException
 import java.math.RoundingMode.CEILING
 import java.math.RoundingMode.DOWN
 import java.math.RoundingMode.HALF_DOWN
@@ -50,16 +51,16 @@ internal class SwitchTest : JavaMethodTestRunner() {
 
     @Test
     fun testRoundingModeSwitch() {
-        checkDiscoveredProperties(
+        val halfModes = setOf(HALF_DOWN, HALF_EVEN, HALF_UP)
+
+        checkDiscoveredPropertiesWithExceptions(
             Switch::enumSwitch,
-            ignoreNumberOfAnalysisResults,
-            { _, m, _ -> m == null }, // NPE
-            { _, m, r -> m == HALF_DOWN && r == 1 }, // We will minimize two of these branches
-//            { _, m, r -> m == HALF_EVEN && r == 1 }, // We will minimize two of these branches
-//            { _, m, r -> m == HALF_UP && r == 1 }, // We will minimize two of these branches
-            { _, m, r -> m == DOWN && r == 2 },
-            { _, m, r -> m == CEILING && r == 3 },
-            { _, m, r -> m !in setOf(HALF_DOWN, HALF_EVEN, HALF_UP, DOWN, CEILING) && r == -1 },
+            eq(5),
+            { _, m, r -> m == null && r.isException<NullPointerException>() },
+            { _, m, r -> m in halfModes && r.getOrNull() == 1 },
+            { _, m, r -> m == DOWN && r.getOrNull() == 2 },
+            { _, m, r -> m == CEILING && r.getOrNull() == 3 },
+            { _, m, r -> m != null && m !in halfModes && m != DOWN && m != CEILING && r.getOrNull() == -1 },
         )
     }
 

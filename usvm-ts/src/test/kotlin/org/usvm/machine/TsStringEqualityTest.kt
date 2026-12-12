@@ -6,8 +6,6 @@ import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTest
@@ -34,8 +32,6 @@ class TsStringEqualityTest : TsMethodTestRunner() {
     private val source = getResourcePath("/models/StringEquality.ts")
     override val scene = EtsScene(listOf(loadEtsFileAutoConvert(source, provider = EtsIrProvider.TS_FRONTEND)))
     private val analysisOptions = UMachineOptions(
-        pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
-        solverType = SolverType.YICES,
         solverTimeout = Duration.INFINITE,
         typeOperationsTimeout = Duration.INFINITE,
         throwExceptionOnStepFailure = true,

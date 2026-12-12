@@ -31,6 +31,7 @@ import org.jacodb.approximation.JcEnrichedVirtualField
 import org.usvm.INITIAL_INPUT_ADDRESS
 import org.usvm.INITIAL_STATIC_ADDRESS
 import org.usvm.NULL_ADDRESS
+import org.usvm.UAddressSort
 import org.usvm.UConcreteHeapAddress
 import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
@@ -49,6 +50,8 @@ import org.usvm.api.internal.SymbolicMapImpl
 import org.usvm.api.refSetContainsElement
 import org.usvm.api.typeStreamOf
 import org.usvm.collection.array.UArrayIndexLValue
+import org.usvm.collection.array.UArrayModelRegion
+import org.usvm.collection.array.UInputArrayReading
 import org.usvm.collection.array.length.UArrayLengthLValue
 import org.usvm.collection.field.UFieldLValue
 import org.usvm.collection.map.length.UMapLengthLValue
@@ -62,6 +65,7 @@ import org.usvm.jvm.util.allFields
 import org.usvm.jvm.util.cpWithoutApproximations
 import org.usvm.logger
 import org.usvm.machine.JcContext
+import org.usvm.machine.USizeSort
 import org.usvm.machine.extractBool
 import org.usvm.machine.extractByte
 import org.usvm.machine.extractChar
@@ -79,6 +83,7 @@ import org.usvm.memory.ULValue
 import org.usvm.memory.UReadOnlyMemory
 import org.usvm.memory.URegisterStackLValue
 import org.usvm.mkSizeExpr
+import org.usvm.model.UMemory2DArray
 import org.usvm.model.UModelBase
 import org.usvm.sizeSort
 import org.usvm.types.first
@@ -259,11 +264,53 @@ abstract class JcTestStateResolver<T>(
 
         for (idx in 0 until length) {
             val elemRef = UArrayIndexLValue(cellSort, currentRef, ctx.mkSizeExpr(idx), arrayDescriptor)
-            val element = resolveLValue(elemRef, type.elementType)
+            val element = resolveArrayElement(ref, elemRef, type.elementType)
             decoderApi.setArrayIndex(arrayInstance, decoderApi.createIntConst(idx), element)
         }
 
         return arrayInstance
+    }
+
+    private fun resolveArrayElement(
+        array: UConcreteHeapRef,
+        cell: UArrayIndexLValue<JcType, USort, USizeSort>,
+        elementType: JcType,
+    ): T {
+        val expr = memory.read(cell)
+        if (array.address !in inputAddresses || elementType !is JcClassType) {
+            return resolveExpr(expr, elementType)
+        }
+
+        // A write can store the same address as the input default. Only repair untouched cells.
+        val readsInput = resolveMode == ResolveMode.MODEL ||
+            (expr is UInputArrayReading<*, *, *> && expr.address == cell.ref &&
+                expr.index == cell.index && expr.collection.updates.isEmpty())
+        if (!readsInput) {
+            return resolveExpr(expr, elementType)
+        }
+
+        // Yices may give unrelated arrays the same untyped default address. Materializing it
+        // as the first array's element type can break the next array. Use the JVM default
+        // consistently in both snapshots, preserving explicit entries and typed aliases.
+        val ref = evaluateInModel(expr) as UConcreteHeapRef
+        return if (isUntypedArrayDefault(array, cell, ref)) {
+            decoderApi.createNullConst(elementType)
+        } else {
+            resolveExpr(expr, elementType)
+        }
+    }
+
+    private fun isUntypedArrayDefault(
+        array: UConcreteHeapRef,
+        cell: UArrayIndexLValue<JcType, USort, USizeSort>,
+        value: UConcreteHeapRef,
+    ): Boolean {
+        if (value.address !in inputAddresses || model.types.hasTypeRegion(value)) return false
+
+        val region = model.getRegion(cell.memoryRegionId) as? UArrayModelRegion<JcType, USort, USizeSort>
+        val input = region?.inputArray as? UMemory2DArray<UAddressSort, USizeSort, USort> ?: return false
+
+        return value == input.constValue && (array to cell.index) !in input.values
     }
 
     abstract fun allocateClassInstance(type: JcClassType): T
@@ -679,6 +726,8 @@ abstract class JcTestStateResolver<T>(
     }
 
     companion object {
+        private val inputAddresses = (INITIAL_STATIC_ADDRESS + 1)..INITIAL_INPUT_ADDRESS
+
         fun clipArrayLength(length: Int): Int =
             when {
                 length in 0..MAX_ARRAY_LENGTH -> length

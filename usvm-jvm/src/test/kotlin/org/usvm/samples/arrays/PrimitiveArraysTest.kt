@@ -3,6 +3,7 @@ package org.usvm.samples.arrays
 
 import org.junit.jupiter.api.Test
 import org.usvm.samples.JavaMethodTestRunner
+import org.usvm.test.util.checkers.between
 import org.usvm.test.util.checkers.eq
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
 import org.usvm.util.isException
@@ -160,12 +161,12 @@ internal class PrimitiveArraysTest : JavaMethodTestRunner() {
     fun testCharSizeAndIndex() {
         checkDiscoveredProperties(
             PrimitiveArrays::charSizeAndIndex,
-            ignoreNumberOfAnalysisResults,
+            between(4..5),
             { _, a, _, r -> a == null && r == (-1).toByte() },
-            { _, a, x, r -> a != null && a.size <= x.code && r == (-1).toByte() },
-            { _, a, x, r -> a != null && a.size > x.code && x.code < 1 && r == (-1).toByte() },
-            { _, a, x, r -> a != null && a.size > x.code && x.code > 0 && x + 5 <= 7.toChar() && r == 0.toByte() },
-            { _, a, x, r -> a != null && a.size > x.code && x.code > 0 && x + 5 > 7.toChar() && r == 1.toByte() }
+            { _, a, x, r -> a != null && x.code !in 1 until a.size && r == (-1).toByte() },
+            { _, a, x, r -> a != null && x.code in 1 until a.size && x.code + 5 <= 7 && r == 0.toByte() },
+            { _, a, x, r -> a != null && x.code in 1 until a.size && x.code + 5 > 7 && r == 1.toByte() },
+            invariants = arrayOf({ _, a, x, r -> r == PrimitiveArrays().charSizeAndIndex(a?.copyOf(), x) }),
         )
     }
 }

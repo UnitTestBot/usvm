@@ -17,6 +17,9 @@ class UTypeModel<Type>(
 ) : UTypeEvaluator<Type> {
     private val typeStreamByAddr = typeRegionByAddr.toMutableMap()
 
+    /** Whether the model records a type region for this address instead of falling back to the top type. */
+    fun hasTypeRegion(ref: UConcreteHeapRef): Boolean = ref.address in typeStreamByAddr
+
     private fun typeRegion(ref: UConcreteHeapRef): UTypeRegion<Type> =
         typeStreamByAddr[ref.address] ?: UTypeRegion(typeSystem, typeSystem.topTypeStream())
 

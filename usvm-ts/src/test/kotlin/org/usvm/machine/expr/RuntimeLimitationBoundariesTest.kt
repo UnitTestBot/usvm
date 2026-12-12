@@ -4,8 +4,6 @@ import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
@@ -46,7 +44,6 @@ class RuntimeLimitationBoundariesTest : TsMethodTestRunner() {
         TsMachine(
             scene = scene,
             options = UMachineOptions(
-                solverType = SolverType.YICES,
                 throwExceptionOnStepFailure = true,
                 stepsFromLastCovered = 128L
             ),
@@ -79,7 +76,6 @@ class RuntimeLimitationBoundariesTest : TsMethodTestRunner() {
         val result = TsMachine(
             scene = scene,
             options = UMachineOptions(
-                solverType = SolverType.YICES,
                 throwExceptionOnStepFailure = true,
                 stepsFromLastCovered = 128L,
             ),
@@ -107,7 +103,6 @@ class RuntimeLimitationBoundariesTest : TsMethodTestRunner() {
         TsMachine(
             scene = scene,
             options = UMachineOptions(
-                solverType = SolverType.YICES,
                 throwExceptionOnStepFailure = true,
                 stepsFromLastCovered = 128L
             ),
@@ -180,8 +175,6 @@ class RuntimeLimitationBoundariesTest : TsMethodTestRunner() {
     ) {
         val target = method(name = methodName)
         val options = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
-            solverType = SolverType.YICES,
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             throwExceptionOnStepFailure = false,
             stepsFromLastCovered = 128L,

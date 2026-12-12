@@ -157,12 +157,14 @@ enum class StateCollectionStrategy {
 
 data class UMachineOptions(
     /**
-     * State selection heuristics.
+     * State selection heuristics. By default, NURS favors states closer to uncovered instructions.
      * If multiple heuristics are specified, they are combined according to [pathSelectorCombinationStrategy].
      *
      * @see PathSelectionStrategy
      */
-    val pathSelectionStrategies: List<PathSelectionStrategy> = listOf(PathSelectionStrategy.BFS),
+    val pathSelectionStrategies: List<PathSelectionStrategy> = listOf(
+        PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM,
+    ),
     /**
      * Strategy to combine multiple [pathSelectionStrategies].
      *
@@ -218,7 +220,7 @@ data class UMachineOptions(
     /**
      * SMT solver type used for path constraint solving.
      */
-    val solverType: SolverType = SolverType.Z3,
+    val solverType: SolverType = SolverType.YICES,
     /**
      * A timeout for checks with the SMT solver.
      */
