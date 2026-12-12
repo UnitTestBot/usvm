@@ -1,5 +1,6 @@
 package org.usvm.machine.expr
 
+import io.ksmt.expr.KBitVecCustomValue
 import io.ksmt.expr.KFp64Value
 import io.ksmt.utils.asExpr
 import kotlinx.serialization.json.JsonPrimitive
@@ -11,11 +12,13 @@ import org.jacodb.ets.model.EtsArrayAccess
 import org.jacodb.ets.model.EtsArrayType
 import org.jacodb.ets.model.EtsAssignStmt
 import org.jacodb.ets.model.EtsAwaitExpr
+import org.jacodb.ets.model.EtsBigIntConstant
 import org.jacodb.ets.model.EtsBinaryExpr
 import org.jacodb.ets.model.EtsBitAndExpr
 import org.jacodb.ets.model.EtsBitNotExpr
 import org.jacodb.ets.model.EtsBitOrExpr
 import org.jacodb.ets.model.EtsBitXorExpr
+import org.jacodb.ets.model.EtsBitwiseExpr
 import org.jacodb.ets.model.EtsBooleanConstant
 import org.jacodb.ets.model.EtsCastExpr
 import org.jacodb.ets.model.EtsCaughtExceptionRef
@@ -159,14 +162,13 @@ import org.usvm.util.resolveImportInfo
 private val logger = KotlinLogging.logger {}
 
 /**
- * ECMAScript specification requires bitwise operations to be performed on 32-bit
- * signed integers. All numeric operands are converted to 32-bit integers
- * before the operation and the result is converted back to a Number type.
+ * ECMAScript Number bitwise operations act on 32-bit words.
+ * BigInt operands retain their full width and use unmasked signed shift counts.
  */
 private const val ECMASCRIPT_BITWISE_INTEGER_SIZE = 32
 
 /**
- * ECMAScript bitwise shift operations mask the shift amount to 5 bits,
+ * ECMAScript Number shift operations mask the shift amount to 5 bits,
  * which means the effective shift amount is in the range [0, 31].
  * For example, `x << 32` is equivalent to `x << 0`,
  * and `x << 37` is equivalent to `x << 5`.
@@ -235,6 +237,13 @@ class TsExprResolver(
         operator: TsUnaryOperator,
         arg: EtsEntity,
     ): UExpr<out USort>? = resolveAfterResolved(arg) { resolved ->
+        if (resolved.sort == ctx.bigIntSort) {
+            return@resolveAfterResolved when (operator) {
+                TsUnaryOperator.Neg -> ctx.negateBigInt(scope, resolved)
+                TsUnaryOperator.Not -> ctx.mkNot(ctx.mkTruthyExpr(resolved, scope))
+            }
+        }
+
         with(operator) { ctx.resolve(resolved, scope) }
     }
 
@@ -248,6 +257,10 @@ class TsExprResolver(
         lhv: EtsEntity,
         rhv: EtsEntity,
     ): UExpr<out USort>? = resolveAfterResolved(lhv, rhv) { lhs, rhs ->
+        if (lhs.sort == ctx.bigIntSort || rhs.sort == ctx.bigIntSort) {
+            return@resolveAfterResolved resolveBigIntOperator(operator, lhs, rhs)
+        }
+
         with(operator) { ctx.resolve(lhs, rhs, scope) }
     }
 
@@ -301,6 +314,8 @@ class TsExprResolver(
         return simpleValueResolver.visit(value)
     }
 
+    override fun visit(value: EtsBigIntConstant): UExpr<out USort>? = simpleValueResolver.visit(value)
+
     override fun visit(value: EtsNumberConstant): UExpr<out USort> {
         return simpleValueResolver.visit(value)
     }
@@ -328,11 +343,15 @@ class TsExprResolver(
     override fun visit(expr: EtsUnaryPlusExpr): UExpr<out USort>? = with(ctx) {
         // Unary plus converts its operand to a number
         val arg = resolve(expr.arg) ?: return null
+        if (arg.sort == bigIntSort) return throwTypeError()
+
         return mkNumericExpr(arg, scope)
     }
 
     override fun visit(expr: EtsToNumericExpr): UExpr<out USort>? = with(ctx) {
         val arg = resolve(expr.arg) ?: return null
+        if (arg.sort == bigIntSort) return arg
+
         return mkNumericExpr(arg, scope)
     }
 
@@ -390,11 +409,23 @@ class TsExprResolver(
         returnOldValue: Boolean,
     ): UExpr<out USort>? = with(ctx) {
         val oldValue = resolve(target) ?: return null
-        val oldNumericValue = mkNumericExpr(oldValue, scope)
-        val one = mkFp64(1.0)
-        val updatedValue = when (operator) {
-            UpdateOperator.INCREMENT -> mkFpAddExpr(fpRoundingModeSortDefaultValue(), oldNumericValue, one)
-            UpdateOperator.DECREMENT -> mkFpSubExpr(fpRoundingModeSortDefaultValue(), oldNumericValue, one)
+        val oldNumericValue: UExpr<*>
+        val updatedValue: UExpr<*>
+        if (oldValue.sort == bigIntSort) {
+            val arithmetic = when (operator) {
+                UpdateOperator.INCREMENT -> TsBinaryOperator.Add
+                UpdateOperator.DECREMENT -> TsBinaryOperator.Sub
+            }
+            oldNumericValue = oldValue
+            updatedValue = resolveBigIntOperator(arithmetic, oldValue, mkBv(1, bigIntSort)) ?: return null
+        } else {
+            val number = mkNumericExpr(oldValue, scope)
+            val one = mkFp64(1.0)
+            oldNumericValue = number
+            updatedValue = when (operator) {
+                UpdateOperator.INCREMENT -> mkFpAddExpr(fpRoundingModeSortDefaultValue(), number, one)
+                UpdateOperator.DECREMENT -> mkFpSubExpr(fpRoundingModeSortDefaultValue(), number, one)
+            }
         }
 
         // The native frontend saves ToNumeric's result and writes the source target
@@ -423,6 +454,8 @@ class TsExprResolver(
     override fun visit(expr: EtsBitNotExpr): UExpr<out USort>? = with(ctx) {
         // Bitwise NOT: converts operand to 32-bit signed integer and inverts all bits
         val arg = resolve(expr.arg) ?: return null
+        if (arg.sort == bigIntSort) return mkBvNotExpr(arg.asExpr(bigIntSort))
+
         val numericArg = mkNumericExpr(arg, scope)
 
         // Convert to the total ECMAScript 32-bit pattern, perform bitwise NOT, then convert back to number.
@@ -447,6 +480,9 @@ class TsExprResolver(
     override fun visit(expr: EtsTypeOfExpr): UExpr<out USort>? = with(ctx) {
         val arg = resolve(expr.arg) ?: return null
 
+        if (arg.sort == bigIntSort) {
+            return mkStringConstant("bigint", scope)
+        }
         if (arg.sort == fp64Sort) {
             return mkStringConstant("number", scope)
         }
@@ -459,6 +495,12 @@ class TsExprResolver(
 
         logger.error { "visit(${expr::class.simpleName}) is not implemented yet" }
         error("Not supported $expr")
+    }
+
+    private fun isStaticFunctionReference(ref: UHeapRef): Boolean {
+        if (ref !is UConcreteHeapRef) return false
+
+        return ctx.classConstructorSignature(ref) != null || ctx.capturedConverter(ref) != null
     }
 
     private fun resolveReferenceTypeof(ref: UHeapRef): UHeapRef = with(ctx) {
@@ -483,8 +525,7 @@ class TsExprResolver(
         }
 
         val functionValue = mkStringConstant("function", scope)
-        val isClassConstructor = ref is UConcreteHeapRef && classConstructorSignature(ref) != null
-        if (isClassConstructor) return functionValue
+        if (isStaticFunctionReference(ref)) return functionValue
 
         val isKnownFunction = scope.calcOnState {
             ref is UConcreteHeapRef && (
@@ -922,6 +963,7 @@ class TsExprResolver(
             value == mkTsNullValue() -> "null"
             value == mkUndefinedValue() -> "undefined"
             value is KFp64Value -> value.value.toEcmaScriptString()
+            value is KBitVecCustomValue && value.sort == bigIntSort -> value.signedBigIntValue().toString()
             value is UConcreteHeapRef -> getStringConstantValue(value)
             else -> null
         }
@@ -965,122 +1007,32 @@ class TsExprResolver(
         }
     }
 
-    override fun visit(expr: EtsBitAndExpr): UExpr<out USort>? = with(ctx) {
+    override fun visit(expr: EtsBitAndExpr): UExpr<*>? = resolveBitwise(expr)
+    override fun visit(expr: EtsBitOrExpr): UExpr<*>? = resolveBitwise(expr)
+    override fun visit(expr: EtsBitXorExpr): UExpr<*>? = resolveBitwise(expr)
+    override fun visit(expr: EtsLeftShiftExpr): UExpr<*>? = resolveBitwise(expr)
+    override fun visit(expr: EtsRightShiftExpr): UExpr<*>? = resolveBitwise(expr)
+    override fun visit(expr: EtsUnsignedRightShiftExpr): UExpr<*>? = resolveBitwise(expr)
+
+    private fun resolveBitwise(expr: EtsBitwiseExpr): UExpr<*>? = with(ctx) {
         val left = resolve(expr.left) ?: return null
         val right = resolve(expr.right) ?: return null
+        if (left.sort == bigIntSort || right.sort == bigIntSort) return resolveBigIntBits(expr, left, right)
 
-        val leftNum = mkNumericExpr(left, scope)
-        val rightNum = mkNumericExpr(right, scope)
+        val leftBv = mkEcmaScriptToUint32(mkNumericExpr(left, scope))
+        val rightBv = mkEcmaScriptToUint32(mkNumericExpr(right, scope))
+        val mask = mkBv(ECMASCRIPT_BITWISE_SHIFT_MASK, ECMASCRIPT_BITWISE_INTEGER_SIZE.toUInt())
+        val result = when (expr) {
+            is EtsBitAndExpr -> mkBvAndExpr(leftBv, rightBv)
+            is EtsBitOrExpr -> mkBvOrExpr(leftBv, rightBv)
+            is EtsBitXorExpr -> mkBvXorExpr(leftBv, rightBv)
+            is EtsLeftShiftExpr -> mkBvShiftLeftExpr(leftBv, mkBvAndExpr(rightBv, mask))
+            is EtsRightShiftExpr -> mkBvArithShiftRightExpr(leftBv, mkBvAndExpr(rightBv, mask))
+            is EtsUnsignedRightShiftExpr -> mkBvLogicalShiftRightExpr(leftBv, mkBvAndExpr(rightBv, mask))
+            else -> throw UnsupportedOperationException("Unknown bitwise expression: $expr")
+        }
 
-        // Convert to 32-bit integers, perform bitwise AND, then convert back
-        val leftBv = mkEcmaScriptToUint32(leftNum.asExpr(fp64Sort))
-        val rightBv = mkEcmaScriptToUint32(rightNum.asExpr(fp64Sort))
-        val result = mkBvAndExpr(leftBv, rightBv)
-
-        return mkBvToFpExpr(fp64Sort, fpRoundingModeSortDefaultValue(), result, signed = true)
-    }
-
-    override fun visit(expr: EtsBitOrExpr): UExpr<out USort>? = with(ctx) {
-        val left = resolve(expr.left) ?: return null
-        val right = resolve(expr.right) ?: return null
-
-        val leftNum = mkNumericExpr(left, scope)
-        val rightNum = mkNumericExpr(right, scope)
-
-        // Convert to 32-bit integers, perform bitwise OR, then convert back
-        val leftBv = mkEcmaScriptToUint32(leftNum.asExpr(fp64Sort))
-        val rightBv = mkEcmaScriptToUint32(rightNum.asExpr(fp64Sort))
-        val result = mkBvOrExpr(leftBv, rightBv)
-
-        return mkBvToFpExpr(fp64Sort, fpRoundingModeSortDefaultValue(), result, signed = true)
-    }
-
-    override fun visit(expr: EtsBitXorExpr): UExpr<out USort>? = with(ctx) {
-        val left = resolve(expr.left) ?: return null
-        val right = resolve(expr.right) ?: return null
-
-        val leftNum = mkNumericExpr(left, scope)
-        val rightNum = mkNumericExpr(right, scope)
-
-        // Convert to 32-bit integers, perform bitwise XOR, then convert back
-        val leftBv = mkEcmaScriptToUint32(leftNum.asExpr(fp64Sort))
-        val rightBv = mkEcmaScriptToUint32(rightNum.asExpr(fp64Sort))
-        val result = mkBvXorExpr(leftBv, rightBv)
-
-        return mkBvToFpExpr(fp64Sort, fpRoundingModeSortDefaultValue(), result, signed = true)
-    }
-
-    override fun visit(expr: EtsLeftShiftExpr): UExpr<out USort>? = with(ctx) {
-        val left = resolve(expr.left) ?: return null
-        val right = resolve(expr.right) ?: return null
-
-        val leftNum = mkNumericExpr(left, scope)
-        val rightNum = mkNumericExpr(right, scope)
-
-        // Convert to 32-bit integers and perform left shift
-        val leftBv = mkEcmaScriptToUint32(leftNum.asExpr(fp64Sort))
-        val rightBv = mkEcmaScriptToUint32(rightNum.asExpr(fp64Sort))
-
-        // Mask the shift amount to 5 bits (0-31) as per JavaScript spec
-        val shiftAmount = mkBvAndExpr(
-            rightBv,
-            mkBv(ECMASCRIPT_BITWISE_SHIFT_MASK, ECMASCRIPT_BITWISE_INTEGER_SIZE.toUInt())
-        )
-        val result = mkBvShiftLeftExpr(leftBv, shiftAmount)
-
-        return mkBvToFpExpr(fp64Sort, fpRoundingModeSortDefaultValue(), result, signed = true)
-    }
-
-    override fun visit(expr: EtsRightShiftExpr): UExpr<out USort>? = with(ctx) {
-        val left = resolve(expr.left) ?: return null
-        val right = resolve(expr.right) ?: return null
-
-        val leftNum = mkNumericExpr(left, scope)
-        val rightNum = mkNumericExpr(right, scope)
-
-        // Convert to 32-bit integers and perform signed right shift
-        val leftBv = mkEcmaScriptToUint32(leftNum.asExpr(fp64Sort))
-        val rightBv = mkEcmaScriptToUint32(rightNum.asExpr(fp64Sort))
-
-        // Mask the shift amount to 5 bits (0-31)
-        val shiftAmount = mkBvAndExpr(
-            rightBv,
-            mkBv(ECMASCRIPT_BITWISE_SHIFT_MASK, ECMASCRIPT_BITWISE_INTEGER_SIZE.toUInt())
-        )
-        val result = mkBvArithShiftRightExpr(leftBv, shiftAmount)
-
-        return mkBvToFpExpr(
-            sort = fp64Sort,
-            roundingMode = fpRoundingModeSortDefaultValue(),
-            value = result,
-            signed = true,
-        )
-    }
-
-    override fun visit(expr: EtsUnsignedRightShiftExpr): UExpr<out USort>? = with(ctx) {
-        val left = resolve(expr.left) ?: return null
-        val right = resolve(expr.right) ?: return null
-
-        val leftNum = mkNumericExpr(left, scope)
-        val rightNum = mkNumericExpr(right, scope)
-
-        // Convert to 32-bit integers and perform unsigned right shift
-        val leftBv = mkEcmaScriptToUint32(leftNum.asExpr(fp64Sort))
-        val rightBv = mkEcmaScriptToUint32(rightNum.asExpr(fp64Sort))
-
-        // Mask the shift amount to 5 bits (0-31)
-        val shiftAmount = mkBvAndExpr(
-            rightBv,
-            mkBv(ECMASCRIPT_BITWISE_SHIFT_MASK, ECMASCRIPT_BITWISE_INTEGER_SIZE.toUInt())
-        )
-        val result = mkBvLogicalShiftRightExpr(leftBv, shiftAmount)
-
-        return mkBvToFpExpr(
-            sort = fp64Sort,
-            roundingMode = fpRoundingModeSortDefaultValue(),
-            value = result,
-            signed = false,
-        )
+        mkBvToFpExpr(fp64Sort, fpRoundingModeSortDefaultValue(), result, signed = expr !is EtsUnsignedRightShiftExpr)
     }
 
     override fun visit(expr: EtsNullishCoalescingExpr): UExpr<out USort>? = with(ctx) {
@@ -1216,7 +1168,7 @@ class TsExprResolver(
 
         // Wrappers and conditional values retain the represented function's identity.
         val isFunctionObject = ref is UConcreteHeapRef && (
-            classConstructorSignature(ref) != null || scope.calcOnState { associatedFunction[ref] != null }
+            isStaticFunctionReference(ref) || scope.calcOnState { associatedFunction[ref] != null }
             )
         if (isFunctionObject) return runtimeInstanceof(scene.runtimeFunctionType(), checkType)
 
@@ -1345,13 +1297,8 @@ class TsExprResolver(
     override fun visit(expr: EtsStaticCallExpr): UExpr<*>? = handleStaticCall(expr)
 
     override fun visit(expr: EtsPtrCallExpr): UExpr<out USort>? = with(ctx) {
-        if (expr.isBuiltInNumberConverter()) {
-            return handleNumberConverter(expr.args)
-        }
-
-        if (isBuiltInStringConverter(expr)) {
-            return handleStringConverter(expr.args)
-        }
+        val converter = builtInConverter(expr)
+        if (converter != null) return invokeConverter(converter, expr.args)
 
         when (val result = scope.calcOnState { methodResult }) {
             is TsMethodResult.Success -> {
@@ -1365,6 +1312,9 @@ class TsExprResolver(
 
             is TsMethodResult.NoCall -> {
                 val ptr = resolveCallPointer(expr.ptr) ?: return null
+                val capturedGlobal = capturedConverter(ptr)
+                if (capturedGlobal != null) return invokeConverter(capturedGlobal, expr.args)
+
                 val captured = (ptr as? UConcreteHeapRef)?.let { scope.calcOnState { capturedInstanceCalls[it] } }
                 if (captured != null) return handleCapturedInstanceCall(expr, captured)
 
@@ -1487,24 +1437,6 @@ class TsExprResolver(
             !parameter.isRest &&
             returnType.elementType == EtsAnyType &&
             returnType.dimensions == 1
-    }
-
-    private fun EtsPtrCallExpr.isBuiltInNumberConverter(): Boolean {
-        val hasBuiltInCallSite = callee.name == "Number" &&
-            callee.enclosingClass == EtsClassSignature.UNKNOWN &&
-            ptr.name == "Number"
-        if (!hasBuiltInCallSite) {
-            return false
-        }
-
-        val signature = (ptr.type as? EtsFunctionType)?.signature ?: return false
-        val parameter = signature.parameters.singleOrNull() ?: return false
-        return signature.enclosingClass == EtsClassSignature.UNKNOWN &&
-            signature.name.isEmpty() &&
-            signature.returnType == EtsNumberType &&
-            parameter.type == EtsAnyType &&
-            parameter.isOptional &&
-            !parameter.isRest
     }
 
     // endregion
@@ -1703,7 +1635,13 @@ class TsSimpleValueResolver(
             check(type is EtsLexicalEnvType)
             val obj = allocateConcreteRef()
             for (captured in type.closures) {
-                val resolvedCaptured = resolveLocal(captured) ?: return null
+                val converter = currentMethod.implicitConverter(captured.name, captured.type)
+                val resolvedCaptured = if (converter == null) {
+                    resolveLocal(captured) ?: return null
+                } else {
+                    converterRef(converter)
+                }
+
                 assignToClosureField(scope, obj, captured.name, captured.type, resolvedCaptured) ?: return null
             }
             return obj
@@ -1862,6 +1800,9 @@ class TsSimpleValueResolver(
             val hasSourceBinding = isParameter || isGlobal || isImported
             if (hasSourceBinding) return resolveLocal(local)
 
+            val converter = currentMethod.implicitConverter(local.name, local.type)
+            if (converter != null) return ctx.converterRef(converter)
+
             if (local.name == "Symbol") {
                 throw UnsupportedOperationException("Builtin Symbol values are not modeled")
             }
@@ -1898,6 +1839,8 @@ class TsSimpleValueResolver(
     override fun visit(value: EtsBooleanConstant): UExpr<out USort> = with(ctx) {
         mkBool(value.value)
     }
+
+    override fun visit(value: EtsBigIntConstant): UExpr<out USort>? = ctx.bigIntLiteral(scope, value.value)
 
     override fun visit(value: EtsNumberConstant): UExpr<out USort> = with(ctx) {
         mkFp64(value.value)

@@ -2,6 +2,7 @@ package org.usvm.util
 
 import org.jacodb.ets.model.EtsAnyType
 import org.jacodb.ets.model.EtsArrayType
+import org.jacodb.ets.model.EtsBigIntType
 import org.jacodb.ets.model.EtsBooleanType
 import org.jacodb.ets.model.EtsClassSignature
 import org.jacodb.ets.model.EtsClassType
@@ -324,6 +325,7 @@ abstract class TsMethodTestRunner : TestRunner<TsTest, EtsMethod, EtsType?, TsMe
                 EtsClassType(signature)
             }
 
+            TsTestValue.TsBigInt::class -> EtsBigIntType
             TsTestValue.TsBoolean::class -> EtsBooleanType
             TsTestValue.TsString::class -> EtsStringType
             TsTestValue.TsNumber::class -> EtsNumberType

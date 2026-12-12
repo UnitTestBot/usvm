@@ -7,8 +7,6 @@ import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KFp64Sort
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.cast
-import org.jacodb.ets.model.EtsClassSignature
-import org.jacodb.ets.model.EtsClassType
 import org.jacodb.ets.model.EtsUnknownType
 import org.usvm.UBoolExpr
 import org.usvm.UConcreteHeapRef
@@ -42,12 +40,9 @@ internal enum class TsByteObjectKind(val tag: Int, val className: String) {
 
 private enum class ByteObjectSlot { KIND, BUFFER, OFFSET, LENGTH, EPOCH }
 private object BufferBytes
-private object ByteRangeErrorName
 private object ActiveByteEpoch
 private const val NEGATIVE_ZERO_KEY = "-0"
 private const val NEGATIVE_ZERO = -0.0
-
-internal val BYTE_RANGE_ERROR_TYPE = EtsClassType(EtsClassSignature.UNKNOWN.copy(name = "RangeError"))
 
 internal data class TsByteObject(
     val kind: TsByteObjectKind,
@@ -200,21 +195,6 @@ internal fun TsContext.readByteMetadata(
         else -> byteIndexAsNumber(view.length)
     }
     return TsIntrinsicFieldResult.Handled(value)
-}
-
-internal fun TsContext.readByteRangeErrorName(scope: TsStepScope, ref: UHeapRef, name: String): UExpr<*>? {
-    if (name != "name" || ref !is UConcreteHeapRef) return null
-
-    val storedName = scope.calcOnState { memory.read(UFieldLValue(addressSort, ref, ByteRangeErrorName)) }
-    return storedName.takeIf { it is UConcreteHeapRef && getStringConstantValue(it) == "RangeError" }
-}
-
-internal fun TsState.allocateByteRangeError(): UConcreteHeapRef = with(ctx) {
-    val error = memory.allocConcrete(BYTE_RANGE_ERROR_TYPE)
-    val name = mkInitializedStringConstant("RangeError")
-    memory.write(UFieldLValue(addressSort, error, ByteRangeErrorName), name, guard = trueExpr)
-
-    error
 }
 
 internal fun TsContext.tryReadByteElement(

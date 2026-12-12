@@ -37,6 +37,7 @@ import org.usvm.machine.interpreter.ensureStaticsInitialized
 import org.usvm.machine.types.EtsAuxiliaryType
 import org.usvm.machine.types.EtsFakeType
 import org.usvm.machine.types.TsUnresolvedValue
+import org.usvm.machine.types.containsBigInt
 import org.usvm.machine.types.iteUnresolvedValue
 import org.usvm.machine.types.iteWriteIntoFakeObject
 import org.usvm.machine.types.mkFakeValue
@@ -282,6 +283,7 @@ private fun TsContext.prepareInitialInputField(
     val unsupportedInitial = when {
         declaration?.type?.requiresConstructorWitness() == true -> "Constructor-typed input field"
         declaration?.type is EtsGenericType -> "Unresolved generic input field"
+        declaration?.type?.containsBigInt() == true -> "BigInt input field"
         else -> null
     }
     if (unsupportedInitial != null) {

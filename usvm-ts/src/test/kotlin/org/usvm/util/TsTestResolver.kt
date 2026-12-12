@@ -1,6 +1,7 @@
 package org.usvm.util
 
 import io.ksmt.expr.KBitVec16Value
+import io.ksmt.expr.KBitVecCustomValue
 import io.ksmt.expr.KFpValue
 import io.ksmt.utils.asExpr
 import org.jacodb.ets.model.EtsArrayType
@@ -39,6 +40,7 @@ import org.usvm.collection.field.UFieldLValue
 import org.usvm.isAllocated
 import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.isTrue
+import org.usvm.machine.TS_RANGE_ERROR_TYPE
 import org.usvm.machine.TS_TYPE_ERROR_TYPE
 import org.usvm.machine.TsContext
 import org.usvm.machine.expr.TrackedObjectProperty
@@ -48,6 +50,7 @@ import org.usvm.machine.expr.extractDouble
 import org.usvm.machine.expr.extractInt
 import org.usvm.machine.expr.initialPropertyPresenceLValue
 import org.usvm.machine.expr.readInputPropertyValue
+import org.usvm.machine.expr.signedBigIntValue
 import org.usvm.machine.expr.toConcreteBoolValue
 import org.usvm.machine.expr.writtenPropertyLValue
 import org.usvm.machine.state.TsMethodResult
@@ -152,12 +155,13 @@ class TsTestResolver {
             try {
                 // Dispatch based on the exception type, similar to string const resolution
                 when (res.type) {
-                    TS_TYPE_ERROR_TYPE -> {
+                    TS_TYPE_ERROR_TYPE, TS_RANGE_ERROR_TYPE -> {
                         val concreteRef = evaluateInModel(res.value) as? UConcreteHeapRef
                         check(concreteRef != null && isAllocatedConcreteHeapRef(concreteRef))
 
+                        val name = if (res.type == TS_TYPE_ERROR_TYPE) "TypeError" else "RangeError"
                         TsTestValue.TsException.ObjectException(
-                            TsTestValue.TsClass(name = "TypeError", properties = emptyMap())
+                            TsTestValue.TsClass(name = name, properties = emptyMap())
                         )
                     }
 
@@ -232,6 +236,11 @@ open class TsTestStateResolver(
         expr: UExpr<out USort>,
     ): TsTestValue = with(ctx) {
         when (expr.sort) {
+            bigIntSort -> {
+                val bits = evaluateInModel(expr) as KBitVecCustomValue
+                TsTestValue.TsBigInt(value = bits.signedBigIntValue().toString())
+            }
+
             fp64Sort -> {
                 resolvePrimitive(expr, EtsNumberType)
             }
@@ -338,7 +347,7 @@ open class TsTestStateResolver(
             val sort = typeToSort(type.componentType)
 
             if (sort is TsUnresolvedSort) {
-                val value = readUnresolvedArrayElement(memory, heapRef, index)
+                val value = readUnresolvedArrayElement(memory, heapRef, index) { return@map resolveExpr(it) }
                 val currentRef = evaluateInModel(value.refValue)
                 if (currentRef.isFakeObject()) {
                     return@map resolveFakeObject(currentRef)

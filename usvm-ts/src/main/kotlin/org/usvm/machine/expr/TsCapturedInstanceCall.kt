@@ -143,7 +143,8 @@ internal fun TsExprResolver.resolveCallPointer(local: EtsLocal): UExpr<out USort
 
     val reference = value.extractRef(scope)
     val knownFunction = reference is UConcreteHeapRef && scope.calcOnState { associatedFunction[reference] != null }
-    if (!knownFunction) return value
+    val isConverter = capturedConverter(reference) != null
+    if (!knownFunction && !isConverter) return value
 
     scope.assert(value.getFakeType(scope).refTypeExpr) ?: return null
     reference

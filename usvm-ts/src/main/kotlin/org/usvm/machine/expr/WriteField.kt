@@ -316,6 +316,7 @@ private fun TsContext.ensureCompatibleFieldWriteKind(
             boolSort -> fakeType.boolTypeExpr
             fp64Sort -> fakeType.fpTypeExpr
             addressSort -> fakeType.refTypeExpr
+            bigIntSort -> falseExpr
             else -> error("Unsupported field sort: $sort")
         }
 

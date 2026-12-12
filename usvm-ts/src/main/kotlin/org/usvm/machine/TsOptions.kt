@@ -32,6 +32,8 @@ data class TsOptions(
     val eraseTypeAssertions: Boolean = false,
     /** CLASS coverage targets for wrapper entry points; null uses the entry points' declaring classes. */
     val classCoverageTargets: Set<EtsClassSignature>? = null,
+    /** Restrict direct bigint parameters to the signed 128-bit domain. Disabled for unbounded entry points. */
+    val boundedBigIntInputs: Boolean = false,
 ) {
     init {
         val hasCoverageTargets = classCoverageTargets == null || classCoverageTargets.isNotEmpty()

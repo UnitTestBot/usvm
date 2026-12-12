@@ -178,6 +178,10 @@ fun TsContext.iteWriteIntoFakeObject(
     trueBranchValue: UExpr<out USort>,
     falseBranchValue: UExpr<out USort>,
 ): UConcreteHeapRef = scope.calcOnState {
+    if (trueBranchValue.sort == bigIntSort || falseBranchValue.sort == bigIntSort) {
+        throw UnsupportedOperationException("Merging BigInt and heterogeneous payloads is not modeled")
+    }
+
     val (boolRValueTrueBranch, boolTrueBranchCondition) = extractValue(
         trueBranchValue,
         ctx.boolSort,

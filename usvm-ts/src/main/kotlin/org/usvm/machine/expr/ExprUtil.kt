@@ -273,6 +273,8 @@ fun TsContext.mkTruthyExpr(
                 mkFpIsNaNExpr(expr.asExpr(fp64Sort)).not()
             )
 
+            bigIntSort -> mkNot(mkEq(expr.asExpr(bigIntSort), mkBv(0, bigIntSort)))
+
             addressSort -> referenceTruthy(expr.asExpr(addressSort))
 
             else -> TODO("Unsupported sort: ${expr.sort}")
@@ -326,6 +328,7 @@ internal fun TsContext.mkNumericExprWithGuard(
     // Preserve the existing error boundary for sorts outside TypeScript runtime values.
     when (expr.sort) {
         boolSort, fp64Sort, addressSort -> Unit
+        bigIntSort -> throw UnsupportedOperationException("Implicit conversion of BigInt to Number is not modeled")
         else -> return mkNumericExprUnchecked(expr, scope)
     }
 

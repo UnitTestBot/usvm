@@ -107,7 +107,12 @@ internal object TsArrayShiftIntrinsicModel : TsBuiltInUnknownCallModel {
             }
             typed.unresolvedValue
         } else {
-            readUnresolvedArrayElement(memory, input.array, index)
+            readUnresolvedArrayElement(memory, input.array, index) { value ->
+                if (present != null && !present.isTrue) {
+                    throw UnsupportedOperationException("Conditional BigInt array slot presence is not modeled")
+                }
+                return@with TsUnknownCallModelCompletion.Normal { value }
+            }
         }
         if (present == null || present.isTrue) return@with TsUnknownCallModelCompletion.Unresolved(element)
 

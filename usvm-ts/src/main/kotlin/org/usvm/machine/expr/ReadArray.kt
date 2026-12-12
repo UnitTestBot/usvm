@@ -188,7 +188,7 @@ private fun TsContext.readArrayElementPayload(
     }
 
     return scope.calcOnState {
-        val value = readUnresolvedArrayElement(memory, array, index)
+        val value = readUnresolvedArrayElement(memory, array, index) { return@calcOnState it }
         val fakeObj = mkFakeValue(scope = scope, value = value)
         if (fakeObj != value.refValue) {
             val refLValue = mkArrayIndexLValue(addressSort, array, index, arrayType)

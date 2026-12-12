@@ -1,5 +1,6 @@
 package org.usvm.machine.expr
 
+import io.ksmt.utils.asExpr
 import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsStaticCallExpr
 import org.jacodb.ets.model.EtsValue
@@ -21,7 +22,8 @@ internal fun TsExprResolver.tryApproximateStaticCall(
     }
 
     if (expr.callee.name == "Number" && isUnresolvedGlobal) {
-        return from(handleNumberConverter(expr.args))
+        val shadowed = scope.calcOnState { lastEnteredMethod.hasConverterBinding(expr.callee.name) }
+        if (!shadowed) return from(handleNumberConverter(expr.args))
     }
 
     if (expr.callee.name == "Boolean" && isUnresolvedGlobal) {
@@ -55,10 +57,15 @@ internal fun TsExprResolver.handleNumberConverter(args: List<EtsValue>): UExpr<*
     if (args.isEmpty()) {
         return mkFp64(0.0)
     }
-    check(args.size == 1) {
-        "Number() should have exactly one argument, but got ${args.size}"
+    val arg = resolve(args.first()) ?: return null
+    for (extra in args.drop(1)) {
+        resolve(extra) ?: return null
     }
-    val arg = resolve(args.single()) ?: return null
+
+    if (arg.sort == bigIntSort) {
+        return mkBvToFpExpr(fp64Sort, fpRoundingModeSortDefaultValue(), arg.asExpr(bigIntSort), signed = true)
+    }
+
     return mkNumericExpr(arg, scope)
 }
 

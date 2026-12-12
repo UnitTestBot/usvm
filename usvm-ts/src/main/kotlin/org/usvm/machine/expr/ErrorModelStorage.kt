@@ -15,6 +15,7 @@ import org.usvm.USort
 import org.usvm.api.typeStreamOf
 import org.usvm.collection.field.UFieldLValue
 import org.usvm.isTrue
+import org.usvm.machine.TS_RANGE_ERROR_TYPE
 import org.usvm.machine.TS_TYPE_ERROR_TYPE
 import org.usvm.machine.TsContext
 import org.usvm.machine.call.intrinsic.TsErrorEtsIrModelFamily
@@ -26,11 +27,12 @@ internal val builtInErrorSignature = EtsClassSignature.UNKNOWN.copy(name = "Erro
 internal val builtInTypeErrorSignature = EtsClassSignature.UNKNOWN.copy(name = "TypeError")
 private val builtInErrorSignatures = setOf(builtInErrorSignature, builtInTypeErrorSignature)
 
-/** Matches exact SDK identities and the interpreter's own TypeError, excluding source class shadows. */
+/** Match exact SDK and interpreter error identities, excluding source class shadows. */
 internal fun EtsType.isModeledErrorType(): Boolean =
     this == EtsClassType(signature = builtInErrorSignature) ||
         this == EtsClassType(signature = builtInTypeErrorSignature) ||
-        this == TS_TYPE_ERROR_TYPE
+        this == TS_TYPE_ERROR_TYPE ||
+        this == TS_RANGE_ERROR_TYPE
 
 internal const val ERROR_NAME_STORAGE_FIELD = "__usvmErrorName"
 internal const val ERROR_MESSAGE_STORAGE_FIELD = "__usvmErrorMessage"
