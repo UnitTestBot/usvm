@@ -34,6 +34,12 @@ internal fun TsExprResolver.tryApproximateStaticCall(
 internal fun TsExprResolver.tryApproximateResolvedFunctionCall(method: EtsMethod): TsExprApproximationResult {
     // Match the selected top-level function, not its mutable source binding or alias name.
     val owner = method.enclosingClass?.signature
+    val capturedNativeMethod = method.name == "hasOwnProperty" && owner?.name == "Object" &&
+        ctx.scene.sdkClasses.any { it.signature == owner }
+    if (capturedNativeMethod) {
+        throw UnsupportedOperationException("Calling a captured Object.prototype.hasOwnProperty is not modeled")
+    }
+
     val isTopLevelFunction = owner?.name == DEFAULT_ARK_CLASS_NAME && owner.namespace == null
     val isResourceLookup = method.name == "\$r" && isTopLevelFunction
     if (isResourceLookup) {
