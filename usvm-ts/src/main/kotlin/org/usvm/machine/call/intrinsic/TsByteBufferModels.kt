@@ -41,7 +41,7 @@ import org.usvm.machine.expr.writeByte
 import org.usvm.machine.state.TsState
 import org.usvm.types.singleOrNull
 
-private const val BUFFER_CAPACITY = 256
+internal const val BUFFER_CAPACITY = 256
 private const val MAX_SAFE_INDEX = 9_007_199_254_740_991.0
 private const val BITS_PER_BYTE = 8
 private const val UINT16_BYTES = 2
@@ -56,6 +56,7 @@ internal object TsByteBufferModels : TsBuiltInUnknownCallModelFamily {
     }
 
     override val models: List<TsUnknownCallModel> = buildList {
+        add(TsInt32ArrayFrom)
         for (kind in TsByteObjectKind.entries) {
             add(
                 BufferModel(
@@ -102,7 +103,7 @@ private class BufferModel(
     override fun apply(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? = implementation(state, call)
 }
 
-private fun TsByteObjectKind.type(): EtsClassType =
+internal fun TsByteObjectKind.type(): EtsClassType =
     EtsClassType(EtsClassSignature.UNKNOWN.copy(name = className))
 
 private fun TsState.constructByteObject(kind: TsByteObjectKind, call: TsUnknownCall): TsUnknownCallModelExecution? {
@@ -117,6 +118,13 @@ private fun TsState.constructByteObject(kind: TsByteObjectKind, call: TsUnknownC
 
     val arguments = call.arguments.map { argument -> argument.resolved ?: return null }
     val input = arguments.firstOrNull()
+    if (kind == TsByteObjectKind.INT32_ARRAY) {
+        // Only the numeric length overload. Existing buffers need alignment and offset checks.
+        val numericLengthOnly = arguments.size <= 1 && (input == null || input.sort == ctx.fp64Sort)
+        if (!numericLengthOnly) return null
+        return constructZeroedStorage(kind, receiver, input)
+    }
+
     val buffer = byteObject(input)
     if (buffer?.kind == TsByteObjectKind.ARRAY_BUFFER && kind != TsByteObjectKind.ARRAY_BUFFER) {
         if (!byteStorageUsable(buffer)) return null
@@ -141,7 +149,8 @@ private fun TsState.constructZeroedStorage(
     val number = byteIndexNumber(rawLength, default = mkFp64(0.0)) ?: return null
     val length = integerOrZero(number)
     val concrete = (length as? KFp64Value)?.value
-    val capacity = if (concrete != null) concrete.coerceIn(0.0, BUFFER_CAPACITY.toDouble()).toInt() else BUFFER_CAPACITY
+    val limit = BUFFER_CAPACITY / kind.elementBytes
+    val capacity = concrete?.coerceIn(0.0, limit.toDouble())?.toInt() ?: limit
     val valid = isToIndexValue(length)
     val modeled = mkAnd(valid, mkFpLessOrEqualExpr(length, mkFp64(capacity.toDouble())))
     val success = ok(modeled) {
@@ -150,10 +159,12 @@ private fun TsState.constructZeroedStorage(
         } else {
             memory.allocConcrete(TsByteObjectKind.ARRAY_BUFFER.type())
         }
-        initializeByteObject(buffer, TsByteObjectKind.ARRAY_BUFFER, buffer, mkBv(0), numberAsSmallByteIndex(length))
-        initializeZeroBytes(buffer, capacity)
-        if (kind == TsByteObjectKind.UINT8_ARRAY) {
-            initializeByteObject(receiver, kind, buffer, mkBv(0), numberAsSmallByteIndex(length))
+        val elements = numberAsSmallByteIndex(length)
+        val bytes = mkBvMulExpr(elements, mkBv(kind.elementBytes))
+        initializeByteObject(buffer, TsByteObjectKind.ARRAY_BUFFER, buffer, mkBv(0), bytes)
+        initializeZeroBytes(buffer, capacity * kind.elementBytes)
+        if (kind.isTypedArray) {
+            initializeByteObject(receiver, kind, buffer, mkBv(0), elements)
         }
 
         receiver
@@ -245,7 +256,7 @@ private fun TsState.dataViewAccess(
     val endianIndex = if (write) 2 else 1
     val littleEndian = if (bytes == 1) falseExpr else primitiveEndian(arguments.getOrNull(endianIndex)) ?: return null
     if (!write) {
-        val result = ok(valid) { readViewUnsigned(view.buffer, absolute, bytes, littleEndian) }
+        val result = ok(valid) { readViewNumber(view.buffer, absolute, bytes, littleEndian, signed = false) }
         return byteExecution(result, rangeError(mkNot(valid)))
     }
 
@@ -286,11 +297,12 @@ private fun TsContext.primitiveEndian(value: UExpr<*>?): UBoolExpr? = when {
     else -> null
 }
 
-private fun TsState.readViewUnsigned(
+internal fun TsState.readViewNumber(
     buffer: UHeapRef,
     offset: UExpr<TsSizeSort>,
     count: Int,
     littleEndian: UBoolExpr,
+    signed: Boolean,
 ): UExpr<KFp64Sort> = with(ctx) {
     val bytes = List(count) { i -> readByte(buffer, mkBvAddExpr(offset, mkBv(i))) }
     fun combine(ordered: List<UExpr<out KBvSort>>): UExpr<KBvSort> {
@@ -298,7 +310,7 @@ private fun TsState.readViewUnsigned(
         for (byte in ordered.drop(1)) result = mkBvConcatExpr(result, byte)
         return result
     }
-    byteIndexAsNumber(mkIte(littleEndian, combine(bytes.reversed()), combine(bytes)))
+    byteIndexAsNumber(mkIte(littleEndian, combine(bytes.reversed()), combine(bytes)), signed = signed)
 }
 
 private fun TsContext.floatBits(number: UExpr<KFp64Sort>, bytes: Int): UExpr<KBvSort> {
@@ -313,12 +325,13 @@ private fun TsContext.floatBits(number: UExpr<KFp64Sort>, bytes: Int): UExpr<KBv
     return mkFpToIEEEBvExpr(number)
 }
 
-private fun TsState.writeViewBytes(
+internal fun TsState.writeViewBytes(
     buffer: UHeapRef,
     offset: UExpr<TsSizeSort>,
     bits: UExpr<KBvSort>,
     count: Int,
     littleEndian: UBoolExpr,
+    guard: UBoolExpr = ctx.trueExpr,
 ) = with(ctx) {
     val bytes = List(count) { i ->
         val low = i * BITS_PER_BYTE
@@ -327,7 +340,7 @@ private fun TsState.writeViewBytes(
     for ((index, little) in bytes.withIndex()) {
         val absolute = mkBvAddExpr(offset, mkBv(index))
         val big = bytes[count - index - 1]
-        writeByte(buffer, absolute, mkIte(littleEndian, little, big))
+        writeByte(buffer, absolute, mkIte(littleEndian, little, big), guard = guard)
     }
 }
 

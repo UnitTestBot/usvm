@@ -14,6 +14,7 @@ import org.usvm.machine.TsMachine
 import org.usvm.machine.TsOptions
 import org.usvm.machine.call.intrinsic.TsArrayShiftIntrinsicModel
 import org.usvm.machine.call.intrinsic.TsErrorEtsIrModelFamily
+import org.usvm.machine.call.intrinsic.TsInt32ArrayFrom
 import org.usvm.machine.call.intrinsic.TsModelAssume
 import org.usvm.machine.call.intrinsic.TsNumericIntrinsicModelFamily
 import org.usvm.machine.state.TsState
@@ -70,6 +71,21 @@ class TsUnknownCallModelCatalogTest {
         }
 
         assertEquals("Ambiguous semantic model targets: a-model, z-model", error.message)
+    }
+
+    @Test
+    fun `native Int32Array lookup can coexist with an unqualified iterable from model`() {
+        val iterable = model(id = "ts.array.fromIterable", methodName = "from")
+        val catalog = TsUnknownCallModelCatalog(models = listOf(iterable, TsInt32ArrayFrom))
+        val request = call(className = "Array", reason = TsUnknownCallFailureReason.PARTIAL_APPROXIMATION)
+        val originalSignature = request.callee.copy(name = "from")
+        val typedSignature = request.callee.copy(name = TsInt32ArrayFrom.target.methodName)
+
+        val original = catalog.select(request.copy(callee = originalSignature))
+        val typed = catalog.select(request.copy(callee = typedSignature))
+
+        assertSame(iterable, original)
+        assertSame(TsInt32ArrayFrom, typed)
     }
 
     @Test
@@ -216,6 +232,8 @@ class TsUnknownCallModelCatalogTest {
             "ts.dataView.setUint32",
             "ts.dataView.setUint8",
             TsErrorEtsIrModelFamily.CONSTRUCTOR_ID,
+            "ts.int32Array.constructor",
+            "ts.int32Array.from",
             TsNumericIntrinsicModelFamily.MATH_ABS_ID,
             TsNumericIntrinsicModelFamily.MATH_CEIL_ID,
             TsNumericIntrinsicModelFamily.MATH_FLOOR_ID,

@@ -22,6 +22,9 @@ import org.usvm.isTrue
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.call.intrinsic.TsByteBufferModels
+import org.usvm.machine.call.intrinsic.nativeLittleEndian
+import org.usvm.machine.call.intrinsic.readViewNumber
+import org.usvm.machine.call.intrinsic.writeViewBytes
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.state.TsState
 import org.usvm.machine.types.iteWriteIntoFakeObject
@@ -30,6 +33,11 @@ internal enum class TsByteObjectKind(val tag: Int, val className: String) {
     ARRAY_BUFFER(tag = 1, className = "ArrayBuffer"),
     UINT8_ARRAY(tag = 2, className = "Uint8Array"),
     DATA_VIEW(tag = 3, className = "DataView"),
+    INT32_ARRAY(tag = 4, className = "Int32Array"),
+    ;
+
+    val isTypedArray: Boolean get() = this == UINT8_ARRAY || this == INT32_ARRAY
+    val elementBytes: Int get() = if (this == INT32_ARRAY) Int.SIZE_BYTES else 1
 }
 
 private enum class ByteObjectSlot { KIND, BUFFER, OFFSET, LENGTH, EPOCH }
@@ -104,8 +112,13 @@ private fun TsContext.byteSlot(buffer: UHeapRef, index: UExpr<TsSizeSort>) =
 internal fun TsState.readByte(buffer: UHeapRef, index: UExpr<TsSizeSort>): UExpr<KBv8Sort> =
     memory.read(ctx.byteSlot(buffer, index))
 
-internal fun TsState.writeByte(buffer: UHeapRef, index: UExpr<TsSizeSort>, byte: UExpr<KBv8Sort>) {
-    memory.write(ctx.byteSlot(buffer, index), byte, guard = ctx.trueExpr)
+internal fun TsState.writeByte(
+    buffer: UHeapRef,
+    index: UExpr<TsSizeSort>,
+    byte: UExpr<KBv8Sort>,
+    guard: UBoolExpr = ctx.trueExpr,
+) {
+    memory.write(ctx.byteSlot(buffer, index), byte, guard = guard)
 }
 
 internal fun TsState.initializeZeroBytes(buffer: UConcreteHeapRef, capacity: Int) = with(ctx) {
@@ -114,12 +127,15 @@ internal fun TsState.initializeZeroBytes(buffer: UConcreteHeapRef, capacity: Int
     }
 }
 
-internal fun TsContext.byteIndexAsNumber(index: UExpr<out KBvSort>): UExpr<KFp64Sort> =
+internal fun TsContext.byteIndexAsNumber(
+    index: UExpr<out KBvSort>,
+    signed: Boolean = false,
+): UExpr<KFp64Sort> =
     mkBvToFpExpr(
         sort = fp64Sort,
         roundingMode = fpRoundingModeSortDefaultValue(),
         value = index.cast(),
-        signed = false,
+        signed = signed,
     )
 
 internal fun TsContext.numberAsSmallByteIndex(number: UExpr<KFp64Sort>): UExpr<TsSizeSort> =
@@ -162,12 +178,12 @@ internal fun TsContext.readByteMetadata(
 ): TsIntrinsicFieldResult<UExpr<*>> {
     val view = scope.calcOnState { byteObject(ref) } ?: return TsIntrinsicFieldResult.NotApplicable
     val numericKey = name.canonicalByteIndex()
-    if (view.kind == TsByteObjectKind.UINT8_ARRAY && numericKey != null) {
+    if (view.kind.isTypedArray && numericKey != null) {
         return readByteElement(scope, view, index = mkFp64(numericKey), negativeZeroKey = name == NEGATIVE_ZERO_KEY)
     }
 
     val isViewMetadata = view.kind != TsByteObjectKind.ARRAY_BUFFER && name in setOf("buffer", "byteOffset")
-    val isTypedArrayLength = view.kind == TsByteObjectKind.UINT8_ARRAY && name == "length"
+    val isTypedArrayLength = view.kind.isTypedArray && name == "length"
     val recognized = name == "byteLength" || isViewMetadata || isTypedArrayLength
     if (!recognized) return TsIntrinsicFieldResult.NotApplicable
 
@@ -180,6 +196,7 @@ internal fun TsContext.readByteMetadata(
     val value = when (name) {
         "buffer" -> view.buffer
         "byteOffset" -> byteIndexAsNumber(view.offset)
+        "byteLength" -> byteIndexAsNumber(mkBvMulExpr(view.length, mkBv(view.kind.elementBytes)))
         else -> byteIndexAsNumber(view.length)
     }
     return TsIntrinsicFieldResult.Handled(value)
@@ -206,7 +223,7 @@ internal fun TsContext.tryReadByteElement(
     index: UExpr<*>,
 ): TsIntrinsicFieldResult<UExpr<*>> {
     val view = scope.calcOnState { byteObject(ref) } ?: return TsIntrinsicFieldResult.NotApplicable
-    if (view.kind != TsByteObjectKind.UINT8_ARRAY) return TsIntrinsicFieldResult.NotApplicable
+    if (!view.kind.isTypedArray) return TsIntrinsicFieldResult.NotApplicable
 
     if (index.sort == fp64Sort) {
         return readByteElement(scope, view, index.asExpr(fp64Sort), negativeZeroKey = false)
@@ -238,8 +255,17 @@ private fun TsContext.readByteElement(
     val valid = byteElementExists(view, index)
     if (valid.isFalse || negativeZeroKey) return TsIntrinsicFieldResult.Handled(mkUndefinedValue())
 
-    val absolute = mkBvAddExpr(view.offset, numberAsSmallByteIndex(index))
-    val element = scope.calcOnState { byteIndexAsNumber(readByte(view.buffer, absolute)) }
+    val relative = mkBvMulExpr(numberAsSmallByteIndex(index), mkBv(view.kind.elementBytes))
+    val absolute = mkBvAddExpr(view.offset, relative)
+    val element = scope.calcOnState {
+        readViewNumber(
+            buffer = view.buffer,
+            offset = absolute,
+            count = view.kind.elementBytes,
+            littleEndian = mkBool(nativeLittleEndian),
+            signed = view.kind == TsByteObjectKind.INT32_ARRAY,
+        )
+    }
     if (valid.isTrue) return TsIntrinsicFieldResult.Handled(element)
 
     val result = iteWriteIntoFakeObject(
@@ -258,7 +284,7 @@ internal fun TsContext.tryWriteByteElement(
     value: UExpr<*>,
 ): TsIntrinsicFieldResult<Unit> {
     val view = scope.calcOnState { byteObject(ref) } ?: return TsIntrinsicFieldResult.NotApplicable
-    if (view.kind != TsByteObjectKind.UINT8_ARRAY) return TsIntrinsicFieldResult.NotApplicable
+    if (!view.kind.isTypedArray) return TsIntrinsicFieldResult.NotApplicable
 
     if (index.sort == fp64Sort) {
         return writeByteElement(scope, view, index.asExpr(fp64Sort), value, negativeZeroKey = false)
@@ -285,7 +311,7 @@ internal fun TsContext.tryWriteByteNamedProperty(
 ): TsIntrinsicFieldResult<Unit> {
     val view = scope.calcOnState { byteObject(ref) } ?: return TsIntrinsicFieldResult.NotApplicable
     val numeric = name.canonicalByteIndex()
-    if (view.kind == TsByteObjectKind.UINT8_ARRAY && numeric != null) {
+    if (view.kind.isTypedArray && numeric != null) {
         return writeByteElement(scope, view, mkFp64(numeric), value, negativeZeroKey = name == NEGATIVE_ZERO_KEY)
     }
 
@@ -319,9 +345,19 @@ private fun TsContext.writeByteElement(
     if (negativeZeroKey) return TsIntrinsicFieldResult.Handled(Unit)
 
     val valid = byteElementExists(view, index)
-    val absolute = mkBvAddExpr(view.offset, numberAsSmallByteIndex(index))
-    val byte = mkBvExtractExpr(high = 7, low = 0, value = mkEcmaScriptToUint32(numericValue)).asExpr(bv8Sort)
-    scope.doWithState { memory.write(byteSlot(view.buffer, absolute), byte, guard = valid) }
+    val relative = mkBvMulExpr(numberAsSmallByteIndex(index), mkBv(view.kind.elementBytes))
+    val absolute = mkBvAddExpr(view.offset, relative)
+    val bits = mkEcmaScriptToUint32(numericValue)
+    scope.doWithState {
+        writeViewBytes(
+            buffer = view.buffer,
+            offset = absolute,
+            bits = bits,
+            count = view.kind.elementBytes,
+            littleEndian = mkBool(nativeLittleEndian),
+            guard = valid,
+        )
+    }
     return TsIntrinsicFieldResult.Handled(Unit)
 }
 

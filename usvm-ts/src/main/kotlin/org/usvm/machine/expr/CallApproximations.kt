@@ -39,6 +39,7 @@ import org.usvm.machine.call.dispatch
 import org.usvm.machine.call.hasBuiltinGlobalOwner
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
 import org.usvm.machine.call.intrinsic.TsObjectOwnPropertyModels
+import org.usvm.machine.call.intrinsic.isNativeInt32ArrayFrom
 import org.usvm.machine.expr.TsExprApproximationResult.Companion.from
 import org.usvm.machine.interpreter.PromiseState
 import org.usvm.machine.interpreter.TsStepScope
@@ -77,15 +78,20 @@ internal fun TsExprResolver.tryApproximateGlobalInstanceCall(
         return from(mkUndefinedValue())
     }
 
+    if (expr.callee.name == "from") {
+        val nativeFrom = scope.calcOnState { lastEnteredMethod.isNativeInt32ArrayFrom(expr.instance, expr.callee) }
+        if (nativeFrom) return tryDispatchGlobalBuiltin(expr) ?: TsExprApproximationResult.NoApproximation
+    }
+
     // Handle `Number` calls.
     if (hasBuiltinGlobalOwner(owner = expr.instance, callee = expr.callee, expectedName = "Number")) {
         when (expr.callee.name) {
             "isFinite", "isInteger", "isSafeInteger", "parseFloat" -> {
-                return tryDispatchNumericBuiltin(expr)
+                return tryDispatchGlobalBuiltin(expr)
                     ?: TsExprApproximationResult.NoApproximation
             }
 
-            "isNaN" -> return tryDispatchNumericBuiltin(expr)
+            "isNaN" -> return tryDispatchGlobalBuiltin(expr)
                 ?: from(handleNumberIsNaN(expr))
         }
     }
@@ -111,11 +117,11 @@ internal fun TsExprResolver.tryApproximateGlobalInstanceCall(
     if (hasBuiltinGlobalOwner(owner = expr.instance, callee = expr.callee, expectedName = "Math")) {
         when (expr.callee.name) {
             "abs", "ceil", "max", "min", "round", "sqrt", "trunc" -> {
-                return tryDispatchNumericBuiltin(expr)
+                return tryDispatchGlobalBuiltin(expr)
                     ?: TsExprApproximationResult.NoApproximation
             }
 
-            "floor" -> return tryDispatchNumericBuiltin(expr)
+            "floor" -> return tryDispatchGlobalBuiltin(expr)
                 ?: from(handleMathFloor(expr))
         }
     }
@@ -123,7 +129,7 @@ internal fun TsExprResolver.tryApproximateGlobalInstanceCall(
     return TsExprApproximationResult.NoApproximation
 }
 
-private fun TsExprResolver.tryDispatchNumericBuiltin(
+private fun TsExprResolver.tryDispatchGlobalBuiltin(
     expr: EtsInstanceCallExpr,
 ): TsExprApproximationResult? {
     val dispatcher = unknownCallDispatcher
