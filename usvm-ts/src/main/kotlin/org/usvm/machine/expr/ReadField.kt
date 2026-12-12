@@ -88,6 +88,9 @@ internal fun TsExprResolver.handleInstanceFieldRef(
     // Check for undefined or null property access.
     checkUndefinedOrNullPropertyRead(scope, rawInstance, propertyName = value.field.name) ?: return null
     val instance = resolveHeapRef(scope, rawInstance) ?: return null
+    val prototypeMember = readObjectPrototypeMember(instance, value.field.name)
+    if (prototypeMember != null) return prototypeMember
+
     if (!ensureSupportedArrayPrototypeAccess(instance, value.field.name)) return null
     ensureSupportedDatePrototypeAccess(instance, value.field.name)
 
