@@ -28,6 +28,7 @@ data class PropertyCampaignArtifact(
     val shrinkWitness: Boolean = true,
     val completedInputLimit: Int = 0,
     val statementCoverageFeedback: Boolean = false,
+    val maxApproachReroutesPerGoal: Int? = null,
 ) {
     init {
         val resultProperties = listOfNotNull(

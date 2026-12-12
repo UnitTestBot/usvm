@@ -47,6 +47,7 @@ internal class UsvmEdgeGuidance(
     private val covered = linkedSetOf<Goal>()
     private val attempted = linkedSetOf<Goal>()
     private val attemptsByGoal = hashMapOf<Goal, Int>()
+    private val approaches = ApproachBudget<Goal>(feedback.maxApproachReroutesPerGoal)
     private val crossingSnapshots = hashSetOf<Goal>()
     private val crossingCandidates = linkedMapOf<List<JsConcreteValue>, MutableSet<Goal>>()
     private val replayedInputs = hashSetOf<List<JsConcreteValue>>()
@@ -370,16 +371,24 @@ internal class UsvmEdgeGuidance(
     private fun traversedGoals(state: TsState, available: Set<Goal> = availableGoals()): Set<Goal> {
         if (state.entryPointGuardActive || available.isEmpty()) return emptySet()
 
-        val path = state.pathNode.allStatements.takeWhile { it !is TsEntryPointGuardResultStmt }
-        return available.filterTo(linkedSetOf()) { goal ->
-            val target = targets.getValue(goal)
-            val successor = target.successor
-            if (successor == null) {
-                path.any { it in target.sites }
-            } else {
-                path.zipWithNext().any { (next, previous) -> previous in target.sites && next == successor }
+        // PathNode iterates in reverse. Visit the prefix once, keeping only actual site matches.
+        val crossed = hashSetOf<Goal>()
+        var successor: EtsStmt? = null
+        for (site in state.pathNode.allStatements) {
+            if (site is TsEntryPointGuardResultStmt) break
+
+            for (goal in goalsBySite[site].orEmpty()) {
+                if (goal !in available) continue
+
+                val required = targets.getValue(goal).successor
+                if (required == null || required == successor) crossed += goal
             }
+            if (crossed.size == available.size) break
+            successor = site
         }
+
+        // Preserve the native report's tie order, irrespective of the order of traversal.
+        return available.filterTo(linkedSetOf()) { it in crossed }
     }
 
     fun snapshot() = UsvmEdgeGuidanceTrace(
@@ -393,6 +402,9 @@ internal class UsvmEdgeGuidance(
         selections = history.selections.toList(),
         omittedSelections = history.omitted,
         selectionCounts = history.counts(),
+        maxApproachReroutesPerGoal = feedback.maxApproachReroutesPerGoal,
+        approachReroutes = approaches.total,
+        goalsAtApproachLimit = targets.keys.count { !approaches.canApproach(it) },
         replays = replays.toList(),
         diagnostics = diagnostics.toList(),
         initialStatementGoals = initialGoals.statements(),
@@ -468,6 +480,10 @@ internal class UsvmEdgeGuidance(
             val head = original.peek()
             val state = if (goal == null) head else requireNotNull(guidedState)
             val coverageTurnHeadId = if (originalTurn) null else head.id
+            if (goal != null && state !== head && goal.distance > 0) {
+                approaches.charge(goal.goal)
+            }
+
             original.remove(state)
             original.add(listOf(state))
             turn += 1
@@ -503,6 +519,14 @@ internal class UsvmEdgeGuidance(
             val crossed = traversedGoals(state, pending).firstOrNull()
             if (crossed != null) return GoalDistance(goal = crossed, distance = 0)
 
+            // A crossed goal remains eligible for selection, snapshots and native replay.
+            val eligible = if (feedback.maxApproachReroutesPerGoal == null) {
+                pending
+            } else {
+                pending.filterTo(hashSetOf(), approaches::canApproach)
+            }
+            if (eligible.isEmpty()) return null
+
             val queue = ArrayDeque<Pair<EtsStmt, Int>>()
             val visited = hashSetOf<EtsStmt>()
             val returnSites = hashMapOf<EtsMethod, MutableSet<EtsStmt>>()
@@ -519,7 +543,7 @@ internal class UsvmEdgeGuidance(
                     continue
                 }
 
-                val goal = goalsBySite[statement]?.firstOrNull { it in pending }
+                val goal = goalsBySite[statement]?.firstOrNull { it in eligible }
                 if (goal != null) return GoalDistance(goal = goal, distance = distance + 1)
 
                 graph.successors(statement).forEach { queue += it to distance + 1 }
@@ -546,6 +570,20 @@ internal class UsvmEdgeGuidance(
         const val MAX_RECORDED_SELECTIONS = 4096
         const val MAX_DISTANCE_STATEMENTS = 20_000
         const val MAX_REPLAY_ATTEMPTS_PER_GOAL = 2
+    }
+}
+
+/** Spending priority cannot remove a pending goal or a symbolic state. */
+internal class ApproachBudget<G>(private val limit: Int?) {
+    private val counts = hashMapOf<G, Int>()
+    var total = 0L
+        private set
+
+    fun canApproach(goal: G): Boolean = limit == null || counts.getOrDefault(goal, 0) < limit
+
+    fun charge(goal: G) {
+        total++
+        if (limit != null) counts[goal] = counts.getOrDefault(goal, 0) + 1
     }
 }
 

@@ -7,6 +7,21 @@ import kotlin.test.assertNull
 
 class SelectionHistoryTest {
     @Test
+    fun `only the charged goal loses priority at the limit`() {
+        val budget = ApproachBudget<String>(limit = 2)
+
+        budget.charge("first")
+        val beforeLimit = budget.canApproach("first")
+        budget.charge("first")
+        budget.charge("second")
+
+        assertEquals(true, beforeLimit)
+        assertEquals(false, budget.canApproach("first"))
+        assertEquals(true, budget.canApproach("second"))
+        assertEquals(3L, budget.total)
+    }
+
+    @Test
     fun `counts classify each turn even when no descriptions are retained`() {
         val history = SelectionHistory(limit = 0)
         val skip = { error("Do not build a description beyond the history limit") }

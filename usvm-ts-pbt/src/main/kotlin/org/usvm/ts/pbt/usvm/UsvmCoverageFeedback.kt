@@ -17,7 +17,13 @@ data class UsvmCoverageFeedback(
     val crossingInputLimit: Int = 0,
     /** Also guide on exactly mapped source statement records with zero native hits. */
     val includeStatements: Boolean = false,
+    /** Only reroutes toward sites ahead of this path count. Null retains unrestricted guidance. */
+    val maxApproachReroutesPerGoal: Int? = null,
 ) {
+    init {
+        require(maxApproachReroutesPerGoal == null || maxApproachReroutesPerGoal >= 0)
+    }
+
     constructor(
         initialCoverage: PropertyCoverageArtifact?,
         replay: (inputs: List<JsConcreteValue>) -> PropertyRunResult?,
@@ -121,4 +127,7 @@ data class UsvmEdgeGuidanceTrace(
     val attemptedStatementGoals: Set<UsvmCoverageStatement> = emptySet(),
     /** Null when the producer did not track the original queue head. */
     val selectionCounts: UsvmSelectionCounts? = null,
+    val maxApproachReroutesPerGoal: Int? = null,
+    val approachReroutes: Long? = null,
+    val goalsAtApproachLimit: Int? = null,
 )
