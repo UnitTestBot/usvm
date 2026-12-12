@@ -4,10 +4,12 @@ import io.ksmt.utils.asExpr
 import mu.KotlinLogging
 import org.jacodb.ets.model.EtsAnyType
 import org.jacodb.ets.model.EtsArrayType
+import org.jacodb.ets.model.EtsClass
 import org.jacodb.ets.model.EtsClassSignature
 import org.jacodb.ets.model.EtsClassType
 import org.jacodb.ets.model.EtsField
 import org.jacodb.ets.model.EtsFieldSignature
+import org.jacodb.ets.model.EtsFunctionType
 import org.jacodb.ets.model.EtsGenericType
 import org.jacodb.ets.model.EtsInstanceFieldRef
 import org.jacodb.ets.model.EtsLocal
@@ -465,8 +467,36 @@ fun TsContext.readStaticField(
     // Get the static instance.
     val instance = scope.calcOnState { getStaticInstance(clazz) }
 
-    // Read the field.
+    val methodValue = readStaticMethodValue(scope, clazz, instance, field)
+    if (methodValue != null) return methodValue
+
     return resolveField(scope, null, instance, field, hierarchy)
+}
+
+// The frontend represents a static method used as a value (e.g. a default callback)
+// as a field read. The field owner is precise even when the function type's owner is unknown.
+private fun TsContext.readStaticMethodValue(
+    scope: TsStepScope,
+    clazz: EtsClass,
+    instance: UHeapRef,
+    field: EtsFieldSignature,
+): UHeapRef? {
+    if (field.type !is EtsFunctionType) return null
+    if (clazz !in scene.projectClasses || isSourceModelClass(clazz.signature)) return null
+
+    val declaredField = clazz.fields.any { it.name == field.name }
+    if (declaredField) return null
+
+    val method = clazz.methods.singleOrNull {
+        it.isStatic && !it.isAccessor && it.name == field.name && it.cfg.stmts.isNotEmpty()
+    } ?: return null
+
+    // Writes to undeclared static slots store a boxed value, including non-callable replacements.
+    val slot = mkFieldLValue(addressSort, instance, field.name)
+    val stored = scope.calcOnState { memory.read(slot) }
+    if (stored.hasFakeValueBranch()) return stored
+
+    return scope.calcOnState { getMethodRef(method) }
 }
 
 private val NATIVE_TYPED_ARRAY_NAMES = setOf(
