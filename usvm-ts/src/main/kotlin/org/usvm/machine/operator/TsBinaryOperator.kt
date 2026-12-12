@@ -184,6 +184,17 @@ private fun TsContext.stringValueLessThan(
     return lessThan
 }
 
+private fun TsContext.numericEquality(
+    lhs: UExpr<KFp64Sort>,
+    rhs: UExpr<KFp64Sort>,
+): UBoolExpr {
+    // Both proofs exclude NaN and infinities and map either sign of zero to integer zero.
+    val operands = exactIntegerOperands(lhs, rhs) ?: exactRatioProducts(lhs, rhs)
+    if (operands == null) return mkFpEqualExpr(lhs, rhs)
+
+    return mkEq(operands.first, operands.second)
+}
+
 internal fun TsContext.numericComparison(
     lhs: UExpr<KFp64Sort>,
     rhs: UExpr<KFp64Sort>,
@@ -908,7 +919,7 @@ sealed interface TsBinaryOperator {
             rhs: UExpr<KFp64Sort>,
             scope: TsStepScope,
         ): UBoolExpr {
-            return mkFpEqualExpr(lhs, rhs)
+            return numericEquality(lhs, rhs)
         }
 
         override fun TsContext.onRef(
@@ -1128,7 +1139,7 @@ sealed interface TsBinaryOperator {
             rhs: UExpr<KFp64Sort>,
             scope: TsStepScope,
         ): UBoolExpr {
-            return mkFpEqualExpr(lhs, rhs)
+            return numericEquality(lhs, rhs)
         }
 
         override fun TsContext.onRef(
