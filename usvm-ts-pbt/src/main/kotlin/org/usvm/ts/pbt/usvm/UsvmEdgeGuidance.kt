@@ -44,6 +44,11 @@ internal class UsvmEdgeGuidance(
     private val identity = captureCoverageIdentity(manifest, roots)
     private val targets = linkedMapOf<Goal, GoalTarget>()
     private val goalsBySite = hashMapOf<EtsStmt, MutableSet<Goal>>()
+    private val crossings = PathGoalIndex<EtsStmt, Goal>(
+        isBoundary = { it is TsEntryPointGuardResultStmt },
+        goalsAt = { goalsBySite[it].orEmpty() },
+        requiredSuccessor = { targets.getValue(it).successor },
+    )
     private val covered = linkedSetOf<Goal>()
     private val attempted = linkedSetOf<Goal>()
     private val attemptsByGoal = hashMapOf<Goal, Int>()
@@ -58,6 +63,7 @@ internal class UsvmEdgeGuidance(
     private val evidenceStatus: UsvmCoverageEvidenceStatus
     private val initialCovered: Set<Goal>
     private val initialGoals: Set<Goal>
+    private var available: Set<Goal>
 
     init {
         val evidence = evaluateEvidence(feedback.initialCoverage)
@@ -68,6 +74,7 @@ internal class UsvmEdgeGuidance(
         }
         initialCovered = covered.toSet()
         initialGoals = pendingGoals()
+        available = initialGoals
     }
 
     fun inputRetry(deadlineReached: (() -> Boolean)?): InputModelRetry? {
@@ -95,6 +102,8 @@ internal class UsvmEdgeGuidance(
         if (targets.putIfAbsent(goal, target) != null) return
 
         target.sites.forEach { site -> goalsBySite.getOrPut(site) { linkedSetOf() } += goal }
+        // Native replay can reveal a previously unmapped edge on an already visited prefix.
+        crossings.clear()
     }
 
     private fun evaluateEvidence(coverage: PropertyCoverageArtifact?): CoverageEvidence {
@@ -205,7 +214,7 @@ internal class UsvmEdgeGuidance(
         // An exact statement can be selected without an exact CFG edge (for example a switch arm).
         // Snapshot at its site, without rescanning the path for every pending statement on every step.
         val atSite = goalsBySite[state.currentStatement].orEmpty()
-        val pending = availableGoals().filterTo(linkedSetOf()) { goal ->
+        val pending = available.filterTo(linkedSetOf()) { goal ->
             goal !in crossingSnapshots && (goal is Goal.Edge || goal in atSite)
         }
         val crossed = traversedGoals(state, pending)
@@ -226,7 +235,7 @@ internal class UsvmEdgeGuidance(
         for ((inputs, claimed) in crossingCandidates) {
             if (inputs in completedKeys) continue
 
-            val pending = claimed.intersect(availableGoals())
+            val pending = claimed.intersect(available)
             confirm(inputs, pending, expectsViolation = false, crossedBeforeCompletion = true) { candidate ->
                 nativeCrossingReplay(candidate, completedInputs)
             }
@@ -246,6 +255,8 @@ internal class UsvmEdgeGuidance(
 
         val replayStarted = TimeSource.Monotonic.markNow()
         val decision = replay(inputs, claimed, expectsViolation, nativeReplay)
+        // A successful replay can add sites. A failed attempt can exhaust its allowance.
+        available = eligibleAfterReplay()
 
         replays += UsvmEdgeReplay(
             inputs = inputs,
@@ -385,28 +396,15 @@ internal class UsvmEdgeGuidance(
 
     // Failed attempts remain uncovered. Try at most two distinct concrete inputs
     // per goal; property exploration retains half of all scheduling turns.
-    private fun availableGoals(): Set<Goal> = pendingGoals().filterTo(linkedSetOf()) {
+    private fun eligibleAfterReplay(): Set<Goal> = pendingGoals().filterTo(linkedSetOf()) {
         (attemptsByGoal[it] ?: 0) < MAX_REPLAY_ATTEMPTS_PER_GOAL
     }
 
-    private fun traversedGoals(state: TsState, available: Set<Goal> = availableGoals()): Set<Goal> {
+    private fun traversedGoals(state: TsState, available: Set<Goal> = this.available): Set<Goal> {
         if (state.entryPointGuardActive || available.isEmpty()) return emptySet()
 
-        // PathNode iterates in reverse. Visit the prefix once, keeping only actual site matches.
-        val crossed = hashSetOf<Goal>()
-        var successor: EtsStmt? = null
-        for (site in state.pathNode.allStatements) {
-            if (site is TsEntryPointGuardResultStmt) break
-
-            for (goal in goalsBySite[site].orEmpty()) {
-                if (goal !in available) continue
-
-                val required = targets.getValue(goal).successor
-                if (required == null || required == successor) crossed += goal
-            }
-            if (crossed.size == available.size) break
-            successor = site
-        }
+        val crossed = crossings.onPath(state.pathNode)
+        if (crossed.isEmpty()) return emptySet()
 
         // Preserve the native report's tie order, irrespective of the order of traversal.
         return available.filterTo(linkedSetOf()) { it in crossed }
@@ -534,7 +532,7 @@ internal class UsvmEdgeGuidance(
         }
 
         private fun nearestGoal(state: TsState): GoalDistance? {
-            val pending = availableGoals()
+            val pending = available
             if (pending.isEmpty()) return null
 
             val crossed = traversedGoals(state, pending).firstOrNull()
