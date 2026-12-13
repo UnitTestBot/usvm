@@ -50,6 +50,17 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `module initializer supplies an exact power of two beyond 32 bit packing`() {
+        val expected = 4_295_032_839.0
+
+        discoverProperties<TsTestValue.TsNumber>(
+            method = method(name = "packedPosition"),
+            { result -> result.number == expected },
+            invariants = arrayOf({ result -> result.number == expected }),
+        )
+    }
+
+    @Test
     fun `closure sees the native Math global`() {
         discoverProperties<TsTestValue.TsNumber>(
             method = method(name = "closureConstant"),
@@ -121,6 +132,7 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
         val source = getResourcePath("/models/NativeMathIdentity.ts").readText()
         val checks = """
             if (NativeMathIdentity.initializedConstant() !== Math.PI / 180) throw Error("module constant");
+            if (NativeMathIdentity.packedPosition() !== 4295032839) throw Error("packed offset");
             if (NativeMathIdentity.closureConstant() !== Math.PI) throw Error("closure constant");
             if (NativeMathIdentity.aliasIdentity() !== 1) throw Error("alias identity");
             if (NativeMathIdentity.constants() !== 1) throw Error("native constants");
