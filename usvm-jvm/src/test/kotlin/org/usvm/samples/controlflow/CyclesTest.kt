@@ -36,8 +36,9 @@ internal class CyclesTest : JavaMethodTestRunner() {
         )
     }
 
+    // Let each loop exit finish before NURS explores the next iteration of the same body.
     @Test
-    fun testForCycleJayHorn() {
+    fun testForCycleJayHorn() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::forCycleFromJayHorn,
             eq(2),
@@ -58,7 +59,7 @@ internal class CyclesTest : JavaMethodTestRunner() {
     }
 
     @Test
-    fun testWhileCycle() {
+    fun testWhileCycle() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::whileCycle,
             eq(2),
