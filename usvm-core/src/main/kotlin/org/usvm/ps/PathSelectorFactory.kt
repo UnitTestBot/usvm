@@ -347,8 +347,17 @@ private fun <Method, Statement, State : UState<*, Method, Statement, *, *, State
         )
     }
 
+    fun distanceForSelection(state: State): UInt {
+        val distance = calculator.calculateDistance(state.currentStatement, state.callStack)
+        if (distance != UInt.MAX_VALUE) return distance
+
+        // Coverage is recorded on termination. A loop exit can still cover the body
+        // even when every instruction ahead has already been covered.
+        return if (calculator.hasVisitedTarget(state.pathNode)) 0u else distance
+    }
+
     return createClosestToUncoveredRandomPathSelector(
-        distance = { calculator.calculateDistance(it.currentStatement, it.callStack) },
+        distance = ::distanceForSelection,
         random = random,
     )
 }
