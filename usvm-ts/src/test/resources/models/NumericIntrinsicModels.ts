@@ -321,3 +321,101 @@ export function signTerrain(a: number, b: number): number {
     }
     return 8;
 }
+
+export function powRecoveryFactor(): number {
+    return Math.pow(2, 16);
+}
+
+export function powAlias(): number {
+    const native = Math;
+    return native.pow(2, -4);
+}
+
+export function powNegativeZero(): number {
+    return Math.pow(2, -0);
+}
+
+export function powSmallest(): number {
+    return Math.pow(2, -1074);
+}
+
+export function powLargest(): number {
+    return Math.pow(2, 1023);
+}
+
+export function powBoolean(): number {
+    const exponent: any = true;
+    return Math.pow(2, exponent);
+}
+
+export function powNull(): number {
+    const exponent: any = null;
+    return Math.pow(2, exponent);
+}
+
+export function powExtra(): number {
+    let counter = 0;
+    // @ts-expect-error All arguments execute, even when the third is ignored.
+    const value = Math.pow(2, 6, ++counter);
+    return value + counter;
+}
+
+export function powOtherBase(): number {
+    return Math.pow(3, 4);
+}
+
+export function powFractional(): number {
+    return Math.pow(2, 1.5);
+}
+
+export function powOverflow(): number {
+    return Math.pow(2, 1024);
+}
+
+export function powUnderflow(): number {
+    return Math.pow(2, -1075);
+}
+
+export function powNaN(): number {
+    return Math.pow(2, 0 / 0);
+}
+
+export function powMissing(): number {
+    // @ts-expect-error Deliberately omit the exponent.
+    return Math.pow(2);
+}
+
+export function powSymbolic(exponent: number): number {
+    return Math.pow(2, exponent);
+}
+
+export function powReplaced(): number {
+    const target: any = Math;
+    target.pow = () => 19;
+    return Math.pow(2, 16);
+}
+
+export function powDeleted(): number {
+    const target: any = Math;
+    delete target.pow;
+    return Math.pow(2, 16);
+}
+
+class PowerOwner {
+    pow(base: number, exponent: number): number {
+        return base + exponent;
+    }
+}
+
+export function powLocalShadow(): number {
+    const Math = new PowerOwner();
+    return Math.pow(2, 16);
+}
+
+function callProjectPower(Math: PowerOwner): number {
+    return Math.pow(2, 7);
+}
+
+export function powParameterShadow(): number {
+    return callProjectPower(new PowerOwner());
+}
