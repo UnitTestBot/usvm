@@ -220,30 +220,10 @@ class TsNumericIntrinsicModelsTest {
             "signNegativeTiny", "signPositiveTiny", "signAlias", "signBoolean", "signNull", "signUndefined",
             "signMissing", "signExtra",
         )
-        val source = getResourcePath("/models/NumericIntrinsicModels.ts").readText()
 
         val result = analyze(methodNames = names)
 
-        val replay = names.joinToString(separator = "\n") { name ->
-            val actual = assertIs<TsTestValue.TsNumber>(result.values.getValue(name).single(), name).number
-            val token = numberToken(actual)
-            "if (token($name()) !== '$token') throw Error('$name');"
-        }
-        val check = """
-            function token(x: number): string {
-                if (Number.isNaN(x)) return "nan";
-                const view = new DataView(new ArrayBuffer(8));
-                view.setFloat64(0, x);
-                return view.getBigUint64(0).toString(16).padStart(16, "0");
-            }
-            $replay
-        """.trimIndent()
-        assertNodeReplay(
-            source = source + "\n" + check,
-            directory = directory,
-            name = "sign",
-            timeoutMessage = "Native Math.sign comparison timed out",
-        )
+        assertNativeNumbers(names, result, directory, operation = "sign")
         assertEquals(List(names.size) { "ts.math.sign" }, result.modelIds)
     }
 
@@ -289,6 +269,96 @@ class TsNumericIntrinsicModelsTest {
         assertTrue(disabled.modelIds.isEmpty())
         assertTrue(outcome.states.isEmpty())
         assertTrue(outcome.unsupportedPaths.any { "Numeric conversion" in it })
+    }
+
+    @Test
+    fun `Math pow matches Node for exact powers of two and consumed primitive arguments`(
+        @TempDir directory: Path,
+    ) {
+        val names = listOf(
+            "powRecoveryFactor",
+            "powAlias",
+            "powNegativeZero",
+            "powSmallest",
+            "powLargest",
+            "powBoolean",
+            "powNull",
+            "powExtra",
+        )
+
+        val result = analyze(methodNames = names)
+
+        assertNativeNumbers(names, result, directory, operation = "pow")
+        assertEquals(List(names.size) { "ts.math.pow" }, result.modelIds)
+    }
+
+    @Test
+    fun `Math pow leaves unsupported powers to the configured residual policy`() {
+        val names = listOf(
+            "powOtherBase",
+            "powFractional",
+            "powOverflow",
+            "powUnderflow",
+            "powNaN",
+            "powMissing",
+            "powSymbolic",
+        )
+        val options = TsOptions(
+            unknownCallModelSelection = TsUnknownCallModelSelection.Only(emptySet()),
+            unknownCallFallback = TsResidualCallPolicy.STOP_PATH,
+        )
+
+        val unsupported = analyze(methodNames = names)
+        val disabled = analyze(methodNames = listOf("powRecoveryFactor"), tsOptions = options)
+
+        assertTrue(unsupported.values.values.all { it.isEmpty() })
+        assertTrue(unsupported.modelIds.isEmpty())
+        assertEquals(List(names.size) { TsUnknownCallOutcome.PATH_STOPPED }, unsupported.events.map { it.outcome })
+        assertTrue(disabled.values.getValue("powRecoveryFactor").isEmpty())
+        assertTrue(disabled.modelIds.isEmpty())
+    }
+
+    @Test
+    fun `Math pow respects project receivers and changes to the native property`() {
+        val shadows = analyze(methodNames = listOf("powLocalShadow", "powParameterShadow"))
+        val changed = analyze(methodNames = listOf("powReplaced", "powDeleted"))
+
+        val local = shadows.values.getValue("powLocalShadow").single()
+        val parameter = shadows.values.getValue("powParameterShadow").single()
+        assertEquals(18.0, assertIs<TsTestValue.TsNumber>(local).number)
+        assertEquals(9.0, assertIs<TsTestValue.TsNumber>(parameter).number)
+        assertTrue(shadows.modelIds.isEmpty())
+        assertTrue(changed.modelIds.isEmpty())
+    }
+
+    private fun assertNativeNumbers(
+        names: List<String>,
+        result: AnalysisResult,
+        directory: Path,
+        operation: String,
+    ) {
+        val source = getResourcePath("/models/NumericIntrinsicModels.ts").readText()
+
+        val replay = names.joinToString(separator = "\n") { name ->
+            val actual = assertIs<TsTestValue.TsNumber>(result.values.getValue(name).single(), name).number
+            val token = numberToken(actual)
+            "if (token($name()) !== '$token') throw Error('$name');"
+        }
+        val check = """
+            function token(x: number): string {
+                if (Number.isNaN(x)) return "nan";
+                const view = new DataView(new ArrayBuffer(8));
+                view.setFloat64(0, x);
+                return view.getBigUint64(0).toString(16).padStart(16, "0");
+            }
+            $replay
+        """.trimIndent()
+        assertNodeReplay(
+            source = source + "\n" + check,
+            directory = directory,
+            name = operation,
+            timeoutMessage = "Native Math.$operation comparison timed out",
+        )
     }
 
     private fun analyze(

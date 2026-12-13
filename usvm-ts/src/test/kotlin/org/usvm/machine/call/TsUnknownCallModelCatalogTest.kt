@@ -211,6 +211,7 @@ class TsUnknownCallModelCatalogTest {
             TsNumericIntrinsicModelFamily.MATH_FLOOR_ID,
             TsNumericIntrinsicModelFamily.MATH_MAX_ID,
             TsNumericIntrinsicModelFamily.MATH_MIN_ID,
+            "ts.math.pow",
             TsNumericIntrinsicModelFamily.MATH_ROUND_ID,
             "ts.math.sign",
             TsNumericIntrinsicModelFamily.MATH_SQRT_ID,

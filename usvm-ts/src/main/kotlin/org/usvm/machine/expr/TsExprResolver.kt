@@ -595,6 +595,11 @@ class TsExprResolver(
     private fun prototypeFallbackReason(instance: UHeapRef, operand: EtsInstanceFieldRef): String? {
         val name = operand.field.name
         if (ctx.isIntrinsicDateConstructorProperty(scope, instance, name)) return null
+
+        // The SDK declares pow as a method, but it is an own property on the native Math object.
+        val ownPower = name == "pow" && scope.calcOnState { isNativeMathMethod(instance, fieldName = name) }
+        if (ownPower) return null
+
         if (name in OBJECT_PROTOTYPE_PROPERTIES) {
             return "Deleting '$name' requires unsupported Object.prototype lookup"
         }
