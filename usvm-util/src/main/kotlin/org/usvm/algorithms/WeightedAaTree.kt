@@ -155,12 +155,16 @@ class WeightedAaTree<T>(private val comparator: Comparator<T>) {
         if (deleteFrom.left == null) {
             val succ = deleteFrom.succ()
             checkNotNull(succ)
-            return removeRec(succ.value, deleteFrom.right) { k(deleteFrom.update(value = succ.value, right = it).balanceAfterRemove()) }
+            return removeRec(succ.value, deleteFrom.right) {
+                k(deleteFrom.update(value = succ.value, weight = succ.weight, right = it).balanceAfterRemove())
+            }
         }
 
         val pred = deleteFrom.pred()
         checkNotNull(pred)
-        return removeRec(pred.value, deleteFrom.left) { k(deleteFrom.update(value = pred.value, left = it).balanceAfterRemove()) }
+        return removeRec(pred.value, deleteFrom.left) {
+            k(deleteFrom.update(value = pred.value, weight = pred.weight, left = it).balanceAfterRemove())
+        }
     }
 
     /**
