@@ -6,6 +6,29 @@ import kotlin.test.assertEquals
 internal class RandomizedPriorityCollectionTests {
 
     @Test
+    fun `updating the first element preserves the successor weight`() {
+        val queue = RandomizedPriorityCollection<Int>(naturalOrder()) { 0.25 }
+        queue.add(element = 1, priority = 1.0)
+        queue.add(element = 2, priority = 9.0)
+
+        queue.update(element = 1, priority = 1.0)
+
+        assertEquals(expected = 2, actual = queue.peek())
+    }
+
+    @Test
+    fun `removing the middle element preserves the predecessor weight`() {
+        val queue = RandomizedPriorityCollection<Int>(naturalOrder()) { 0.75 }
+        queue.add(element = 1, priority = 1.0)
+        queue.add(element = 2, priority = 9.0)
+        queue.add(element = 3, priority = 1.0)
+
+        queue.remove(element = 2)
+
+        assertEquals(expected = 3, actual = queue.peek())
+    }
+
+    @Test
     fun distributionTest() {
         val hitsCount = 10000
         val valuesCount = 100
