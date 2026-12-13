@@ -81,11 +81,13 @@ internal class WeightedAaTreeTests {
     fun treeInvariantsAreSatisfiedTest() {
         val tree = WeightedAaTree<Int>(naturalOrder())
         val elementsCount = 1000
+        var remainingWeight = 0.0
 
         for (i in 1..elementsCount) {
             val value = pseudoRandom(i)
             val weight = i.toDouble()
             tree.add(value, weight)
+            remainingWeight += weight
         }
 
         assertEquals(elementsCount, tree.count)
@@ -93,9 +95,13 @@ internal class WeightedAaTreeTests {
 
         for (i in 1..elementsCount) {
             val value = pseudoRandom(i)
+
             tree.remove(value)
+            remainingWeight -= i.toDouble()
+
             tree.preOrderTraversal().forEach(::checkInvariants)
             assertEquals(elementsCount - i, tree.count)
+            assertEquals(expected = remainingWeight, actual = tree.root?.weightSum ?: 0.0)
         }
     }
 }
