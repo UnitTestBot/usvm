@@ -1,12 +1,13 @@
 package org.usvm.samples.annotations
 
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
-import org.usvm.samples.JavaMethodTestRunner
+import org.usvm.samples.approximations.ApproximationsTestRunner
+import org.usvm.test.util.checkers.between
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
+import org.usvm.util.isException
 
-
-internal class NotNullAnnotationTest : JavaMethodTestRunner() {
+// Model Integer.valueOf so the tests exercise the annotated code without exploring JDK cache initialization.
+internal class NotNullAnnotationTest : ApproximationsTestRunner() {
     @Test
     fun testDoesNotThrowNPE() {
         checkDiscoveredProperties(
@@ -59,24 +60,36 @@ internal class NotNullAnnotationTest : JavaMethodTestRunner() {
 
     @Test
     fun testNotNullableVariable() {
-        checkDiscoveredProperties(
+        checkDiscoveredPropertiesWithExceptions(
             NotNullAnnotation::notNullableVariable,
-            /*eq(2)*/ignoreNumberOfAnalysisResults,
-            { _, first, second, third, r -> first + second + third == r },
-            { _, _, second, _, _ -> second == null },
-            /*invariants = arrayOf(
-                { _, first, _, third, _ -> first != null && third != null },
-            )*/
-            // TODO support NotNull annotations
+            between(2..4),
+            { _, _, second, _, r -> second == null && r.isException<NullPointerException>() },
+            { _, _, _, _, r -> r.isSuccess },
+            invariants = arrayOf({ _, first, second, third, r ->
+                if (first == null || second == null || third == null) {
+                    r.isException<NullPointerException>()
+                } else {
+                    r.getOrNull() == first + second + third
+                }
+            }),
         )
     }
 
     @Test
     fun testNotNullField() {
-        checkDiscoveredProperties(
+        checkDiscoveredPropertiesWithExceptions(
             NotNullAnnotation::notNullField,
-            /*eq(1)*/ignoreNumberOfAnalysisResults, // TODO support NotNull annotations,
-            { _, value, result -> value.boxedInt == result },
+            between(1..3),
+            { _, _, result -> result.isSuccess },
+            invariants = arrayOf({ _, value: ClassWithRefField?, result ->
+                val boxed: Int? = value?.boxedInt
+
+                if (boxed == null) {
+                    result.isException<NullPointerException>()
+                } else {
+                    result.getOrNull() == boxed
+                }
+            }),
         )
     }
 

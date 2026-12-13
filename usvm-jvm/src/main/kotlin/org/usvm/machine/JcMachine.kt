@@ -42,7 +42,7 @@ val logger = object : KLogging() {}.logger
 
 class JcMachine(
     cp: JcClasspath,
-    override val options: UMachineOptions,
+    override val options: UMachineOptions = UMachineOptions(),
     private val jcMachineOptions: JcMachineOptions = JcMachineOptions(),
     private val interpreterObserver: JcInterpreterObserver? = null,
 ) : UMachine<JcState>() {

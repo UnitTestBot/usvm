@@ -5,7 +5,6 @@ import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.junit.jupiter.api.Test
 import org.usvm.CoverageZone
-import org.usvm.PathSelectionStrategy
 import org.usvm.StateCollectionStrategy
 import org.usvm.api.TsTestValue
 import org.usvm.util.TsMethodTestRunner
@@ -171,7 +170,6 @@ class TsClassCoverageTest : TsMethodTestRunner() {
             owner.name == "HelperCoverage" || owner.name == "ConstructorCoverage"
         }.mapTo(hashSetOf()) { owner -> owner.signature }
         val classOptions = options.copy(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM),
             coverageZone = CoverageZone.CLASS,
             stateCollectionStrategy = StateCollectionStrategy.COVERED_NEW,
             stopOnCoverage = 0,
@@ -234,7 +232,6 @@ class TsClassCoverageTest : TsMethodTestRunner() {
         val caller = getMethod(methodName = "entry", className = "ForeignCaller")
         val sibling = getMethod(methodName = "unvisited", className = "HelperCoverage")
         val schedulingOptions = options.copy(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             coverageZone = CoverageZone.METHOD,
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             stopOnCoverage = 0,

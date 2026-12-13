@@ -4,7 +4,6 @@ import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
-import org.usvm.PathSelectionStrategy
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTest
@@ -41,7 +40,6 @@ class FreshStringMockSourceTest : TsMethodTestRunner() {
 
     init {
         options = options.copy(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             stopOnCoverage = 0,
             throwExceptionOnStepFailure = true,

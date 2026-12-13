@@ -2,8 +2,6 @@ package org.usvm.samples.operators
 
 import org.jacodb.ets.model.EtsScene
 import org.junit.jupiter.api.io.TempDir
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTest
@@ -372,13 +370,11 @@ class Exponentiation : TsMethodTestRunner() {
 
     private companion object {
         val machineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             stopOnCoverage = 0,
             throwExceptionOnStepFailure = true,
             timeout = Duration.INFINITE,
             stepsFromLastCovered = 3_500L,
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
         )

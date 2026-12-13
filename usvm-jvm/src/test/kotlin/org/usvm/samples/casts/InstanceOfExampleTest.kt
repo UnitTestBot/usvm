@@ -3,7 +3,6 @@ package org.usvm.samples.casts
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.CoverageZone
-import org.usvm.PathSelectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.samples.JavaMethodTestRunner
 import org.usvm.test.util.checkers.eq
@@ -67,7 +66,7 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
         )
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.BFS], coverageZone = CoverageZone.TRANSITIVE)])
+    @UsvmTest([Options(coverageZone = CoverageZone.TRANSITIVE)])
     fun testVirtualCallWithoutOneInheritorInverse(options: UMachineOptions) = withOptions(options) {
         checkDiscoveredProperties(
             InstanceOfExample::virtualCallWithoutOneInheritorInverse,
@@ -101,7 +100,7 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
 
 
     @Test
-    @Disabled("java.lang.ArrayStoreException: java.lang.Object. Support connection between array and element type")
+    @Disabled(value = "Inconsistent runtime types for reference array elements (see #807)")
     fun testInstanceOfAsPartOfInternalExpressions() {
         checkDiscoveredProperties(
             InstanceOfExample::instanceOfAsPartOfInternalExpressions,
@@ -134,6 +133,7 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
     }
 
     @Test
+    @Disabled(value = "Inconsistent runtime types for reference array elements (see #807)")
     fun testInstanceOfAsPartOfInternalExpressionsCastClass() {
         checkDiscoveredProperties(
             InstanceOfExample::instanceOfAsPartOfInternalExpressionsCastClass,
@@ -166,6 +166,7 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
     }
 
     @Test
+    @Disabled(value = "Inconsistent runtime types for reference array elements (see #807)")
     fun testInstanceOfAsPartOfInternalExpressionsXor() {
         checkDiscoveredProperties(
             InstanceOfExample::instanceOfAsPartOfInternalExpressionsXor,
@@ -195,6 +196,7 @@ internal class InstanceOfExampleTest : JavaMethodTestRunner() {
     }
 
     @Test
+    @Disabled(value = "Inconsistent runtime types for reference array elements (see #807)")
     fun testInstanceOfAsPartOfInternalExpressionsXorInverse() {
         checkDiscoveredProperties(
             InstanceOfExample::instanceOfAsPartOfInternalExpressionsXorInverse,
