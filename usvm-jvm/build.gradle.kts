@@ -141,6 +141,8 @@ tasks {
 
 tasks.getByName("compileTestKotlin").finalizedBy("testJar")
 
+val instrumentationProject = evaluationDependsOn(":usvm-jvm-instrumentation")
+
 tasks.withType<Test> {
     environment(
         "usvm-test-jar",
@@ -149,22 +151,13 @@ tasks.withType<Test> {
             .file("libs/usvm-jvm-test.jar")
             .get().asFile.absolutePath
     )
-    environment(
-        "usvm-jvm-instrumentation-jar",
-        project(":usvm-jvm-instrumentation")
-            .layout
-            .buildDirectory
-            .file("libs/usvm-jvm-instrumentation-1.0.jar")
-            .get().asFile.absolutePath
-    )
-    environment(
-        "usvm-jvm-collectors-jar",
-        project(":usvm-jvm-instrumentation")
-            .layout
-            .buildDirectory
-            .file("libs/usvm-jvm-instrumentation-collectors.jar")
-            .get().asFile.absolutePath
-    )
+
+    val agent = instrumentationProject.tasks.named<Jar>("instrumentationJar")
+    val collectors = instrumentationProject.tasks.named<Jar>("collectorsJar")
+    dependsOn(agent, collectors)
+
+    environment("usvm-jvm-instrumentation-jar", agent.get().archiveFile.get().asFile.absolutePath)
+    environment("usvm-jvm-collectors-jar", collectors.get().archiveFile.get().asFile.absolutePath)
 }
 
 publishing {

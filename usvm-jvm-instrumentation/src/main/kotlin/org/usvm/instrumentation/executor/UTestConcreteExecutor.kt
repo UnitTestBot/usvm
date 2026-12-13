@@ -2,6 +2,10 @@ package org.usvm.instrumentation.executor
 
 import com.jetbrains.rd.util.lifetime.LifetimeDefinition
 import com.jetbrains.rd.util.lifetime.isAlive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.jacodb.api.jvm.JcClasspath
 import org.usvm.instrumentation.instrumentation.JcInstrumenterFactory
@@ -36,18 +40,23 @@ class UTestConcreteExecutor(
 
     suspend fun ensureRunnerAlive() {
         check(lifetime.isAlive) { "Executor already closed" }
+
+        var lastFailure: Exception? = null
         for (i in 0..InstrumentationModuleConstants.triesToRecreateExecutorRdProcess) {
             if (instrumentationProcessRunner.isAlive()) {
                 return
             }
             try {
                 instrumentationProcessRunner.init(lifetime)
-            } catch (e: Throwable) {
-                println("Cant init rdProcess")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastFailure = e
             }
         }
+
         if (!instrumentationProcessRunner.isAlive()) {
-            throw UTestExecutorInitException()
+            throw UTestExecutorInitException().apply { initCause(lastFailure) }
         }
     }
 
@@ -59,12 +68,23 @@ class UTestConcreteExecutor(
         }
     }
 
-    suspend fun executeAsync(uTest: UTest): UTestExecutionResult {
+    suspend fun executeAsync(uTest: UTest): UTestExecutionResult = executeAsync(uTest, timeout)
+
+    /** The RPC is bounded by both timeouts. Caller cancellation also covers worker startup. */
+    suspend fun executeAsync(uTest: UTest, timeout: Duration): UTestExecutionResult {
         ensureRunnerAlive()
         return try {
-            withTimeout(timeout) {
+            withTimeout(minOf(timeout, this.timeout)) {
                 instrumentationProcessRunner.executeUTestAsync(uTest)
             }
+        } catch (e: TimeoutCancellationException) {
+            instrumentationProcessRunner.destroy()
+            // Preserve a caller's timeout. Only our own timeout is an execution result.
+            currentCoroutineContext().ensureActive()
+            uTestUnexpectedExecutionBuilder.build(e)
+        } catch (e: CancellationException) {
+            instrumentationProcessRunner.destroy()
+            throw e
         } catch (e: Exception) {
             uTestUnexpectedExecutionBuilder.build(e)
         }

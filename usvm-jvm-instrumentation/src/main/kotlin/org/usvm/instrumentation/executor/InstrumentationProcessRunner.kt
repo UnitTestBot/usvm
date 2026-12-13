@@ -8,6 +8,7 @@ import org.jacodb.api.jvm.JcClasspath
 import org.usvm.instrumentation.instrumentation.JcInstrumenter
 import org.usvm.instrumentation.instrumentation.JcInstrumenterFactory
 import org.usvm.instrumentation.rd.InstrumentedProcess
+import org.usvm.instrumentation.rd.terminateOnException
 import org.usvm.instrumentation.testcase.api.UTestExecutionResult
 import org.usvm.instrumentation.util.InstrumentationModuleConstants
 import org.usvm.instrumentation.util.OpenModulesContainer
@@ -61,13 +62,20 @@ class InstrumentationProcessRunner(
     suspend fun init(parentLifetime: Lifetime) {
         val processLifetime = LifetimeDefinition(parentLifetime)
         lifetime = processLifetime
-        val rdPort = NetUtils.findFreePort(0)
-        val workerCommand = jvmArgs + createWorkerProcessArgs(rdPort)
-        val pb = ProcessBuilder(workerCommand).inheritIO()
-        val process = pb.start()
-        rdProcessRunner =
-            RdProcessRunner(process = process, rdPort = rdPort, jcClasspath = jcClasspath, lifetime = processLifetime)
-        rdProcessRunner.init()
+
+        processLifetime.terminateOnException {
+            val rdPort = NetUtils.findFreePort(0)
+            val workerCommand = jvmArgs + createWorkerProcessArgs(rdPort)
+            val process = ProcessBuilder(workerCommand).inheritIO().start()
+
+            rdProcessRunner = RdProcessRunner(
+                process = process,
+                rdPort = rdPort,
+                jcClasspath = jcClasspath,
+                lifetime = processLifetime,
+            )
+            rdProcessRunner.init()
+        }
     }
 
     fun executeUTestSync(uTest: UTest, timeout: Duration): UTestExecutionResult =

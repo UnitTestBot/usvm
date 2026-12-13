@@ -6,6 +6,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.extension.ExtendWith
 import org.usvm.CoverageZone
 import org.usvm.PathSelectionStrategy
+import org.usvm.UConcreteExecutor
 import org.usvm.UMachineOptions
 import org.usvm.api.JcClassCoverage
 import org.usvm.api.JcParametersState
@@ -16,6 +17,7 @@ import org.usvm.api.util.JcTestInterpreter
 import org.usvm.api.util.JcTestResolver
 import org.usvm.machine.JcInterpreterObserver
 import org.usvm.machine.JcMachine
+import org.usvm.machine.state.JcState
 import org.usvm.test.util.TestRunner
 import org.usvm.test.util.checkers.AnalysisResultsNumberMatcher
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
@@ -815,17 +817,22 @@ open class JavaMethodTestRunner : TestRunner<JcTest, KFunction<*>, KClass<*>?, J
     open fun createMachine(
         cp: JcClasspath,
         options: UMachineOptions,
-        interpreterObserver: JcInterpreterObserver?
+        interpreterObserver: JcInterpreterObserver?,
+        concreteExecutor: UConcreteExecutor<JcState>? = null,
     ): JcMachine {
-        return JcMachine(cp, options, interpreterObserver = interpreterObserver)
+        return JcMachine(cp, options, interpreterObserver = interpreterObserver, concreteExecutor = concreteExecutor)
     }
 
     override val runner: (KFunction<*>, UMachineOptions) -> List<JcTest> = { method, options ->
         val jcMethod = cp.getJcMethodByName(method)
 
-        createMachine(cp, options, interpreterObserver).use { machine ->
+        val resolver = testResolver
+        val concreteTests = mutableListOf<JcTest>()
+        val executor = (resolver as? JcTestExecutor)?.pendingExecutor(concreteTests::add)
+
+        createMachine(cp, options, interpreterObserver, executor).use { machine ->
             val states = machine.analyze(jcMethod.method, targets)
-            states.map { testResolver.resolve(jcMethod, it) }
+            states.map { resolver.resolve(jcMethod, it) } + concreteTests
         }
     }
 

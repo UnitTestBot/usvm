@@ -280,4 +280,18 @@ data class UMachineOptions(
      * Null disables the limit, while zero stops before the first step of a nonempty run.
      */
     val forkLimit: ULong? = null,
+    /** Run concrete inputs from the remaining queue when a concrete executor is supplied. */
+    val executeRemainingStates: Boolean = true,
+    /** Upper bound for a single concrete execution. Zero disables concrete execution. */
+    val concreteExecutionTimeout: Duration = 3.seconds,
+    /**
+     * Optional limit for the entire queue, within [timeout]. By default concrete execution can
+     * use all remaining machine time. Zero disables concrete execution.
+     */
+    val concreteExecutionTotalTimeout: Duration? = null,
+    /**
+     * Time set aside before symbolic search, capped at half of [timeout] and [concreteExecutionTotalTimeout].
+     * With an unlimited machine timeout this is the default queue budget.
+     */
+    val concreteExecutionReserve: Duration = 5.seconds,
 )

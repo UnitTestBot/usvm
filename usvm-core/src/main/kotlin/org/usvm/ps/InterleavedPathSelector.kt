@@ -1,8 +1,6 @@
 package org.usvm.ps
 
 import org.usvm.UPathSelector
-import java.util.Collections
-import java.util.IdentityHashMap
 
 /**
  * An interleaved path selector.
@@ -43,13 +41,12 @@ class InterleavedPathSelector<State>(
     }
 
     override fun drain(): Sequence<State> = sequence {
-        val emittedStates = Collections.newSetFromMap(IdentityHashMap<State, Boolean>())
-        for (selector in selectors) {
-            for (state in selector.drain()) {
-                if (emittedStates.add(state)) {
-                    yield(state)
-                }
-            }
+        // All selectors share the same states. A consumer can stop at any yield and resume
+        // with a fresh drain, so remove every copy before handing the state off.
+        val others = selectors.drop(1)
+        for (state in selectors.first().drain()) {
+            others.forEach { it.remove(state) }
+            yield(state)
         }
     }
 

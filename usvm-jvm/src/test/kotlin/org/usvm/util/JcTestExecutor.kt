@@ -1,11 +1,14 @@
 package org.usvm.util
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import org.jacodb.api.jvm.JcClasspath
 import org.jacodb.api.jvm.JcTypedMethod
 import org.jacodb.api.jvm.LocationType
 import org.jacodb.impl.fs.BuildFolderLocation
 import org.jacodb.impl.fs.JarLocation
+import org.usvm.api.JcConcreteExecutor
 import org.usvm.api.JcCoverage
 import org.usvm.api.JcParametersState
 import org.usvm.api.JcTest
@@ -15,6 +18,7 @@ import org.usvm.api.util.JcTestResolver
 import org.usvm.instrumentation.executor.UTestConcreteExecutor
 import org.usvm.instrumentation.testcase.api.UTestExecutionExceptionResult
 import org.usvm.instrumentation.testcase.api.UTestExecutionFailedResult
+import org.usvm.instrumentation.testcase.api.UTestExecutionResult
 import org.usvm.instrumentation.testcase.api.UTestExecutionSuccessResult
 import org.usvm.instrumentation.testcase.descriptor.Descriptor2ValueConverter
 import org.usvm.machine.state.JcState
@@ -52,15 +56,29 @@ class JcTestExecutor(
         method: JcTypedMethod,
         state: JcState,
     ): JcTest {
+        val uTest = createUTest(method, state)
+        val execResult = runBlocking { runner.executeAsync(uTest) }
+
+        return toJcTest(method, execResult)
+    }
+
+    fun pendingExecutor(consume: (JcTest) -> Unit) = JcConcreteExecutor { method, test, timeout ->
+        // The machine bounds both worker startup and execution in the current coroutine.
+        currentCoroutineContext().ensureActive()
+        val result = runner.executeAsync(test, timeout)
+
+        val executed = result is UTestExecutionSuccessResult || result is UTestExecutionExceptionResult
+        if (executed) {
+            val concreteTest = toJcTest(method, result)
+            currentCoroutineContext().ensureActive()
+            consume(concreteTest)
+        }
+    }
+
+    private fun toJcTest(method: JcTypedMethod, execResult: UTestExecutionResult): JcTest {
         val before: JcParametersState
         val after: JcParametersState
 
-        val uTest = createUTest(method, state)
-
-        // move with UTest out of instrumentation
-        val execResult = runBlocking {
-            runner.executeAsync(uTest)
-        }
         descriptor2ValueConverter.clear()
         val result =
             when (execResult) {
@@ -159,15 +177,8 @@ class JcTestExecutor(
                 }
             }
 
-        val coverage = resolveCoverage(method, state)
-
-        return JcTest(method, before, after, result, coverage)
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    private fun resolveCoverage(method: JcTypedMethod, state: JcState): JcCoverage {
         // TODO: extract coverage
-        return JcCoverage(emptyMap())
+        return JcTest(method, before, after, result, coverage = JcCoverage(emptyMap()))
     }
 
     private fun emptyJcParametersState() = JcParametersState(null, listOf(), emptyMap())

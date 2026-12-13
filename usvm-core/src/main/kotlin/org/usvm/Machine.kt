@@ -6,6 +6,7 @@ import org.usvm.stopstrategies.StopStrategy
 import org.usvm.util.bracket
 import org.usvm.util.debug
 import org.usvm.utils.isSat
+import kotlin.time.TimeSource
 
 val logger = object : KLogging() {}.logger
 
@@ -24,23 +25,29 @@ abstract class UMachine<State : UState<*, *, *, *, *, State>> : AutoCloseable {
      * @param pathSelector path selector instance used to peek the next state to execute.
      * @param observer abstract symbolic execution events listener. Can be used for statistics and
      * results collection.
-     * @param isStateTerminated filtering function for states. If it returns `false`, a state
+     * @param isStateTerminated filtering function for states. If it returns `true`, a state
      * won't be analyzed further. It is called on an original state and every forked state as well.
      * @param stopStrategy is called on every step, before peeking a next state from the path selector.
-     * Returning `true` aborts analysis.
+     * Returning `true` ends symbolic execution.
+     * @param concreteExecutor optional consumer of pending inputs after a normal symbolic stop.
+     * Use [forSymbolicExecution] when constructing the selector and the stop strategy.
+     * @param concreteExecutionStrategy selects replay time limits from the symbolic run result.
      */
     protected fun run(
         interpreter: UInterpreter<State>,
         pathSelector: UPathSelector<State>,
         observer: UMachineObserver<State>,
         isStateTerminated: (State) -> Boolean,
-        stopStrategy: StopStrategy = StopStrategy { false }
+        stopStrategy: StopStrategy = StopStrategy { false },
+        concreteExecutor: UConcreteExecutor<State>? = null,
+        concreteExecutionStrategy: UConcreteExecutionStrategy = UConcreteExecutionStrategy.Default,
     ): UMachineRunResult {
         return logger.debug().bracket("$this.run($interpreter, ${pathSelector::class.simpleName})") {
             val forkLimit = options.forkLimit
             var generatedForks = 0UL
             fun forkLimitReached(): Boolean = forkLimit != null && generatedForks >= forkLimit
 
+            val started = TimeSource.Monotonic.markNow()
             observer.onMachineStarted()
             val result = try {
                 while (!pathSelector.isEmpty() && !forkLimitReached() && !stopStrategy.shouldStop()) {
@@ -107,6 +114,11 @@ abstract class UMachine<State : UState<*, *, *, *, *, State>> : AutoCloseable {
                 "Stop reason: ${result.stopReason}; $detail; generated forks: ${result.generatedForks}; " +
                     "fork limit: $forkLimit"
             }
+
+            if (result.stopReason != UMachineStopReason.EXHAUSTED && concreteExecutor != null) {
+                concreteExecutor.executePendingStates(pathSelector, options, started, result, concreteExecutionStrategy)
+            }
+
             result
         }
     }

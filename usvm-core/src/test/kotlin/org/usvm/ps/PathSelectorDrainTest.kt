@@ -110,6 +110,19 @@ class PathSelectorDrainTest {
     }
 
     @Test
+    fun `interrupted interleaved drain leaves only unconsumed states for a later observer`() {
+        val selector = InterleavedPathSelector(BfsPathSelector<String>(), DfsPathSelector())
+        selector.add(states = listOf("first", "second"))
+
+        val consumed = selector.drain().first()
+        val remaining = selector.drain().toList()
+
+        assertEquals(expected = "first", actual = consumed)
+        assertEquals(expected = listOf("second"), actual = remaining)
+        assertTrue(selector.isEmpty())
+    }
+
+    @Test
     fun `parallel drain visits every independent queue without scheduling`() {
         val first = Token(value = "same")
         val second = Token(value = "same")

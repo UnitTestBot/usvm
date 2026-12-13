@@ -8,9 +8,12 @@ import org.jacodb.api.jvm.ext.humanReadableSignature
 import org.jacodb.api.jvm.ext.methods
 import org.usvm.CoverageZone
 import org.usvm.StateCollectionStrategy
+import org.usvm.UConcreteExecutionStrategy
+import org.usvm.UConcreteExecutor
 import org.usvm.UMachine
 import org.usvm.UMachineOptions
 import org.usvm.api.targets.JcTarget
+import org.usvm.forSymbolicExecution
 import org.usvm.forkblacklists.TargetsReachableForkBlackList
 import org.usvm.forkblacklists.UForkBlackList
 import org.usvm.machine.interpreter.JcInterpreter
@@ -45,6 +48,8 @@ class JcMachine(
     override val options: UMachineOptions,
     private val jcMachineOptions: JcMachineOptions = JcMachineOptions(),
     private val interpreterObserver: JcInterpreterObserver? = null,
+    private val concreteExecutor: UConcreteExecutor<JcState>? = null,
+    private val concreteExecutionStrategy: UConcreteExecutionStrategy = UConcreteExecutionStrategy.Default,
 ) : UMachine<JcState>() {
     private val applicationGraph = JcApplicationGraph(cp)
 
@@ -96,9 +101,10 @@ class JcMachine(
         val timeStatistics = TimeStatistics<JcMethod, JcState>()
         val loopTracker = JcLoopTracker()
 
+        val symbolicOptions = options.forSymbolicExecution(concreteExecutor)
         val pathSelector = createPathSelector(
             initialStates,
-            options,
+            symbolicOptions,
             applicationGraph,
             timeStatistics,
             { coverageStatistics },
@@ -120,7 +126,7 @@ class JcMachine(
         val stepsStatistics = StepsStatistics<JcMethod, JcState>()
 
         val stopStrategy = createStopStrategy(
-            options,
+            symbolicOptions,
             targets,
             timeStatisticsFactory = { timeStatistics },
             stepsStatisticsFactory = { stepsStatistics },
@@ -197,6 +203,8 @@ class JcMachine(
             observer = CompositeUMachineObserver(observers),
             isStateTerminated = ::isStateTerminated,
             stopStrategy = stopStrategy,
+            concreteExecutor = concreteExecutor,
+            concreteExecutionStrategy = concreteExecutionStrategy,
         )
 
         return statesCollector.collectedStates

@@ -405,14 +405,14 @@ internal class CompletedCoverageCandidateObserver(
         )
     }
 
-    fun collectStoppedState(state: TsState) {
-        if (!emitSuspendedCandidates) return
+    fun collectStoppedState(state: TsState): CallsCoverageCandidate? {
+        if (!emitSuspendedCandidates) return null
 
         val started = TimeSource.Monotonic.markNow()
         suspendedStates++
         try {
-            val context = contextsByMethod[state.entrypoint] ?: return
-            emitCandidate(
+            val context = contextsByMethod[state.entrypoint] ?: return null
+            return emitCandidate(
                 state = state,
                 context = context,
                 pathStatements = emptySet(),
@@ -434,10 +434,10 @@ internal class CompletedCoverageCandidateObserver(
         newStatements: Int,
         completion: CallsCoverageCompletion?,
         origin: CallsCoverageCandidateOrigin,
-    ) {
+    ): CallsCoverageCandidate? {
         if (selectedStates >= candidateCap) {
             capReached = true
-            return
+            return null
         }
         selectedStates++
         val candidate = runCatching {
@@ -495,6 +495,8 @@ internal class CompletedCoverageCandidateObserver(
                 witnessedMethods += context.method
             }
         }
+
+        return candidate
     }
 
     private fun elapsedSinceMachineStart(): Long = requireNotNull(machineStarted) {

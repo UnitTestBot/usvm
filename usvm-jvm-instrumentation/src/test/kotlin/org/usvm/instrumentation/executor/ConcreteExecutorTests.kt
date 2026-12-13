@@ -1,6 +1,11 @@
 package org.usvm.instrumentation.executor
 
 import com.jetbrains.rd.util.first
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jacodb.api.jvm.ext.findTypeOrNull
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -15,6 +20,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
+import kotlin.time.Duration.Companion.milliseconds
 
 class ConcreteExecutorTests: UTestConcreteExecutorTest() {
 
@@ -266,6 +273,28 @@ class ConcreteExecutorTests: UTestConcreteExecutorTest() {
         val uTest = UTestCreator.SleepingClass.sleepFor(jcClasspath, 1_000L)
         val res = uTestConcreteExecutor.executeAsync(uTest)
         assertIs<UTestExecutionSuccessResult>(res)
+    }
+
+    @Test
+    fun `cancelled invocation allows another execution`() = executeTest {
+        val slow = UTestCreator.SleepingClass.sleepFor(jcClasspath, timeInMillis = 1_000L)
+        val next = UTestCreator.A.arithmeticOperation(jcClasspath)
+        uTestConcreteExecutor.ensureRunnerAlive()
+
+        coroutineScope {
+            val invocation = launch(start = CoroutineStart.UNDISPATCHED) {
+                val result = uTestConcreteExecutor.executeAsync(slow)
+                fail("Cancellation returned an execution result $result")
+            }
+            delay(100.milliseconds)
+            invocation.cancelAndJoin()
+        }
+
+        val result = uTestConcreteExecutor.executeAsync(next)
+
+        assertIs<UTestExecutionSuccessResult>(result)
+        val returned = assertIs<UTestConstantDescriptor.Int>(result.result)
+        assertEquals(expected = 239, actual = returned.value)
     }
 
     @Test
