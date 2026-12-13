@@ -7,11 +7,14 @@ import org.jacodb.ets.model.EtsStmt
 import org.usvm.CoverageZone
 import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
+import org.usvm.UConcreteExecutionStrategy
+import org.usvm.UConcreteExecutor
 import org.usvm.UMachine
 import org.usvm.UMachineOptions
 import org.usvm.UMachineStopReason
 import org.usvm.UPathSelector
 import org.usvm.api.targets.TsTarget
+import org.usvm.forSymbolicExecution
 import org.usvm.machine.call.TsBuiltInUnknownCallModels
 import org.usvm.machine.call.TsModelUnknownCallDispatcher
 import org.usvm.machine.call.TsResidualCallPolicy
@@ -90,6 +93,9 @@ class TsMachine(
     unknownCallModels: TsUnknownCallModelCatalog? = null,
     /** Creates an observer with access to the analysis queue, including unsupported terminal states. */
     private val machineObserverFactory: ((UPathSelector<TsState>) -> UMachineObserver<TsState>)? = null,
+    /** Consumes pending inputs after symbolic execution, before the machine's solver is closed. */
+    private val concreteExecutor: UConcreteExecutor<TsState>? = null,
+    private val concreteExecutionStrategy: UConcreteExecutionStrategy = UConcreteExecutionStrategy.Default,
 ) : UMachine<TsState>() {
     init {
         val hasCompatibleCoverageScope = tsOptions.classCoverageTargets == null ||
@@ -224,10 +230,11 @@ class TsMachine(
             }
 
         val timeStatistics = createTimeStatistics()
+        val symbolicOptions = options.forSymbolicExecution(concreteExecutor)
 
         val pathSelector = createPathSelector(
             initialStates = initialStates,
-            options = options,
+            options = symbolicOptions,
             applicationGraph = graph,
             timeStatistics = timeStatistics,
             coverageStatisticsFactory = { coverageStatistics },
@@ -251,8 +258,8 @@ class TsMachine(
         var timedOut = false
         val stopStrategy = object : StopStrategy {
             val strategy = createStopStrategy(
-                options,
-                targets,
+                options = symbolicOptions,
+                targets = targets,
                 timeStatisticsFactory = { timeStatistics },
                 stepsStatisticsFactory = { stepsStatistics },
                 coverageStatisticsFactory = { coverageStatistics },
@@ -260,13 +267,13 @@ class TsMachine(
             )
 
             override fun shouldStop(): Boolean {
-                if (options.timeout <= kotlin.time.Duration.ZERO) {
+                if (symbolicOptions.timeout <= kotlin.time.Duration.ZERO) {
                     timedOut = true
                     return true
                 }
 
                 val result = strategy.shouldStop()
-                if (result && timeStatistics.runningTime >= options.timeout) {
+                if (result && timeStatistics.runningTime >= symbolicOptions.timeout) {
                     timedOut = true
                 }
 
@@ -295,24 +302,14 @@ class TsMachine(
             )
         }
 
-        val supportedObserver = CompositeUMachineObserver(observers)
-        val outcomeObserver = UnsupportedPathsObserver(
-            delegate = supportedObserver,
-            unsupportedPaths = unsupportedPaths,
-        )
-        val factoryObserver = machineObserverFactory?.invoke(pathSelector)
-        val executionObserver = if (factoryObserver == null) {
-            outcomeObserver
-        } else {
-            CompositeUMachineObserver(outcomeObserver, factoryObserver)
-        }
-
         val runResult = run(
             interpreter = interpreter,
             pathSelector = pathSelector,
-            observer = executionObserver,
+            observer = createExecutionObserver(observers, unsupportedPaths, pathSelector),
             isStateTerminated = { state -> state.callStack.isEmpty() || state.engineFailureReason != null },
             stopStrategy = stopStrategy,
+            concreteExecutor = concreteExecutor,
+            concreteExecutionStrategy = concreteExecutionStrategy,
         )
 
         return TsMachineAnalysisResult(
@@ -326,6 +323,20 @@ class TsMachine(
             generatedForks = runResult.generatedForks,
             forkLimit = runResult.forkLimit,
         )
+    }
+
+    private fun createExecutionObserver(
+        observers: List<UMachineObserver<TsState>>,
+        unsupportedPaths: MutableSet<String>,
+        pathSelector: UPathSelector<TsState>,
+    ): UMachineObserver<TsState> {
+        val outcomeObserver = UnsupportedPathsObserver(
+            delegate = CompositeUMachineObserver(observers),
+            unsupportedPaths = unsupportedPaths,
+        )
+        val factoryObserver = machineObserverFactory?.invoke(pathSelector) ?: return outcomeObserver
+
+        return CompositeUMachineObserver(outcomeObserver, factoryObserver)
     }
 
     private fun createStatesCollector(

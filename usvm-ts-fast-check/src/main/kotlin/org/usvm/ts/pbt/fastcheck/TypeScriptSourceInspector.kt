@@ -120,10 +120,16 @@ object TypeScriptSourceInspector {
                 .redirectErrorStream(true)
                 .redirectOutput(outputPath.toFile())
                 .start()
-            if (!process.waitFor(SOURCE_INSPECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                process.waitFor()
-                error("TypeScript source inspection timed out")
+
+            try {
+                val completed = process.waitFor(SOURCE_INSPECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                check(completed) { "TypeScript source inspection timed out" }
+            } finally {
+                // An enclosing concrete execution may cancel source preparation before its own timeout.
+                if (process.isAlive) {
+                    process.destroyForcibly()
+                    process.waitFor()
+                }
             }
 
             val output = Files.readString(outputPath).trim()

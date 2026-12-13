@@ -4,6 +4,7 @@ import org.jacodb.api.jvm.JcClassType
 import org.jacodb.api.jvm.JcType
 import org.jacodb.api.jvm.JcTypedMethod
 import org.usvm.api.util.JcTestStateResolver
+import org.usvm.api.util.JcTestStateResolver.ResolveMode
 import org.usvm.machine.JcContext
 import org.usvm.machine.state.JcState
 import org.usvm.memory.ULValue
@@ -17,15 +18,13 @@ import org.usvm.test.api.UTestExpression
 import org.usvm.test.api.UTestMethodCall
 import org.usvm.test.api.UTestStaticMethodCall
 
-fun createUTest(
-    method: JcTypedMethod,
-    state: JcState
-): UTest {
-    val model = state.models.first()
-    val ctx = state.ctx
-    val memoryScope = MemoryScope(ctx, model, state.memory, method)
+fun createUTest(method: JcTypedMethod, state: JcState): UTest =
+    createUTest(method, state, ResolveMode.CURRENT)
 
-    return memoryScope.createUTest()
+internal fun createUTest(method: JcTypedMethod, state: JcState, mode: ResolveMode): UTest {
+    val scope = MemoryScope(state.ctx, state.models.first(), state.memory, method)
+
+    return scope.createUTest(mode)
 }
 
 /**
@@ -43,8 +42,8 @@ private class MemoryScope(
 
     override val decoderApi = JcTestExecutorDecoderApi(ctx.cp)
 
-    fun createUTest(): UTest {
-        return withMode(ResolveMode.CURRENT) {
+    fun createUTest(mode: ResolveMode): UTest {
+        return withMode(mode) {
             resolveStatics()
 
             val jcMethod = method.method

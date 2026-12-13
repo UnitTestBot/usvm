@@ -9,7 +9,8 @@ import org.usvm.statistics.UMachineObserver
  *
  * Install this as the interpreter observer and pass [createMachineObserver] as the machine observer factory.
  * Call [collectRemainingStates] after a successful analysis, while the machine is still open. Queue extraction
- * is deferred because `onMachineStopped` also runs on exceptional exits, and draining changes stop metadata.
+ * is deferred because `onMachineStopped` also runs on exceptional exits. When concrete execution is enabled,
+ * only states left in the queue after that phase are available to this observer.
  * No additional execution steps or satisfiability checks are performed for queued states.
  * Failed-step snapshots retain [TsState.engineFailureReason] and are not completed program results.
  */

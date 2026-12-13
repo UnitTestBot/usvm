@@ -25,6 +25,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -197,6 +198,85 @@ class CallsClassUnknownCallJournalTest {
         assertTrue(diagnostic.contains("exception type=number"), diagnostic)
         assertTrue(diagnostic.contains("value=(fp "), diagnostic)
         assertFalse(compareCallsClassObservations(observation, observation, observation).accepted)
+    }
+
+    @Test
+    fun `the pending class executor runs the original constructor and reports its actual state separately`() {
+        val harness = prepareFixture(
+            source = """
+                export class Telemetry {
+                  value: number;
+                  constructor(input: number) { this.value = input; }
+                }
+            """.trimIndent(),
+            inputs = listOf(PropertyInput(name = "input", domain = IntegerDomain(min = 1, max = 3))),
+            stateFields = mapOf("value" to NumberDomain()),
+        )
+        val replays = mutableListOf<CallsClassReplayObservation>()
+
+        val search = replayPendingConstructor(harness, timeout = 10.seconds) { result ->
+            replays += result.getOrThrow()
+        }
+
+        assertEquals(CallsCoverageSearchStatus.STOPPED, search.status, search.diagnostic)
+        assertEquals(expected = "FORK_LIMIT", actual = search.machineStopReason)
+        assertEquals(expected = 0L, actual = search.executedSteps)
+        assertEquals(expected = 1, actual = search.suspendedStates)
+        val candidate = search.candidates.single()
+        assertTrue(candidate.suspendedAtMachineStop)
+        assertNull(candidate.completion)
+        assertNull(candidate.observation)
+
+        val replay = replays.single()
+        assertEquals(candidate.inputs, replay.inputs)
+        assertEquals(candidate.inputs.single(), replay.observation.values["state_0_value"])
+    }
+
+    @Test
+    fun `a stalled native constructor reports a failed attempt and preserves the symbolic stop`() {
+        val harness = prepareFixture(
+            source = "export class Telemetry { constructor() { while (true) {} } }",
+            inputs = emptyList(),
+            stateFields = emptyMap(),
+        )
+        val replays = mutableListOf<Result<CallsClassReplayObservation>>()
+
+        val search = replayPendingConstructor(harness, timeout = 500.milliseconds) { replays += it }
+
+        assertEquals(CallsCoverageSearchStatus.STOPPED, search.status, search.diagnostic)
+        assertEquals(expected = "FORK_LIMIT", actual = search.machineStopReason)
+        assertTrue(search.candidates.single().suspendedAtMachineStop)
+        assertTrue(replays.single().isFailure)
+    }
+
+    private fun replayPendingConstructor(
+        harness: CallsClassPreparedHarness,
+        timeout: Duration,
+        consume: (Result<CallsClassReplayObservation>) -> Unit,
+    ): CallsCoverageSearchResult {
+        val engine = CurrentTsCallsClassCoverageEngine(
+            machineOptions = UMachineOptions(
+                forkLimit = 0UL,
+                concreteExecutionTimeout = timeout,
+                concreteExecutionTotalTimeout = 10.seconds,
+            ),
+            onPendingReplay = { _, result -> consume(result) },
+        )
+
+        return engine.search(
+            CallsClassSearchRequest(
+                harness = harness,
+                profile = CallsExperimentProfile.EMPTY_STOP,
+                frozenModelIds = emptySet(),
+                expectedNativeFrontendRevision = CallsBuildIdentity.nativeFrontendRevision,
+                seed = 1,
+                budget = 15.seconds,
+                timeQuantum = 100.milliseconds,
+                solverQueryLimit = 1.seconds,
+                solverType = SolverType.YICES,
+                candidateCap = 10,
+            ),
+        ).search
     }
 
     private fun prepareFixture(

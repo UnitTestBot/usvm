@@ -152,7 +152,11 @@ internal data class CallsClassSearchResult(
 )
 
 /** A class owns one machine and one timeout; scenarios retain their path selectors between bounded visits. */
-internal class CurrentTsCallsClassCoverageEngine {
+internal class CurrentTsCallsClassCoverageEngine(
+    private val machineOptions: UMachineOptions = UMachineOptions(),
+    // Frozen experiments leave this unset and replay both source versions from their journal.
+    private val onPendingReplay: ((CallsCoverageCandidate, Result<CallsClassReplayObservation>) -> Unit)? = null,
+) {
     @Suppress("LongMethod")
     fun search(request: CallsClassSearchRequest): CallsClassSearchResult {
         val preparationStarted = TimeSource.Monotonic.markNow()
@@ -243,7 +247,10 @@ internal class CurrentTsCallsClassCoverageEngine {
         )
         val limitations = linkedSetOf<String>()
         val unknownCalls = mutableListOf<CallsClassUnknownCallEvent>()
-        val stoppedObserver = TsStoppedStatesObserver(consumeState = candidateObserver::collectStoppedState)
+        val stoppedObserver = TsStoppedStatesObserver { candidateObserver.collectStoppedState(it) }
+        val concreteExecutor = onPendingReplay?.let { consume ->
+            CallsClassConcreteExecutor(harness, candidateObserver, consume)
+        }
         val interpreterObserver = object : TsInterpreterObserver by stoppedObserver {
             override fun onRuntimeFeatureLimitation(event: TsRuntimeFeatureLimitationEvent) {
                 limitations += "${event.reason.name}: ${event.detail}"
@@ -266,7 +273,7 @@ internal class CurrentTsCallsClassCoverageEngine {
         val machineResult = runCatching {
             TsMachine(
                 scene = objectShapes.scene,
-                options = UMachineOptions(
+                options = machineOptions.copy(
                     pathSelectionStrategies = listOf(CALLS_PATH_SELECTION_STRATEGY),
                     pathSelectorFairnessStrategy = PathSelectorFairnessStrategy.CONSTANT_TIME,
                     stateCollectionStrategy = StateCollectionStrategy.COVERED_NEW,
@@ -291,6 +298,7 @@ internal class CurrentTsCallsClassCoverageEngine {
                 machineObserver = CompositeUMachineObserver(candidateObserver, schedulingObserver),
                 observer = interpreterObserver,
                 machineObserverFactory = stoppedObserver::createMachineObserver,
+                concreteExecutor = concreteExecutor,
             ).use { machine ->
                 val result = machine.analyzeWithMetadata(
                     methods = contexts.map(CallsCoverageCandidateContext::method),

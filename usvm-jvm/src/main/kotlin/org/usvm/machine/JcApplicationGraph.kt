@@ -50,9 +50,7 @@ class JcApplicationGraph(
     private val typedMethodsCache = ConcurrentHashMap<JcMethod, JcTypedMethod>()
 
     val JcMethod.typed: JcTypedMethod
-        get() = typedMethodsCache.getOrPut(this) {
-            enclosingClass.toType().declaredMethods.first { it.method == this }
-        }
+        get() = typedMethodsCache.getOrPut(this) { toTypedMethod() }
 
     private val statementsOfMethodCache = ConcurrentHashMap<JcMethod, Collection<JcInst>>()
 
@@ -81,3 +79,6 @@ class JcApplicationGraph(
         return statements
     }
 }
+
+internal fun JcMethod.toTypedMethod(): JcTypedMethod =
+    enclosingClass.toType().declaredMethods.first { it.method == this }

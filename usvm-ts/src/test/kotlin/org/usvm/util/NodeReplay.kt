@@ -6,8 +6,8 @@ import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-
-private const val NODE_REPLAY_TIMEOUT_SECONDS = 10L
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 fun jsString(value: String): String = value.map { "\\u%04x".format(it.code) }.joinToString(
     separator = "",
@@ -21,6 +21,7 @@ fun assertNodeReplay(
     name: String,
     timeoutMessage: String,
     failureContext: String = source,
+    timeout: Duration = 10.seconds,
 ) {
     val script = directory.resolve("$name.ts")
     val output = directory.resolve("$name.out")
@@ -32,7 +33,7 @@ fun assertNodeReplay(
         .start()
 
     try {
-        assertTrue(process.waitFor(NODE_REPLAY_TIMEOUT_SECONDS, TimeUnit.SECONDS), timeoutMessage)
+        assertTrue(process.waitFor(timeout.inWholeNanoseconds, TimeUnit.NANOSECONDS), timeoutMessage)
         assertEquals(0, process.exitValue(), "${output.readText()}\n$failureContext")
     } finally {
         if (process.isAlive) process.destroyForcibly()

@@ -3,6 +3,7 @@ package org.usvm.machine
 import org.jacodb.ets.model.EtsScene
 import org.junit.jupiter.api.Test
 import org.usvm.SolverType
+import org.usvm.UConcreteExecutor
 import org.usvm.UMachineOptions
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
@@ -77,6 +78,40 @@ class TsMachineSuspendedStatesTest : TsMethodTestRunner() {
         assertTrue(suspended.models.isNotEmpty())
         val returnedFromEntryPoint = (suspended.methodResult as? TsMethodResult.Success.RegularCall)?.method == method
         assertFalse(returnedFromEntryPoint)
+    }
+
+    @Test
+    fun `disabling concrete execution leaves pending inputs for the stopped states observer`() {
+        val method = getMethod(methodName = "callOverloaded", className = "StaticOverloads")
+        val options = UMachineOptions(
+            solverType = SolverType.YICES,
+            stopOnCoverage = 0,
+            timeout = Duration.INFINITE,
+            stepLimit = 1UL,
+            executeRemainingStates = false,
+        )
+        var concreteRuns = 0
+        val suspendedStates = mutableListOf<TsState>()
+        val stoppedObserver = TsStoppedStatesObserver { suspendedStates += it }
+
+        val result = TsMachine(
+            scene = scene,
+            options = options,
+            tsOptions = TsOptions(),
+            observer = stoppedObserver,
+            machineObserverFactory = stoppedObserver::createMachineObserver,
+            concreteExecutor = UConcreteExecutor { _, _ -> concreteRuns++ },
+        ).use { machine ->
+            val outcome = machine.analyzeWithMetadata(methods = listOf(method))
+            stoppedObserver.collectRemainingStates()
+            outcome
+        }
+
+        assertEquals(expected = TsAnalysisStopReason.STOPPED, actual = result.stopReason)
+        assertFalse(result.timedOut)
+        assertTrue(result.states.isEmpty())
+        assertEquals(expected = 0, actual = concreteRuns)
+        assertSame(method, suspendedStates.single().entrypoint)
     }
 
     @Test

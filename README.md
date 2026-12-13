@@ -92,6 +92,36 @@ Also, this process can be customized by a [rich set of options](https://github.c
 USVM has ability to discover all possible behaviours of a program. This is a key feature used in white-box test generation engines. In future, USVM will be the default code analysis engine in [UnitTestBot for Java](https://github.com/UnitTestBot/utbotjava).
 
 
+## Replaying pending inputs
+
+`TsMachine` and `JcMachine` accept a [concrete executor](usvm-core/src/main/kotlin/org/usvm/UConcreteExecutor.kt).
+When symbolic search stops with pending paths, the machine hands it one state at a time after the symbolic
+observers finish. Only states with an existing model are eligible. The executor reconstructs the original
+input and runs the entry point from the beginning. It collects concrete results separately from symbolic ones.
+
+With an executor, [UMachineOptions](usvm-util/src/main/kotlin/org/usvm/UMachineOptions.kt) enables replay
+by default. On a 20-second run, the machine reserves 5 seconds for replay. If symbolic search hits its
+fork limit after 2 seconds, replay can use the remaining 18 seconds, up to 3 seconds per input.
+
+- `concreteExecutionReserve` defaults to 5 seconds. The machine sets aside at most half its finite
+  timeout and never more than the explicit queue limit. A zero reserve still allows replay on an early stop.
+- `concreteExecutionTotalTimeout` optionally caps the entire queue. With no cap and an infinite machine
+  timeout, the default strategy uses the reserve as the queue budget.
+- `concreteExecutionTimeout` caps each input at 3 seconds by default. The machine also checks how much
+  time remains before each execution.
+- Setting `executeRemainingStates = false`, setting either execution timeout to zero, or omitting the
+  executor leaves the entire budget and queue available to symbolic analysis.
+
+Pass a [UConcreteExecutionStrategy](usvm-core/src/main/kotlin/org/usvm/UConcreteExecutionStrategy.kt)
+to `TsMachine` or `JcMachine` to adjust the limits after symbolic search. The machine calls it once
+before draining the queue, with the run result, remaining time and original options. It can tighten
+either limit or return a zero budget to leave the queue untouched.
+
+For a new frontend, use `options.forSymbolicExecution(concreteExecutor)` to configure the selector and stop
+strategy, then pass `concreteExecutor` to `UMachine.run`. The executor must support coroutine cancellation
+and pass the supplied timeout to any external process. See the [JVM](usvm-jvm/src/main/kotlin/org/usvm/api/JcConcreteExecutor.kt)
+and [TypeScript](usvm-ts-calls/src/main/kotlin/org/usvm/ts/calls/CallsClassConcreteExecutor.kt) adapters.
+
 # Other languages support in USVM
 
 [USVM.Core](https://github.com/UnitTestBot/usvm/tree/main/usvm-core) is a framework which provides highly optimized primitives for symbolic execution:
