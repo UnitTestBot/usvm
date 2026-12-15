@@ -1,0 +1,32 @@
+{
+  "repository": "HdrHistogram/HdrHistogramJS",
+  "revision": "e466327c0ad3f4a4758cb2d019acd7b3285b80fd",
+  "sha256": {
+    "upstream/LICENSE": "43cdd9cfbd184f57f0f5bbb93b4b66921dd6bcee7c7f74e44bd0d5731e84ab5e",
+    "upstream/src/formatters.ts": "bd6af31dd53b4463b7289c719ef12318e8101231178c13c01361cfb5e48bb18b",
+    "upstream/src/Histogram.fc.spec.ts": "b67b7a2739dc8c4fec334634798874ed7ba7dca0a3c0ab1084df04d32ea63f94",
+    "upstream/src/Histogram.ts": "592aebc0b6a8c9ada99d3a73beb8d6aa1f19618235617f870f137fd144ca9ba9",
+    "upstream/src/HistogramBuilder.ts": "f8609a10749341cb7617f7a8ada52588b6b36873d6fa4050cb9df16ba9dc0126",
+    "upstream/src/HistogramIterationValue.ts": "ffe46e2e64154956fb2a6b89e51b189d8f97a483d824f55661820616687fb0ff",
+    "upstream/src/Int32Histogram.ts": "1ce2b78f4692b0ae14ba145041ea372c588dcec631cc7901daf53fffcc60679e",
+    "upstream/src/JsHistogram.ts": "ff0dccde3e357ff8de9f758be71db2004f6963ee23f73602a5111804f5d356c1",
+    "upstream/src/JsHistogramFactory.ts": "f6d0b85eff88c29cd890b5d7424e6016f579cdd1b0afbc34c16ff2e5e470a22b",
+    "upstream/src/JsHistogramIterator.ts": "b583f65e10f292953e52242f6738e0b139cdc7cbd791636ba2f360330f9d4f5d",
+    "upstream/src/PercentileIterator.ts": "a49fabd13a4dae2680afef5106597005ef3e5dcdf85c0250cc7e0ef2cc64cca9",
+    "upstream/src/RecordedValuesIterator.ts": "c3450e4a4734173772616d45ba9f83d9dd194051a81712cb3ce0854c4bd25e6a",
+    "upstream/src/TypedArrayHistogram.ts": "385243aa31823ac602d6268b29d10ac3f37e32e401d5bd193529b1afa1622b5b",
+    "upstream/src/ulp.ts": "cb6ccb44d0f64407deb4df3711edbb0aa1615822dec21d91d456a54c63c70522"
+  },
+  "files": [
+    "upstream/src/formatters.ts",
+    "upstream/src/Histogram.ts",
+    "upstream/src/HistogramIterationValue.ts",
+    "upstream/src/Int32Histogram.ts",
+    "upstream/src/JsHistogram.ts",
+    "upstream/src/JsHistogramIterator.ts",
+    "upstream/src/PercentileIterator.ts",
+    "upstream/src/RecordedValuesIterator.ts",
+    "upstream/src/TypedArrayHistogram.ts",
+    "upstream/src/ulp.ts"
+  ]
+}
