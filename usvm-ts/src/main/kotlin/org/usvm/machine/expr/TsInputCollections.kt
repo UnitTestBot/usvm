@@ -18,7 +18,6 @@ import org.usvm.api.makeSymbolicRefUntyped
 import org.usvm.api.typeStreamOf
 import org.usvm.isTrue
 import org.usvm.machine.TsVirtualMethodCallStmt
-import org.usvm.machine.call.TsBuiltInUnknownCallModels
 import org.usvm.machine.call.TsUnknownCallFailureReason
 import org.usvm.machine.call.TsUnknownCallModelDispatcher
 import org.usvm.machine.call.dispatch
@@ -56,8 +55,6 @@ internal fun TsExprResolver.inputCollectionReference(
 ): TsIntrinsicFieldResult<UConcreteHeapRef> = with(ctx) {
     val capacity = options.maxInputCollectionSize ?: return TsIntrinsicFieldResult.NotApplicable
     if (unknownCallDispatcher !is TsUnknownCallModelDispatcher) return TsIntrinsicFieldResult.NotApplicable
-    val selected = TsBuiltInUnknownCallModels.catalog(options.unknownCallModelSelection).modelIds
-    if ("ts.collection.has" !in selected) return TsIntrinsicFieldResult.NotApplicable
     if (reference !is USymbolicHeapRef) return TsIntrinsicFieldResult.NotApplicable
 
     val sourceType = if (declaredType.nativeCollectionKind() != null) {
@@ -97,6 +94,9 @@ internal fun TsExprResolver.inputCollectionReference(
         inputCollectionReferences += reference to handle
         collectionOriginalReceivers += handle to reference
         initializeInputCollection(handle, capacity, elementTypes)
+        // Freeze the expressions, not a solver assignment. Later calls may overwrite each slot.
+        val snapshot = collectionSnapshot(modeledCollections.getValue(handle))
+        initialInputCollections += handle to snapshot
         handle
     }
     // Refresh models after introducing cardinality, payload-kind and distinct-key constraints.

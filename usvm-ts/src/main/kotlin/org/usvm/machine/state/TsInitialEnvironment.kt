@@ -13,6 +13,7 @@ import org.jacodb.ets.utils.DEFAULT_ARK_CLASS_NAME
 import org.jacodb.ets.utils.DEFAULT_ARK_METHOD_NAME
 import org.jacodb.ets.utils.STATIC_INIT_METHOD_NAME
 import org.usvm.UBoolExpr
+import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.USort
@@ -20,6 +21,8 @@ import org.usvm.collection.field.UFieldLValue
 import org.usvm.collections.immutable.implementations.immutableMap.UPersistentHashMap
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.expr.TrackedObjectProperty
+import org.usvm.machine.expr.TsCollectionSnapshot
+import org.usvm.machine.expr.collectionSnapshot
 import org.usvm.machine.interpreter.getDfltClass
 import org.usvm.machine.interpreter.isGlobalsInitialized
 import org.usvm.machine.interpreter.isInitializing
@@ -29,6 +32,7 @@ import org.usvm.util.mkFieldLValue
 /** Persistent heap and property metadata retained in RAM after a source initializer completes. */
 internal data class TsInitialEnvironmentHeap(
     val memory: UReadOnlyMemory<EtsType>,
+    val collections: Map<UConcreteHeapRef, TsCollectionSnapshot>,
     val trackedProperties: Set<TrackedObjectProperty>,
     val writtenFields: Set<Pair<UHeapRef, String>>,
     val writtenFieldSorts: UPersistentHashMap<Pair<UHeapRef, String>, USort>,
@@ -68,6 +72,7 @@ private fun TsState.captureEnvironment(owner: EtsClass) {
     val moduleSorts = dfltObjectFieldSorts.associate { it.key to it.value }
     val heap = TsInitialEnvironmentHeap(
         memory = initialMemory,
+        collections = modeledCollections.mapValues { (_, collection) -> collectionSnapshot(collection) },
         trackedProperties = trackedObjectProperties,
         writtenFields = writtenConcreteFields,
         writtenFieldSorts = writtenObjectLiteralFieldSorts,
