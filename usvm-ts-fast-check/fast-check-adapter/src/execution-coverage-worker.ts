@@ -2,6 +2,8 @@ import { Session, type Debugger, type Profiler } from 'node:inspector';
 import { parentPort, workerData } from 'node:worker_threads';
 import { mergeProcessCovs } from '@bcoe/v8-coverage';
 
+export type CoverageCommand = 'reset' | 'take' | { admit: number };
+
 export interface ExecutionCoverageSnapshot {
   kind: 'coverage';
   admittedInvocations: number;
@@ -24,7 +26,7 @@ let admitted: Profiler.ScriptCoverage[] = [];
 let admittedInvocations = 0;
 
 const completion = new Int32Array(workerData.completion);
-port.on('message', (command: 'reset' | 'admit' | 'take') => {
+port.on('message', (command: CoverageCommand) => {
   void takeSnapshot(command).then(snapshot => {
     if (command === 'take') port.postMessage(snapshot);
     else {
@@ -44,12 +46,12 @@ await post('Profiler.startPreciseCoverage', { callCount: true, detailed: true })
 
 port.postMessage('ready');
 
-async function takeSnapshot(command: 'reset' | 'admit' | 'take'): Promise<ExecutionCoverageSnapshot> {
+async function takeSnapshot(command: CoverageCommand): Promise<ExecutionCoverageSnapshot> {
   const coverage = await post<Profiler.TakePreciseCoverageReturnType>('Profiler.takePreciseCoverage');
   for (const script of coverage.result) scriptIds.set(script.url, script.scriptId);
-  if (command === 'admit') {
+  if (typeof command === 'object') {
     admitted = mergeProcessCovs([{ result: admitted }, { result: coverage.result }]).result;
-    admittedInvocations += 1;
+    admittedInvocations += command.admit;
   }
   const result = command === 'take' && workerData.admittedOnly === true ? admitted : coverage.result;
   const scripts: ExecutionCoverageSnapshot['scripts'] = Object.create(null);

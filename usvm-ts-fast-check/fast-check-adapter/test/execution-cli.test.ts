@@ -106,6 +106,61 @@ export function failing(value: number): boolean { helper(value === 0); return va
   }
 });
 
+test('batched coverage counts only generated predicates before microtasks and shrinking', async () => {
+  const sourceRoot = await realpath(await mkdtemp(path.join(tmpdir(), 'usvm-batch-coverage-')));
+  try {
+    await writeFile(path.join(sourceRoot, 'helper.ts'), `
+export function helper(value: boolean): number {
+  if (value) { return 1; }
+  else { return 2; }
+}
+`);
+    await writeFile(path.join(sourceRoot, 'property.ts'), `
+import { helper } from './helper';
+helper(false);
+export function predicate(x: number): boolean {
+  queueMicrotask(() => helper(false));
+  return helper(x > 0) === 1;
+}
+export function failing(x: number): boolean {
+  helper(x > 0);
+  return x === 0;
+}
+`);
+    const request = executionRequest(sourceRoot);
+    const manifest = request.manifest as Record<string, unknown>;
+    manifest.inputs = [{ name: 'value', domain: { kind: 'integer', min: 1, max: 99 } }];
+    request.admittedCoverage = true;
+    request.numRuns = 1031;
+    request.timeoutMillis = 5_000;
+    const raw = path.join(sourceRoot, 'raw');
+
+    const run = await invokeCli(JSON.stringify(request), { coverageDirectory: raw, batch: true, timeoutMillis: 10_000 });
+    const report = await convertV8IfBranches(raw, [sourceRoot]);
+
+    assert.equal(run.exitCode, 0, run.stderr);
+    assert.equal(JSON.parse(run.stdout).result.status, 'success');
+    assert.equal(await readFile(path.join(raw, 'admitted-count.txt'), 'utf8'), '1031');
+    assert.deepEqual(report.files.find(file => file.path.endsWith('/helper.ts'))?.branches
+      .map(branch => branch.arms.map(arm => arm.hits)), [[1031, 0]]);
+
+    manifest.inputs = [{ name: 'value', domain: { kind: 'integer', min: 0, max: 1000 } }];
+    manifest.predicate = { module: 'property.ts', exportName: 'failing', executionKind: 'sync' };
+    const shrinkRaw = path.join(sourceRoot, 'shrink');
+
+    const failure = await invokeCli(JSON.stringify(request), { coverageDirectory: shrinkRaw, batch: true, timeoutMillis: 10_000 });
+    const shrunk = await convertV8IfBranches(shrinkRaw, [sourceRoot]);
+
+    assert.equal(failure.exitCode, 0, failure.stderr);
+    assert.ok(JSON.parse(failure.stdout).result.numShrinks > 0);
+    assert.equal(await readFile(path.join(shrinkRaw, 'admitted-count.txt'), 'utf8'), '1');
+    assert.deepEqual(shrunk.files.find(file => file.path.endsWith('/helper.ts'))?.branches
+      .map(branch => branch.arms.map(arm => arm.hits)), [[1, 0]]);
+  } finally {
+    await rm(sourceRoot, { recursive: true, force: true });
+  }
+});
+
 test('exact replay stops on a rejected example without generated fallback', async () => {
   const sourceRoot = await realpath(await mkdtemp(path.join(tmpdir(), 'usvm-exact-coverage-')));
   try {
@@ -409,13 +464,14 @@ interface CliInvocation {
 async function invokeCli(input: string, options: {
   timeoutMillis?: number;
   coverageDirectory?: string;
+  batch?: boolean;
 } = {}): Promise<CliInvocation> {
   const args = options.coverageDirectory === undefined ? [cliPath] : [coverageLauncher, cliPath];
   const environment = options.coverageDirectory === undefined ? process.env
     : { ...process.env, NODE_V8_COVERAGE: options.coverageDirectory };
   const child = spawn(process.execPath, args, {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: environment,
+    env: { ...environment, USVM_BATCH_ADMITTED_COVERAGE: options.batch ? '1' : '0' },
   });
 
   let timedOut = false;

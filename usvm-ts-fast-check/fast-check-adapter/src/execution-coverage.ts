@@ -4,13 +4,13 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { performance } from 'node:perf_hooks';
 import { protocolError } from './js-value.js';
-import type { ExecutionCoverageSnapshot } from './execution-coverage-worker.js';
+import type { CoverageCommand, ExecutionCoverageSnapshot } from './execution-coverage-worker.js';
 import { stringifyProtocolJson } from './protocol-json.js';
 
 export interface ExecutionCoverage {
   readonly admittedOnly: boolean;
   reset(): void;
-  admit(): void;
+  admit(invocations?: number): void;
   write(): Promise<void>;
   close(): Promise<void>;
 }
@@ -81,7 +81,7 @@ export async function startExecutionCoverage(admittedOnly = false, timeoutMillis
 
   // A synchronous handshake preserves the uninterrupted precondition/predicate
   // call: yielding here could run user microtasks and change its result.
-  function snapshotSync(command: 'reset' | 'admit'): void {
+  function snapshotSync(command: Exclude<CoverageCommand, 'take'>): void {
     Atomics.store(completion, 0, 0);
     worker.postMessage(command);
     const remaining = Math.max(0, deadline - performance.now());
@@ -95,7 +95,7 @@ export async function startExecutionCoverage(admittedOnly = false, timeoutMillis
   return {
     admittedOnly,
     reset(): void { snapshotSync('reset'); },
-    admit(): void { snapshotSync('admit'); },
+    admit(invocations = 1): void { snapshotSync({ admit: invocations }); },
     async write(): Promise<void> {
       // Descendants already hold their inherited environment. Clear the main
       // process before coverage is drained or any shutdown hook can serialize it.
