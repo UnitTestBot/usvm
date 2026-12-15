@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Покрытие TypeScript · fast-check и USVM</title>
+<style>
+:root{color-scheme:light;--bg:#f3f5f7;--ink:#162f40;--mute:#48616e;--green:#006951;--red:#a53221;--rule:#d7e0e5;--blue:#1a567d}
+*{box-sizing:border-box}
+body{font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);margin:0}
+main{max-width:1280px;padding:26px 24px 60px;margin:auto}
+header{display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap}h1{font-size:clamp(24px,4vw,36px);margin:.25em 0;letter-spacing:-.035em}
+h2{font-size:18px;margin:0 0 14px}p{margin:.5em 0 .75em}.note,small{color:var(--mute);font-size:13px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(192px,1fr));gap:12px;margin:18px 0}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute);font-weight:600}
+select,input{font:15px system-ui;padding:10px;border:1px solid #b6c7d0;border-radius:6px;background:white;color:var(--ink);min-width:0}
+:focus-visible{outline:3px solid #efb345;outline-offset:2px}
+.box{background:white;border:1px solid var(--rule);border-radius:10px;padding:18px 20px}
+.flex{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin:16px 0}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 12px}
+strong.stat{display:block;font-size:clamp(20px,2.6vw,29px);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
+.good{color:var(--green)}.bad{color:var(--red)}.neutral{color:var(--mute)}
+.bars{display:grid;grid-template-columns:125px 1fr 105px;align-items:center;gap:10px;font-variant-numeric:tabular-nums}
+.track{background:#edf2f4;height:16px;border-radius:3px;overflow:hidden}
+.track i{display:block;height:100%;background:#88a8bd}.track .g{background:var(--green)}.track .b{background:var(--blue)}
+.num{text-align:right}.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid #e3e9ed;vertical-align:top;white-space:nowrap}
+th{font-size:13px;color:var(--mute);font-weight:600;background:#f8fafb}
+td:first-child,th:first-child{text-align:left}
+details>summary{cursor:pointer;font-weight:600;color:var(--blue)}
+details[open]{max-width:510px;white-space:normal;overflow-wrap:anywhere}
+details p{font-size:13px}
+td small{display:block}.minor{font-size:13px}a{color:var(--blue)}
+#matrix td:first-child{max-width:460px;white-space:normal;min-width:208px;overflow-wrap:anywhere}
+#matrix tr:hover{background:#f5f9fb}
+#summary{font-size:14px}footer{max-width:970px;margin-top:22px}
+@media(max-width:850px){.flex{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}main{padding:16px 12px}.box{padding:14px}.bars{grid-template-columns:100px 1fr 85px;font-size:13px}}
+@media print{body{background:white}.filters{display:none}main{padding:0}.scroll{overflow:visible}td,th{font-size:10px;padding:5px}tr,.box{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><h1>Что добавляет гибрид</h1><span class="note">TypeScript · fast-check 4.9.0 + USVM · 18 секунд</span></header>
+<p>Одна функция или метод на проект. Считаем отдельно истинный и ложный исход каждого <code>if</code> внутри этой функции. Цель — выполнение заранее выбранной инструкции. Безусловную цель <code>clamp</code> в число попаданий не включаем.</p>
+<p class="note">Сравнения с вердиктом USVM <code>UNSUPPORTED</code> исключены целиком. <code>SOLVER_UNKNOWN</code> сохранён. Здесь показана исходная серия с лимитом 250 мс на запрос. <a href="solver-1000.csv">Повторы с лимитом 1 с</a> вынесены отдельно.</p>
+<div class="filters">
+<label>Выборка<select id="panel"><option value="main">Основная серия</option><option value="extra">Дополнительная серия</option><option value="all">Обе серии, описательно</option><option value="module">Модули со свойствами</option><option value="transfer">Модули без свойств</option><option value="numeric">Тела с числовыми входами</option><option value="encoded">Тела с кодированием</option></select></label>
+<label>Сравнить гибрид с<select id="baseline"><option value="P">fast-check за 18 с</option><option value="P100">fast-check, 100 входов</option><option value="P160">fast-check, 160 входов</option><option value="U">USVM отдельно</option><option value="S">160 входов → USVM</option><option value="union">Объединение 160 и USVM</option></select></label>
+<label>Как считать повторы<select id="mode"><option value="paired">Каждый повтор отдельно</option><option value="pooled">Объединить по проекту</option></select></label>
+<label>Отбор<select id="filter"><option value="all">Все учтённые запуски</option><option value="withUnknown">Завершены или UNKNOWN</option><option value="noEngineFailure">Без ENGINE_FAILURE</option><option value="hint">Только активный HINT</option><option value="strict">Строго завершённые пары</option><option value="checked">Есть вход у всех режимов</option><option value="large">Домен больше 160</option><option value="complex">От двух if</option><option value="reviewed">По одной на семейство¹</option></select></label>
+<label>Найти проект или функцию<input id="search" type="search" placeholder="Например, angular"></label>
+</div>
+<div id="summary" aria-live="polite"></div>
+<div class="flex">
+<section class="box"><h2>Покрытые исходы</h2><div id="bars" class="bars"></div></section>
+<section class="box"><h2>Попадания в целевую инструкцию</h2><div id="goals" class="bars"></div></section>
+</div>
+<section class="box">
+<h2>Результаты по проектам</h2>
+<p class="note">Вверху — наибольшие различия в покрытии. Раскройте название проекта для проверки отдельных запусков. Столбцы «+» и «−» показывают исходы, найденные только гибридом или только выбранным режимом.</p>
+<div class="scroll"><table><thead><tr><th>Проект и функция</th><th>100</th><th>160</th><th>18 с</th><th>USVM</th><th>160 → USVM</th><th>Гибрид</th><th>+</th><th>−</th><th>Цель G</th><th>Строго²</th></tr></thead><tbody id="matrix"></tbody></table></div>
+</section>
+<footer class="minor">
+<p>Первые 100 и 160 входов — части прямого запуска fast-check. В режиме G после 160 входов USVM получает данные о покрытии, использует HINT, меняет порядок проверки кандидатов и пропускает точные повторы. Режим S запускает USVM без этих оптимизаций. Объединение P160 и U получено из двух запусков и служит ориентиром.</p>
+<p>¹ Широкие семейства отмечены в основной серии. В дополнительной серии изменены правила отбора и расширен словарь строк. Строковые и логические входы получены из целых чисел.</p>
+<p>² Показано число повторов с полностью завершёнными четырьмя режимами. В общей выборке учитываем только входы, подтверждённые в срок. При отсутствии таких входов у режима ноль подтверждённых исходов. Это не доказывает недостижимость ветвей. Знаменатель включает синтаксические исходы, в том числе недостижимые в заданном домене.</p>
+<p>Время запуска JVM и прямого Node различается. Параллельная нагрузка исключает вывод о скорости. Покрытие одной функции не характеризует всю библиотеку. В отобранных данных содержательное свойство проверяется в трёх модулях.</p>
+</footer></main>
+<script>
+const all = __DATA__;
+const $ = id => document.getElementById(id);
+const arms = ['P100','P160','P','U','S','G'];
+const names = {P100:'100 входов',P160:'160 входов',P:'18 с fast-check',U:'USVM',S:'160 → USVM',G:'Гибрид',union:'160 ∪ USVM'};
+const escapeText = text => String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sum = (rows,fn) => rows.reduce((n,r)=>n+fn(r),0);
+const pct = (n,d) => d ? (100*n/d).toFixed(2).replace('.',',')+'%' : '—';
+const count = (n,d) => d ? n+'/'+d : '—';
+function combine(runs) {
+  const r={denominator:runs[0].denominator,conditional:runs[0].conditional,branches:{},hits:{}};
+  for (const a of [...arms,'union']) {
+    r.branches[a] = [...new Set(runs.flatMap(x=>x.branches[a]))];
+    r.hits[a] = runs.some(x=>x.hits[a]);
+  }
+  return r;
+}
+function measure(rows,b) {
+  const possible=sum(rows,r=>r.denominator), conditional=rows.filter(r=>r.conditional);
+  const covered={},hits={};
+  for(const a of [...arms,'union']){
+    covered[a]=sum(rows,r=>r.branches[a].length);
+    hits[a]=sum(conditional,r=>Number(r.hits[a]));
+  }
+  const diff = (a,c) => sum(rows,r=>r.branches[a].filter(id=>!r.branches[c].includes(id)).length);
+  return {possible,targets:conditional.length,covered,hits,plus:diff('G',b),minus:diff(b,'G')};
+}
+function chart(values,total,b) {
+  const order=b==='union'?[...arms,'union']:arms;
+  return order.map(a=>'<span>'+names[a]+'</span><div class="track"><i class="'+(a==='G'?'g':a===b?'b':'')+'" style="width:'+(total ? values[a]*100/total : 0)+'%"></i></div><span class="num">'+count(values[a],total)+'</span>').join('');
+}
+function matches(caseInfo,r,f) {
+  if(f==='strict'||f==='checked'||f==='hint') return r[f];
+  if(f==='noEngineFailure') return Object.values(r.arms).every(a=>a.status!=='ENGINE_FAILURE');
+  if(f==='withUnknown') return Object.values(r.arms).every(a=>['NO_VIOLATION_REACHED','SOLVER_UNKNOWN'].includes(a.status));
+  if(f==='large') return Number(r.domain)>160;
+  if(f==='complex') return r.denominator>2;
+  return f!=='reviewed'||caseInfo.reviewed;
+}
+function display() {
+  const panel=$('panel').value, filter=$('filter').value, b=$('baseline').value;
+  const query=$('search').value.trim().toLowerCase(), pooled=$('mode').value==='pooled';
+  const projects=[];
+  for(const c of all) {
+    if(panel!=='all' && c.cohort!==panel && c.kind!==panel) continue;
+    if(!(c.project+' '+c.name).toLowerCase().includes(query)) continue;
+    const runs=c.runs.filter(r=>matches(c,r,filter));
+    if(!runs.length) continue;
+    const rows=pooled?[combine(runs)]:runs;
+    projects.push({c,runs,rows,m:measure(rows,b)});
+  }
+  projects.sort((x,y)=>y.m.plus+y.m.minus-x.m.plus-x.m.minus||x.c.project.localeCompare(y.c.project));
+  const rows=projects.flatMap(p=>p.rows);
+  const m=measure(rows,b),total=m.possible;
+  const kpi=(title,val,desc)=>'<div class="box"><small>'+title+'</small><strong class="stat">'+val+'</strong><small>'+desc+'</small></div>';
+  const headline=kpi('Проектов',projects.length, sum(projects,p=>p.runs.length)+' сравнений по seed')+
+     kpi(names[b],pct(m.covered[b],total),count(m.covered[b],total)+' исходов')+
+     kpi('Гибрид',pct(m.covered.G,total),count(m.covered.G,total)+' исходов')+
+     kpi('Разница','<span class="good">+'+m.plus+'</span> <span class="bad">−'+m.minus+'</span>',total?((m.plus-m.minus)*100/total).toFixed(2).replace('.',',')+' п. п.':'—');
+  $('summary').innerHTML='<div class="kpis">'+headline+'</div>'+
+    (projects.length?('В расчёт входят '+rows.length+' наблюдений. '+'У USVM без начальной серии нет подтверждённых входов в '+sum(projects,p=>p.runs.filter(r=>!r.arms.U.checked).length)+' повторах.'):'Нет совпадений. Смените отбор или запрос.');
+  $('bars').innerHTML=chart(m.covered,total,b);
+  $('goals').innerHTML=chart(m.hits,m.targets,b);
+  $('matrix').innerHTML=projects.map(({c,runs,m})=>{
+    const details=runs.map(r=>{
+      const status=['U','S','G'].map(a=>a+' '+escapeText(r.arms[a].status||'нет статуса')+(r.arms[a].checked?'':' (нет входа)')).join(' · ');
+      return '<p><b>'+r.seed+'</b> · '+names[b]+' '+r.branches[b].length+' · Гибрид '+r.branches.G.length+'<br>'+status+'</p>';
+    }).join('');
+    const name='<details><summary>'+escapeText(c.project)+'</summary><p>'+escapeText(c.source)+' · '+c.line+'<br>'+escapeText(c.revision)+'</p>'+details+'</details><small>'+escapeText(c.name)+' · '+(c.cohort==='main'?'осн.':'доп.')+'</small>';
+    return '<tr><td>'+name+'</td>'+arms.map(a=>'<td>'+count(m.covered[a],m.possible)+'</td>').join('')+
+      '<td class="good">'+m.plus+'</td><td class="bad">'+m.minus+'</td><td>'+count(m.hits.G,m.targets)+'</td><td>'+count(runs.filter(r=>r.strict).length,runs.length)+'</td></tr>';
+  }).join('');
+  return {m,n:projects.length};
+}
+for(const id of ['panel','baseline','mode','filter','search']) $(id).addEventListener('input',display);
+display();
+</script></body></html>
