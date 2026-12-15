@@ -23,6 +23,8 @@ import org.usvm.collection.set.ref.URefSetEntryLValue
 import org.usvm.isFalse
 import org.usvm.isTrue
 import org.usvm.machine.call.TsUnknownCall
+import org.usvm.machine.call.TsUnknownCallFailureReason
+import org.usvm.machine.call.intrinsic.TsIteratorModelFamily
 import org.usvm.machine.state.TsState
 import org.usvm.machine.types.EtsFakeType
 import org.usvm.machine.types.TsUnresolvedValue
@@ -166,8 +168,11 @@ internal fun TsState.collectionSize(collection: TsModeledCollection): UExpr<*> =
 internal fun TsState.invalidateCollectionAfterResidual(call: TsUnknownCall) {
     val receiver = call.receiver?.resolved as? UConcreteHeapRef ?: return
     if (receiver !in modeledCollections) return
+
+    val nativeIterator = call.failureReason == TsUnknownCallFailureReason.PARTIAL_APPROXIMATION &&
+        call.callee.name == TsIteratorModelFamily.COLLECTION_ITERATOR_METHOD
     val readonlyOperation = call.callee.name in setOf("get", "has", "keys", "values", "entries")
-    if (readonlyOperation) return
+    if (nativeIterator || readonlyOperation) return
 
     modeledCollections -= receiver
 }
