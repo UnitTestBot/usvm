@@ -15,8 +15,8 @@ import org.usvm.api.initializeArray
 import org.usvm.isTrue
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.TsVirtualMethodCallStmt
-import org.usvm.machine.call.TsBuiltInUnknownCallModels
 import org.usvm.machine.call.TsUnknownCallFailureReason
+import org.usvm.machine.call.TsUnknownCallModelDispatcher
 import org.usvm.machine.call.dispatch
 import org.usvm.machine.call.intrinsic.TsIteratorModelFamily
 import org.usvm.machine.state.TsState
@@ -61,11 +61,11 @@ internal fun TsExprResolver.tryApproximateCollectionIteratorCall(
     if (stmt.call.wellKnownSymbol == EtsWellKnownSymbol.ITERATOR) {
         if (iterator != null) return TsExprApproximationResult.from(receiver)
         if (collection == null) return TsExprApproximationResult.NoApproximation
-        val selectedModels = TsBuiltInUnknownCallModels.catalog(options.unknownCallModelSelection).modelIds
-        if (TsIteratorModelFamily.COLLECTION_ITERATOR_ID !in selectedModels) {
-            return TsExprApproximationResult.NoApproximation
-        }
-        unknownCallDispatcher.dispatch(
+        val dispatcher = unknownCallDispatcher
+        if (dispatcher !is TsUnknownCallModelDispatcher) return TsExprApproximationResult.NoApproximation
+
+        // A disabled native iterator model still uses the configured residual policy.
+        dispatcher.dispatch(
             scope = scope,
             call = stmt.call,
             callSite = stmt.returnSite,
