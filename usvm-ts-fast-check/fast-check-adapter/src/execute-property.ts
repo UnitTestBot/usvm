@@ -36,11 +36,62 @@ import {
 import { InputExportRecorder, validateInputExportRequest, type InputExportArtifact, type InputExportRequest } from './input-export.js';
 
 const runtimeVersion = process.version;
+const maxBatchSize = 1024;
+
+type PredicateCoverage = Pick<ExecutionCoverage, 'admittedOnly' | 'reset' | 'admit'>;
+
+/** Several contiguous, synchronous predicates can share one interval of V8 counters. */
+class SynchronousCoverageBatch implements PredicateCoverage {
+  readonly admittedOnly = true;
+  private pending = 0;
+  // Keep the first snapshot separate. V8's class initializers can share a range,
+  // and merging multiple snapshots resolves that range differently from a single one.
+  private limit = 1;
+
+  constructor(private readonly coverage: ExecutionCoverage) {}
+
+  reset(): void {
+    if (this.pending === 0) this.coverage.reset();
+  }
+
+  admit(): void {
+    this.pending += 1;
+    if (this.pending === this.limit) this.flush();
+  }
+
+  flush(): void {
+    const count = this.pending;
+    if (count === 0) return;
+
+    // Never retry a failed snapshot when unwinding the fast-check call.
+    this.pending = 0;
+    this.limit = maxBatchSize;
+    this.coverage.admit(count);
+  }
+}
 
 export interface PropertyManifestInput {
   name: string;
   domain: unknown;
   generatorId?: string;
+}
+
+function hasIntegerDomain({ domain }: PropertyManifestInput): boolean {
+  return domain !== null && typeof domain === 'object' && 'kind' in domain && domain.kind === 'integer';
+}
+
+function usesPlainIntegerGeneration(request: FastCheckExecutionRequest, raw: unknown): boolean {
+  // Some adapters pass a sampling profile that older validators do not retain.
+  if (typeof raw === 'object' && raw !== null && 'inputSampling' in raw && raw.inputSampling !== undefined) {
+    return false;
+  }
+
+  // Global hooks and user-defined randomness can run subject code between predicates.
+  const globals = fc.readConfigureGlobal();
+  return request.manifest.generator === undefined
+    && request.manifest.inputs.every(hasIntegerDomain)
+    && Object.keys(globals).length === 0
+    && globals.beforeEach === undefined && globals.afterEach === undefined && globals.randomType === undefined;
 }
 
 export interface PropertySourcePointWire {
@@ -120,6 +171,8 @@ export interface FastCheckExecutionSuccess {
 }
 
 export async function executeProperty(requestValue: unknown, coverage?: ExecutionCoverage): Promise<FastCheckExecutionSuccess> {
+  // Only opt in for workloads where generating the next input cannot execute subject code.
+  const batchAdmittedCoverage = process.env.USVM_BATCH_ADMITTED_COVERAGE === '1';
   const request = validateRequest(requestValue);
   const startedAt = performance.now();
   const recorder = request.observationRequest === undefined
@@ -151,7 +204,13 @@ export async function executeProperty(requestValue: unknown, coverage?: Executio
   const phaseOf = (values: JsConcreteValue[]) => request.replayPath === undefined
     ? tracker?.phaseOf(values) ?? 'unknown'
     : 'replay';
-  const property = buildProperty(arbitrary, predicate, precondition, contractErrors, recorder, phaseOf, coverage, inputRecorder);
+  const canBatch = batchAdmittedCoverage && coverage?.admittedOnly && request.numRuns > 1
+    && predicate.executionKind === 'sync' && precondition === undefined && recorder === undefined
+    && !request.exactReplay && request.replayPath === undefined && usesPlainIntegerGeneration(request, requestValue);
+  const batch = canBatch ? new SynchronousCoverageBatch(coverage) : undefined;
+  const property = buildProperty(
+    arbitrary, predicate, precondition, contractErrors, recorder, phaseOf, coverage, inputRecorder, batch,
+  );
   const parameters = buildParameters(request, tracker);
 
   if (parameters.interruptAfterTimeLimit === 0) {
@@ -161,7 +220,7 @@ export async function executeProperty(requestValue: unknown, coverage?: Executio
     };
   }
 
-  const details = await checkProperty(property, parameters, request.replayPath);
+  const details = await checkProperty(property, parameters, request.replayPath, batch);
 
   if (contractErrors.first !== undefined) throw contractErrors.first;
   if (details.errorInstance instanceof ProtocolError) throw details.errorInstance;
@@ -187,6 +246,7 @@ function buildProperty(
   phaseOf: (values: JsConcreteValue[]) => 'generation' | 'explicit' | 'shrink' | 'replay' | 'unknown',
   coverage: ExecutionCoverage | undefined,
   inputRecorder: InputExportRecorder | undefined,
+  batch: SynchronousCoverageBatch | undefined,
 ): fc.IProperty<[JsConcreteValue[]]> | fc.IAsyncProperty<[JsConcreteValue[]]> {
   const asynchronous = predicate.executionKind === 'async' || precondition?.executionKind === 'async';
   let selectedCheckId: string | undefined;
@@ -208,10 +268,14 @@ function buildProperty(
   return fc.property(arbitrary, (values: JsConcreteValue[]): boolean => preserveContractError(
     contractErrors,
     () => {
-      let result: boolean | null;
+      const phase = phaseOf(values);
+      if (phase !== 'generation') batch?.flush();
+      const counters = phase === 'generation' ? batch ?? coverage : coverage;
+
+      let result: boolean | null | undefined;
       try {
         result = invokePropertyOnce(
-          values, predicate, precondition, recorder, phaseOf(values), coverage, undefined, inputRecorder,
+          values, predicate, precondition, recorder, phase, counters, undefined, inputRecorder,
         ) as boolean | null;
       } catch (error: unknown) {
         if (isNamedCheckFailure(error)) {
@@ -220,6 +284,9 @@ function buildProperty(
           if (error.checkId !== selectedCheckId) return true;
         }
         throw error;
+      } finally {
+        // Close the failing invocation before fast-check tries to shrink it.
+        if (result !== true) batch?.flush();
       }
       if (result === null) fc.pre(false);
 
@@ -235,7 +302,7 @@ export function invokePropertyOnce(
   precondition: LoadedEntryPoint | undefined,
   recorder: ObservationRecorder | undefined,
   phase: 'generation' | 'explicit' | 'shrink' | 'replay' | 'unknown',
-  coverage?: ExecutionCoverage,
+  coverage?: PredicateCoverage,
   onPredicate?: () => void,
   inputRecorder?: InputExportRecorder,
 ): boolean | null | Promise<boolean | null> {
@@ -398,7 +465,17 @@ async function checkProperty(
   property: fc.IProperty<[JsConcreteValue[]]> | fc.IAsyncProperty<[JsConcreteValue[]]>,
   parameters: Parameters<[JsConcreteValue[]]>,
   replayPath: string | undefined,
+  batch: SynchronousCoverageBatch | undefined,
 ): Promise<RunDetails<[JsConcreteValue[]]>> {
+  if (batch !== undefined) {
+    // End the interval on the same stack. An await would include queued microtasks.
+    try {
+      return fc.check(property, parameters);
+    } finally {
+      batch.flush();
+    }
+  }
+
   try {
     return await Promise.resolve(fc.check(property, parameters));
   } catch (error: unknown) {

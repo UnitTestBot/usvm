@@ -16,6 +16,83 @@ import {
   type FastCheckRunResult,
 } from '../src/execute-property.js';
 
+test('admitted coverage batches generated integers only and preserves the invocation count', async () => {
+  const previous = process.env.USVM_BATCH_ADMITTED_COVERAGE;
+  const snapshots: number[] = [];
+  let resets = 0;
+  const coverage = {
+    admittedOnly: true,
+    reset() { resets++; },
+    admit(count = 1) { snapshots.push(count); },
+    async write() {},
+    async close() {},
+  };
+
+  try {
+    process.env.USVM_BATCH_ADMITTED_COVERAGE = '1';
+    await withPropertyModule(async sourceRoot => {
+      const request = executionRequest(sourceRoot, 'alwaysTrue');
+      request.numRuns = 1032;
+      request.examples = [[encodeJsValue(3)]];
+
+      const { result } = await executeProperty(request, coverage);
+
+      assert.equal(result.numRuns, 1032);
+      assert.equal(resets, 4);
+      assert.deepEqual(snapshots, [1, 1, 1024, 6]);
+
+      snapshots.length = 0;
+      request.numRuns = 3;
+      request.examples = [];
+
+      const previousConfig = fc.readConfigureGlobal();
+      const completed: number[] = [];
+      fc.configureGlobal({ afterEach: () => { completed.push(snapshots.length); } });
+      try {
+        await executeProperty(request, coverage);
+      } finally {
+        fc.configureGlobal(previousConfig);
+      }
+
+      assert.deepEqual(completed, [1, 2, 3]);
+      assert.deepEqual(snapshots, [1, 1, 1]);
+
+      snapshots.length = 0;
+
+      await executeProperty({ ...request, inputSampling: 'related-numbers' }, coverage);
+
+      assert.deepEqual(snapshots, [1, 1, 1]);
+
+      snapshots.length = 0;
+      request.manifest.precondition = { ...request.manifest.predicate };
+
+      await executeProperty(request, coverage);
+
+      assert.deepEqual(snapshots, [1, 1, 1]);
+
+      snapshots.length = 0;
+      const asyncRequest = executionRequest(sourceRoot, 'asyncAlwaysTrue', { predicateExecutionKind: 'async' });
+      asyncRequest.numRuns = 3;
+
+      await executeProperty(asyncRequest, coverage);
+
+      assert.deepEqual(snapshots, [1, 1, 1]);
+
+      snapshots.length = 0;
+      delete process.env.USVM_BATCH_ADMITTED_COVERAGE;
+      const defaultRequest = executionRequest(sourceRoot, 'alwaysTrue');
+      defaultRequest.numRuns = 3;
+
+      await executeProperty(defaultRequest, coverage);
+
+      assert.deepEqual(snapshots, [1, 1, 1]);
+    });
+  } finally {
+    if (previous === undefined) delete process.env.USVM_BATCH_ADMITTED_COVERAGE;
+    else process.env.USVM_BATCH_ADMITTED_COVERAGE = previous;
+  }
+});
+
 test('private generation allowance must fit inside the operation timeout', () => {
   const request = executionRequest('/unused', 'alwaysTrue');
 
