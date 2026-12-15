@@ -1,0 +1,14 @@
+{
+  "repository": "prosemirror-transform",
+  "revision": "1.12.5",
+  "path": "src/map.ts",
+  "archive": "https://registry.npmjs.org/prosemirror-transform/-/prosemirror-transform-1.12.5.tgz",
+  "archiveSha256": "0b9b224a05fb67f8e44386f6daecbea46552dda075f4fd74a6daaa076d48e695",
+  "files": [
+    "upstream/subject.ts"
+  ],
+  "sha256": {
+    "upstream/subject.ts": "ddb1fc54b8e49581b6f1f71b84689ccad8b2cb10c44ecc9c01d9b32045624e78",
+    "upstream/LICENSE": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+  }
+}
