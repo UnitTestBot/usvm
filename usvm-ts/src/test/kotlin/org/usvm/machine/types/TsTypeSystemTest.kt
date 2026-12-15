@@ -46,6 +46,43 @@ import kotlin.time.Duration.Companion.seconds
 
 class TsTypeSystemTest {
     @Test
+    fun `nominal Object lower and upper bounds commute`() {
+        val scene = EtsScene(projectFiles = emptyList()).withCoreRuntimeSdk()
+        val typeSystem = TsTypeSystem(scene, typeOperationsTimeout = 1.seconds, hierarchy = EtsHierarchy(scene))
+        val objectClass = EtsHierarchy.OBJECT_CLASS
+        val nominalObject = EtsNominalType(objectClass)
+        val region = UTypeRegion(typeSystem, typeSystem.topTypeStream())
+
+        val lowerFirst = region.addSubtype(objectClass).addSupertype(nominalObject)
+        val upperFirst = region.addSupertype(nominalObject).addSubtype(objectClass)
+
+        assertEquals(listOf(false, false), listOf(lowerFirst.isEmpty, upperFirst.isEmpty))
+    }
+
+    @Test
+    fun `nominal Object stream respects the constraint`() {
+        val scene = EtsScene(projectFiles = emptyList()).withCoreRuntimeSdk()
+        val typeSystem = TsTypeSystem(scene, typeOperationsTimeout = 1.seconds, hierarchy = EtsHierarchy(scene))
+        val nominalObject = EtsNominalType(EtsHierarchy.OBJECT_CLASS)
+        val region = UTypeRegion(typeSystem, typeSystem.topTypeStream())
+
+        val nominalFirst = region.addSupertype(nominalObject)
+        val runtimeFirst = region.addSupertype(EtsObjectType)
+        val cases = listOf(
+            nominalFirst,
+            nominalFirst.addSupertype(EtsObjectType),
+            runtimeFirst.addSupertype(nominalObject),
+        )
+
+        for (candidate in cases) {
+            val result = candidate.typeStream.take(n = 32) as TypesResult.SuccessfulTypesResult
+            val invalid = result.types.filterNot { typeSystem.isSupertype(supertype = nominalObject, type = it) }
+            assertTrue(EtsHierarchy.OBJECT_CLASS in result.types)
+            assertEquals(emptyList(), invalid)
+        }
+    }
+
+    @Test
     fun `array subtype candidates preserve root dimensions and satisfy the root constraint`() {
         val scene = EtsScene(projectFiles = emptyList())
         val typeSystem = TsTypeSystem(scene, typeOperationsTimeout = 1.seconds, hierarchy = EtsHierarchy(scene))
@@ -292,8 +329,31 @@ class TsTypeSystemTest {
         assertEquals(objectFirst.supertypes, nominalFirst.supertypes)
         val matchingTypes = objectFirst.typeStream.take(n = 10) as TypesResult.SuccessfulTypesResult
         assertEquals(setOf(clazz.type), matchingTypes.types.toSet())
+        val reverseTypes = nominalFirst.typeStream.take(n = 10) as TypesResult.SuccessfulTypesResult
+        assertEquals(matchingTypes.types.toSet(), reverseTypes.types.toSet())
+        assertTrue(nominalFirst.excludeSupertype(nominalType).isEmpty)
         assertTrue(positiveThenNegative.isEmpty)
         assertTrue(negativeThenPositive.isEmpty)
+    }
+
+    @Test
+    fun `unrelated nominal classes cannot share a runtime instance`() {
+        val fileSignature = EtsFileSignature(projectName = "test", fileName = "types.ts")
+        val classes = listOf("Left", "Right").map { name ->
+            val signature = EtsClassSignature(name = name, file = fileSignature)
+            EtsClassImpl(signature = signature, fields = emptyList(), methods = emptyList())
+        }
+        val file = EtsFile(signature = fileSignature, classes = classes, namespaces = emptyList())
+        val scene = EtsScene(projectFiles = listOf(file)).withCoreRuntimeSdk()
+        val typeSystem = TsTypeSystem(scene, typeOperationsTimeout = 1.seconds, hierarchy = EtsHierarchy(scene))
+        val region = UTypeRegion(typeSystem, typeSystem.topTypeStream())
+        val (left, right) = classes.map { EtsNominalType(it.type) }
+
+        val leftFirst = region.addSupertype(left).addSupertype(right)
+        val rightFirst = region.addSupertype(right).addSupertype(left)
+
+        assertTrue(leftFirst.isEmpty)
+        assertTrue(rightFirst.isEmpty)
     }
 
     @Test

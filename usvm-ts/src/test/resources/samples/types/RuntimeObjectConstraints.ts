@@ -15,10 +15,8 @@ class RuntimeObjectConstraints {
     }
 
     instanceBeforeProperty(value: { marker?: number }): number {
-        const matches = value instanceof ObjectConstraintBase;
-        const present = "marker" in value;
-        if (matches) return present ? 1 : 2;
-        return present ? 3 : 4;
+        if (value instanceof ObjectConstraintBase) return "marker" in value ? 1 : 2;
+        return "marker" in value ? 3 : 4;
     }
 
     nonObjectControls(): number {

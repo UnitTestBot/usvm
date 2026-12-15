@@ -51,6 +51,12 @@ class TsTypeSystem(
         else -> type
     }
 
+    private fun EtsType.isRootObject(): Boolean =
+        this is EtsClassType && signature == EtsHierarchy.OBJECT_CLASS.signature
+
+    private fun EtsType.isRuntimeObjectConstraint(): Boolean =
+        this == EtsObjectType || (this is EtsNominalType && type.isRootObject())
+
     override fun isSupertype(supertype: EtsType, type: EtsType): Boolean {
         val unwrappedSupertype = unwrapAlias(supertype)
         val unwrappedType = unwrapAlias(type)
@@ -59,19 +65,13 @@ class TsTypeSystem(
             "Fake types should not occur in type constraints"
         }
 
-        val runtimeSupertype = (unwrappedSupertype as? EtsNominalType)?.type ?: unwrappedSupertype
         val runtimeType = (unwrappedType as? EtsNominalType)?.type ?: unwrappedType
+        if (unwrappedSupertype.isRuntimeObjectConstraint()) return runtimeType is EtsRefType
 
-        // Nominal membership also denotes objects. The wrapper must not hide that fact when
-        // an own-property constraint is added after an instanceof constraint.
-        if (unwrappedSupertype == EtsObjectType) return runtimeType is EtsRefType
-
-        // In JS/TS, any reference type inherits from Object, including the runtime-object constraint.
-        if (runtimeSupertype is EtsClassType
-            && runtimeSupertype.signature == EtsHierarchy.OBJECT_CLASS.signature
-            && runtimeType is EtsRefType
-        ) {
-            return true
+        // The raw Object root also enumerates primitives. Keep an object-only filter on that
+        // stream, while allowing a narrower nominal class to become the new traversal root.
+        if (unwrappedSupertype.isRootObject() && runtimeType is EtsRefType) {
+            return !unwrappedType.isRuntimeObjectConstraint()
         }
 
         // "any" is the universal supertype: any value can be assigned to any.
