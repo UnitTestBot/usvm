@@ -33,6 +33,7 @@ import org.usvm.machine.expr.TrackedObjectProperty
 import org.usvm.machine.expr.TsArrayIterator
 import org.usvm.machine.expr.TsCapturedInstanceCall
 import org.usvm.machine.expr.TsCollectionIterator
+import org.usvm.machine.expr.TsCollectionSnapshot
 import org.usvm.machine.expr.TsIteratorResult
 import org.usvm.machine.expr.TsModeledCollection
 import org.usvm.machine.expr.TsStringIterator
@@ -153,6 +154,7 @@ class TsState(
     internal var collectionIterators: Map<UConcreteHeapRef, TsCollectionIterator> = emptyMap()
 
     internal var inputCollectionTypes: Map<UHeapRef, EtsType> = emptyMap()
+    internal var initialInputCollections: Map<UConcreteHeapRef, TsCollectionSnapshot> = emptyMap()
     internal var inputCollectionReferences: Map<UHeapRef, UConcreteHeapRef> = emptyMap()
     internal var collectionOriginalReceivers: Map<UConcreteHeapRef, UHeapRef> = emptyMap()
 
@@ -429,6 +431,7 @@ class TsState(
             cloned.collectionIterators = collectionIterators
             cloned.modeledCollections = modeledCollections
             cloned.inputCollectionTypes = inputCollectionTypes
+            cloned.initialInputCollections = initialInputCollections
             cloned.inputCollectionReferences = inputCollectionReferences
             cloned.collectionOriginalReceivers = collectionOriginalReceivers
             cloned.promiseExecutorFunctions = promiseExecutorFunctions

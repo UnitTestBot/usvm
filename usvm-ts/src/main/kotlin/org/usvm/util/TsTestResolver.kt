@@ -45,11 +45,15 @@ import org.usvm.machine.TS_TYPE_ERROR_TYPE
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.expr.TrackedObjectProperty
+import org.usvm.machine.expr.TsCollectionKind
+import org.usvm.machine.expr.TsCollectionSnapshot
 import org.usvm.machine.expr.TsUnresolvedSort
+import org.usvm.machine.expr.collectionSnapshot
 import org.usvm.machine.expr.deletedFieldLValue
 import org.usvm.machine.expr.extractDouble
 import org.usvm.machine.expr.extractInt
 import org.usvm.machine.expr.initialPropertyPresenceLValue
+import org.usvm.machine.expr.nativeCollectionKind
 import org.usvm.machine.expr.readInputPropertyValue
 import org.usvm.machine.expr.toConcreteBoolValue
 import org.usvm.machine.expr.writtenPropertyLValue
@@ -57,6 +61,7 @@ import org.usvm.machine.state.TsInitialEnvironmentHeap
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
 import org.usvm.machine.state.hasPendingInitialEnvironment
+import org.usvm.machine.types.TsUnresolvedValue
 import org.usvm.machine.types.readUnresolvedArrayElement
 import org.usvm.memory.ULValue
 import org.usvm.memory.UReadOnlyMemory
@@ -295,6 +300,7 @@ open class TsTestStateResolver(
 
     private val resolvedHeapViews = hashMapOf<UConcreteHeapRef, TsInitialEnvironmentHeap?>()
     private val resolvedClasses = hashMapOf<UConcreteHeapRef, TsTestValue.TsClass>()
+    private val resolvedCollections = hashMapOf<UConcreteHeapRef, TsTestValue>()
     private val resolvedArrays = hashMapOf<UConcreteHeapRef, TsTestValue.TsArray<TsTestValue>>()
 
     fun resolveLValue(
@@ -371,17 +377,23 @@ open class TsTestStateResolver(
             return TsTestValue.TsNull
         }
 
-        val inputCollection = propertyState?.inputCollectionReferences?.keys?.any { reference ->
-            evaluateInModel(reference) == concreteRef
-        } == true
-        if (inputCollection) {
-            throw TsUnsupportedWitnessException("Native input collection witness reconstruction is not modeled")
-        }
+        resolveCollection(concreteRef)?.let { return it }
 
         val type = if (concreteRef.isAllocated) {
             resolutionMemory.typeStreamOf(concreteRef).first()
         } else {
             model.typeStreamOf(concreteRef).first()
+        }
+
+        val nativeKind = type.nativeCollectionKind()
+        if (nativeKind != null) {
+            // A constrained but untouched input has no contents observed by the program.
+            val untouched = !concreteRef.isAllocated && propertyState?.inputCollectionTypes?.keys.orEmpty().any {
+                evaluateInModel(it) == concreteRef
+            }
+            if (!untouched) throw TsUnsupportedWitnessException("No native collection snapshot for $concreteRef")
+
+            return materializeCollection(concreteRef, TsCollectionSnapshot(nativeKind, emptyList()))
         }
 
         return when (type) {
@@ -407,6 +419,87 @@ open class TsTestStateResolver(
             }
 
             else -> error("Unexpected type: $type")
+        }
+    }
+
+    private fun resolveCollection(reference: UConcreteHeapRef): TsTestValue? {
+        val state = propertyState ?: return null
+        // The private storage handle and all symbolic aliases denote one JavaScript object.
+        val original = state.collectionOriginalReceivers[reference]
+        val identity = if (original == null) reference else evaluateInModel(original) as UConcreteHeapRef
+        val cached = resolvedCollections[identity]
+        if (cached != null) {
+            recordResolutionHeap(identity)
+            return cached
+        }
+
+        val inputHandle = state.inputCollectionReferences.entries.firstOrNull { (receiver, _) ->
+            evaluateInModel(receiver) == identity
+        }?.value
+        val handle = inputHandle ?: reference
+        val environment = initialEnvironmentHeap
+        val snapshot = when {
+            environment != null -> environment.collections[handle]
+            resolveMode == ResolveMode.MODEL -> state.initialInputCollections[handle]
+            else -> state.modeledCollections[handle]?.let { state.collectionSnapshot(it) }
+        }
+        if (snapshot != null) return materializeCollection(identity, snapshot)
+
+        if (inputHandle != null) {
+            throw TsUnsupportedWitnessException("Native input collection storage is unavailable in the requested heap")
+        }
+        return null
+    }
+
+    private fun materializeCollection(identity: UConcreteHeapRef, snapshot: TsCollectionSnapshot): TsTestValue {
+        recordResolutionHeap(identity)
+
+        // The collection representation carries entries only. Reject an additional property
+        // instead of emitting a runnable test that silently drops part of its observed state.
+        val tracked = trackedProperties.any { evaluateInModel(it.instance) == identity }
+        val written = writtenFields.any { it.first == identity }
+        if (tracked || written) {
+            throw TsUnsupportedWitnessException("Native collection has unrepresented own properties")
+        }
+
+        // Reserve the identity before descending into either side of an entry, including cycles.
+        val present = snapshot.entries.filter { evaluateInModel(it.present).isTrue }
+        return when (snapshot.kind) {
+            TsCollectionKind.MAP -> {
+                val entries = mutableListOf<Pair<TsTestValue, TsTestValue>>()
+                val result = TsTestValue.TsMap(entries)
+                resolvedCollections[identity] = result
+
+                for (entry in present) {
+                    entries += resolveCollectionValue(entry.key) to resolveCollectionValue(entry.value)
+                }
+                result
+            }
+
+            TsCollectionKind.SET -> {
+                val values = mutableListOf<TsTestValue>()
+                val result = TsTestValue.TsSet(values)
+                resolvedCollections[identity] = result
+
+                for (entry in present) {
+                    values += resolveCollectionValue(entry.key)
+                }
+                result
+            }
+        }
+    }
+
+    private fun resolveCollectionValue(value: TsUnresolvedValue): TsTestValue {
+        val boolean = evaluateInModel(value.type.boolTypeExpr).isTrue
+        val number = evaluateInModel(value.type.fpTypeExpr).isTrue
+        val reference = evaluateInModel(value.type.refTypeExpr).isTrue
+        val activeKinds = listOf(boolean, number, reference).count { it }
+        if (activeKinds != 1) throw TsUnsupportedWitnessException("Ambiguous native collection entry")
+
+        return when {
+            boolean -> resolveExpr(value.boolValue)
+            number -> resolveExpr(value.fpValue)
+            else -> resolveExpr(value.refValue)
         }
     }
 

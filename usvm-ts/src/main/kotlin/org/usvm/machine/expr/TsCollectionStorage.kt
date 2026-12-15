@@ -46,6 +46,27 @@ internal data class TsModeledCollection(
     val insertionHistory: List<UConcreteHeapRef> = emptyList(),
 )
 
+/** Expressions in insertion order, evaluated only after the path has been solved. */
+internal data class TsCollectionSnapshot(
+    val kind: TsCollectionKind,
+    val entries: List<TsCollectionEntry>,
+)
+
+internal data class TsCollectionEntry(
+    val present: UBoolExpr,
+    val key: TsUnresolvedValue,
+    val value: TsUnresolvedValue,
+)
+
+internal fun TsState.collectionSnapshot(collection: TsModeledCollection): TsCollectionSnapshot {
+    val entries = collection.keys.map { identity ->
+        val key = readCollectionPayload(identity)
+        val value = if (collection.kind == TsCollectionKind.SET) key else collectionGet(collection, identity)
+        TsCollectionEntry(present = collectionPresent(collection, identity), key = key, value = value)
+    }
+    return TsCollectionSnapshot(collection.kind, entries)
+}
+
 internal data class TsCollectionMatch(val key: UConcreteHeapRef, val guard: UBoolExpr)
 
 private enum class CollectionPayload { BOOLEAN, NUMBER, REFERENCE, IS_BOOLEAN, IS_NUMBER, IS_REFERENCE }

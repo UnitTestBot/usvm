@@ -67,4 +67,9 @@ sealed interface TsTestValue {
     data class TsArray<T : TsTestValue>(
         val values: List<T>,
     ) : TsTestValue
+
+    /** References are shared by identity. A key or value may point back to the collection. */
+    class TsMap(val entries: List<Pair<TsTestValue, TsTestValue>>) : TsTestValue
+
+    class TsSet(val values: List<TsTestValue>) : TsTestValue
 }
