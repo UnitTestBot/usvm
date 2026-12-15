@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>USVM · выбор пути после fast-check</title>
+<style>
+*{box-sizing:border-box}body{color:#17303c;background:#f7f7f1;margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:950px;margin:0 auto;padding:40px 22px}h1{font-size:clamp(26px,4vw,40px);line-height:1.1;margin:9px 0 16px}h2{font-size:21px;line-height:1.25;margin:32px 0 10px}p{max-width:79ch;margin:12px 0}summary{cursor:pointer}
+small,footer,.fine{font-size:14px;color:#465d66}small{font-weight:bold;letter-spacing:.08em}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:24px 0 16px}button{font:inherit;cursor:pointer;border:1px solid #59737e;color:inherit;border-radius:6px;background:#fff;padding:7px 13px}button[aria-pressed=true]{background:#17303c;color:white}
+section{background:white;border:1px solid #d9dedc;padding:18px;border-radius:10px}label{display:flex;justify-content:space-between;gap:20px;align-items:baseline;font-weight:bold}output{font-size:26px;color:#006d5a}input{width:100%;accent-color:#00755e;margin:10px 0 14px}
+.line{display:grid;align-items:center;gap:10px;grid-template-columns:76px 1fr 70px;height:33px;font-size:15px}
+.line b:last-child{text-align:right}.bar{background:#ecf0f1;height:14px}.bar span{display:block;height:100%;background:#8196a1}
+.line.best .bar span{background:#00755e}.line.base .bar span{background:#b65322}.best{color:#006656}.base{color:#9a461a}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;background:white}td,th{text-align:right;padding:7px 11px;border-bottom:1px solid #dde2e1;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{font-size:14px;background:#edf1ef}footer{margin:24px 0}
+</style>
+<main>
+<small>USVM &nbsp; / &nbsp; 806 &nbsp; / &nbsp; 14.12.2026</small>
+<h1>Какие исходы найдены к заданному шагу</h1>
+<p>После 160 тестов fast-check каждому селектору дали одинаковое число шагов на запуск. На шкале учтены только дополнительные исходы условий, которые воспроизвелись в Node.</p>
+<nav><button type="button" data-panel="primary" aria-pressed="true">Исходные диапазоны</button><button type="button" data-panel="interior" aria-pressed="false">Суженные диапазоны</button></nav>
+<section>
+<label for="steps">Бюджет на каждый запуск <output id="value"></output></label>
+<input id="steps" type="range" min="0" max="350" value="200" step="1">
+<div id="bars"></div><p id="caption" class="fine"></p>
+</section>
+<h2>Шаг первого достижения по программам</h2>
+<p class="fine">В таблице показан полный эксперимент. Меньше — лучше. Для каждой пары «программа и seed» взято среднее по исходам, затем среднее по парам. Строки без дополнительных исходов не участвуют в среднем.</p>
+<div class="scroll"><table><thead id="head"></thead><tbody id="cells"></tbody></table></div>
+<footer>HINT добавлен после основного сравнения. Вторая серия повторно использует семь программ с другими диапазонами и seed. Число шагов отражает порядок выдачи входов. Затраты времени и запусков Node в шкалу не входят.</footer>
+</main>
+<script>
+const data = __DATA__
+const el = id => document.getElementById(id)
+const names = data.ranking.map(r => r.arm)
+const best = names[0]
+const cls = arm => arm === 'BFS' ? 'base' : arm === best ? 'best' : ''
+const fmt = x => (+x).toFixed(1).replace('.', ',')
+let current = 'primary'
+function plot() {
+  const budget = Number(el('steps').value)
+  el('value').textContent = budget
+  const total = current === 'primary' ? 34 : 78
+  const counts = names.map(arm => data[current][arm].filter(step => step <= budget).length)
+  el('bars').innerHTML = names.map((arm,i) => `<div class="line ${cls(arm)}"><b>${arm}</b><div class="bar"><span style="width:${counts[i]*100/total}%"></span></div><b>${counts[i]} / ${total}</b></div>`).join('')
+}
+function render() {
+  for (const button of document.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.panel === current))
+  const max = Math.max(...Object.values(data[current]).flat())
+  el('steps').max = Math.ceil(max/50)*50
+  el('caption').textContent = (current === 'primary' ? '8 программ · 24 пары · в 13 парах есть прибавка.' : '7 программ · 21 пара · во всех парах есть прибавка.') + ' Зелёный обозначает выбранную стратегию, охра — BFS.'
+  const cols = ['Программа','Пар',...names]
+  el('head').innerHTML = '<tr>'+cols.map(c=>`<th class="${cls(c)}">${c}</th>`).join('')+'</tr>'
+  const rows = data.programs.filter(r=>r.panel===current)
+  const total = Object.fromEntries(data.ranking.map(r=>[r.arm,r[current]]))
+  rows.push({...total,term:'Все пары',pairs:rows.reduce((s,r)=>s+Number(r.pairs),0)})
+  el('cells').innerHTML = rows.map(r=>`<tr><td>${r.term}</td><td>${r.pairs}</td>${names.map(a=>`<td class="${cls(a)}">${fmt(r[a])}</td>`).join('')}</tr>`).join('')
+  plot()
+}
+for (const button of document.querySelectorAll('button')) button.onclick = () => { current = button.dataset.panel; render() }
+el('steps').oninput = plot
+render()
+</script></html>

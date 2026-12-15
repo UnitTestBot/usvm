@@ -1,0 +1,170 @@
+--- a/usvm-ts-pbt/src/main/kotlin/org/usvm/ts/pbt/usvm/UsvmEdgeGuidance.kt
++++ b/usvm-ts-pbt/src/main/kotlin/org/usvm/ts/pbt/usvm/UsvmEdgeGuidance.kt
+@@ -52,7 +52,10 @@
+     private val covered = linkedSetOf<Goal>()
+     private val attempted = linkedSetOf<Goal>()
+     private val attemptsByGoal = hashMapOf<Goal, Int>()
+-    private val approaches = ApproachBudget<Goal>(feedback.maxApproachReroutesPerGoal)
++    private val policy = CoverageSelector.configured()
++    private val approachLimit = feedback.maxApproachReroutesPerGoal.takeIf { policy == CoverageSelector.MIX }
++    private val approaches = ApproachBudget<Goal>(approachLimit)
++    private val hints: CoverageHints<Goal>?
+     private val crossingSnapshots = hashSetOf<Goal>()
+     private val crossingCandidates = linkedMapOf<List<JsConcreteValue>, MutableSet<Goal>>()
+     private val completedTransitions = hashSetOf<Pair<EtsStmt, EtsStmt>>()
+@@ -77,6 +80,16 @@
+         initialCovered = covered.toSet()
+         initialGoals = pendingGoals()
+         available = initialGoals
++        hints = if (policy.usesHints(evidenceStatus)) CoverageHints(initialCovered) else null
++        val activePolicy = when {
++            !selectionSupported -> "original"
++            targets.isEmpty() -> "BFS"
++            else -> policy.name
++        }
++        diagnostics += "Coverage selector: $activePolicy (requested $policy, evidence $evidenceStatus)"
++        if (policy == CoverageSelector.HINT && feedback.maxApproachReroutesPerGoal != null) {
++            diagnostics += "maxApproachReroutesPerGoal applies only to MIX"
++        }
+     }
+
+     fun inputRetry(deadlineReached: (() -> Boolean)?): InputModelRetry? {
+@@ -197,10 +210,32 @@
+     }
+
+     fun selector(initialStates: Map<EtsMethod, TsState>, graph: TsGraph): UPathSelector<TsState> {
+-        return EdgePathSelector(initialStates.values, graph)
++        val landmarks = hints ?: return EdgePathSelector(initialStates.values, graph)
++        val index = HintDistances<Goal>(
++            graph = graph,
++            sites = { targets.getValue(it).sites },
++            statementLimit = MAX_DISTANCE_STATEMENTS,
++        )
++        return HintPathSelector(
++            initial = initialStates.values,
++            active = { landmarks.active(available) },
++            point = index::point,
++            crossed = ::traversedGoals,
++            distances = index::reverse,
++            record = { size, head, choice ->
++                recordSelection(
++                    state = choice.state,
++                    pendingStates = size,
++                    coverageTurnHeadId = head.id,
++                    goal = choice.goal,
++                    distance = choice.distance,
++                )
++            },
++        )
+     }
+
+     fun rememberCompletion(state: TsState, inputIndex: Int) {
++        hints?.completed { traversedGoals(state, it) }
+         if (!feedback.prioritizeNativeReplay) return
+
+         // PathNode iterates backwards. Only the segment after the entry guard belongs to the predicate.
+@@ -419,7 +454,7 @@
+     private fun pendingGoals(): Set<Goal> = targets.keys - covered
+
+     // Failed attempts remain uncovered. Try at most two distinct concrete inputs
+-    // per goal; property exploration retains half of all scheduling turns.
++    // per goal. MIX reserves half the turns for the original objective.
+     private fun eligibleAfterReplay(): Set<Goal> = pendingGoals().filterTo(linkedSetOf()) {
+         (attemptsByGoal[it] ?: 0) < MAX_REPLAY_ATTEMPTS_PER_GOAL
+     }
+@@ -447,9 +482,13 @@
+         newTransitionInputs = newTransitionInputs.toSet(),
+         selectionCounts = history.counts(),
+         prioritizeNativeReplay = feedback.prioritizeNativeReplay,
+-        maxApproachReroutesPerGoal = feedback.maxApproachReroutesPerGoal,
+-        approachReroutes = approaches.total,
+-        goalsAtApproachLimit = targets.keys.count { !approaches.canApproach(it) },
++        maxApproachReroutesPerGoal = approachLimit,
++        approachReroutes = approaches.total.takeIf { policy == CoverageSelector.MIX },
++        goalsAtApproachLimit = if (policy == CoverageSelector.MIX) {
++            targets.keys.count { !approaches.canApproach(it) }
++        } else {
++            null
++        },
+         replays = replays.toList(),
+         diagnostics = diagnostics.toList(),
+         initialStatementGoals = initialGoals.statements(),
+@@ -480,6 +519,36 @@
+         val status: UsvmEdgeReplayStatus,
+         val additions: Set<Goal> = emptySet(),
+     )
++
++    private fun recordSelection(
++        state: TsState,
++        pendingStates: Int,
++        coverageTurnHeadId: UInt?,
++        goal: Goal?,
++        distance: Int?,
++    ) {
++        history.record(
++            pendingStates = pendingStates,
++            coverageTurnHeadId = coverageTurnHeadId,
++            selectedId = state.id,
++            hasGoal = goal != null,
++        ) {
++            val traversed = traversedGoals(state)
++            UsvmEdgeSelection(
++                coverageTurnHeadId = coverageTurnHeadId,
++                evidenceRevision = revision,
++                stateId = state.id,
++                statement = state.currentStatement.toString(),
++                pendingStates = pendingStates,
++                goal = (goal as? Goal.Edge)?.id,
++                statementGoal = (goal as? Goal.Statement)?.id,
++                distance = distance,
++                originalObjectiveTurn = goal == null,
++                traversedGoals = traversed.edges(),
++                traversedStatementGoals = traversed.statements(),
++            )
++        }
++    }
+
+     private inner class EdgePathSelector(
+         initialStates: Collection<TsState>,
+@@ -533,27 +602,13 @@
+             original.add(listOf(state))
+             turn += 1
+
+-            history.record(
++            recordSelection(
++                state = state,
+                 pendingStates = states.size,
+                 coverageTurnHeadId = coverageTurnHeadId,
+-                selectedId = state.id,
+-                hasGoal = goal != null,
+-            ) {
+-                val traversed = traversedGoals(state)
+-                UsvmEdgeSelection(
+-                    coverageTurnHeadId = coverageTurnHeadId,
+-                    evidenceRevision = revision,
+-                    stateId = state.id,
+-                    statement = state.currentStatement.toString(),
+-                    pendingStates = states.size,
+-                    goal = (goal?.goal as? Goal.Edge)?.id,
+-                    statementGoal = (goal?.goal as? Goal.Statement)?.id,
+-                    distance = goal?.distance,
+-                    originalObjectiveTurn = originalTurn || goal == null,
+-                    traversedGoals = traversed.edges(),
+-                    traversedStatementGoals = traversed.statements(),
+-                )
+-            }
++                goal = goal?.goal,
++                distance = goal?.distance,
++            )
+             return state
+         }
+
+@@ -565,7 +620,7 @@
+             if (crossed != null) return GoalDistance(goal = crossed, distance = 0)
+
+             // A crossed goal remains eligible for selection, snapshots and native replay.
+-            val eligible = if (feedback.maxApproachReroutesPerGoal == null) {
++            val eligible = if (approachLimit == null) {
+                 pending
+             } else {
+                 pending.filterTo(hashSetOf(), approaches::canApproach)
