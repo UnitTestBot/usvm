@@ -1,11 +1,15 @@
 package org.usvm.machine.call
 
 import mu.KotlinLogging
+import org.usvm.UBoolExpr
 import org.usvm.UExpr
 import org.usvm.api.makeFreshUnknownCallResult
 import org.usvm.api.setMockMethodCallResult
+import org.usvm.isTrue
+import org.usvm.machine.TsDeferredFreshSelector
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
+import org.usvm.machine.call.intrinsic.TsStringEtsIrModelFamily
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
@@ -33,8 +37,10 @@ class TsModelUnknownCallDispatcher(
     private val fallback: TsResidualCallPolicy,
     private val observer: TsInterpreterObserver? = null,
 ) : TsUnknownCallModelDispatcher {
+    internal var deferredFresh: TsDeferredFreshSelector? = null
+
     override fun dispatch(scope: TsStepScope, call: TsUnknownCall): TsUnknownCallOutcome {
-        val (application, residualPolicy) = scope.calcOnState {
+        val (application, residualPolicy, snapshot) = scope.calcOnState {
             val catalog = this@TsModelUnknownCallDispatcher.models
             val hasDirectTarget = catalog.select(call) != null
             // A direct target retains precedence even when its model rejects the call or is already active.
@@ -45,13 +51,29 @@ class TsModelUnknownCallDispatcher(
             }
 
             val residualPolicy = catalog.select(modelCall)?.residualPolicy(this, modelCall) ?: fallback
-            catalog.apply(this, modelCall) to residualPolicy
+            val mayDefer = hasDirectTarget && fallback == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN &&
+                residualPolicy == fallback
+            val snapshot = if (mayDefer) deferredFresh?.snapshot(this, call) else null
+
+            Triple(catalog.apply(this, modelCall), residualPolicy, snapshot)
         }
 
         return when (application) {
-            is TsUnknownCallModelApplication.Applied -> applyModel(scope, call, application, residualPolicy)
+            is TsUnknownCallModelApplication.Applied -> applyModel(scope, call, application, residualPolicy, snapshot)
             TsUnknownCallModelApplication.NotApplicable -> applyFallback(scope, call, residualPolicy)
         }
+    }
+
+    internal fun resumeFresh(scope: TsStepScope, call: TsUnknownCall, guard: UBoolExpr) {
+        check(fallback == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN)
+
+        val accepted = guard.isTrue || scope.assert(guard) != null
+        if (!accepted) {
+            deferredFresh?.guardFailed(call)
+            return
+        }
+
+        applyFallback(scope, call, fallback)
     }
 
     private fun applyFallback(
@@ -91,6 +113,7 @@ class TsModelUnknownCallDispatcher(
         call: TsUnknownCall,
         application: TsUnknownCallModelApplication.Applied,
         residualPolicy: TsResidualCallPolicy,
+        snapshot: TsState?,
     ): TsUnknownCallOutcome {
         val residualGuard = application.execution.residualGuard
         // Creating an unresolved value may add fake-value constraints. Do it before forking so the residual clone
@@ -148,6 +171,13 @@ class TsModelUnknownCallDispatcher(
         }
         scope.forkMulti(guardedStateChanges)
 
+        if (snapshot != null && modelApplied) {
+            val guard = application.execution.deferredFreshGuard(call)
+            if (guard != null) {
+                deferredFresh?.defer(snapshot, call, guard)
+            }
+        }
+
         // A complete relation (including assume(false)) may have no feasible outputs. That is pruning,
         // not an unsupported call and not a request to invent a fresh result.
         val modelPruned = !modelApplied && !freshResidualApplied && !stoppedResidualIsSatisfiable
@@ -164,6 +194,23 @@ class TsModelUnknownCallDispatcher(
             stoppedResidualIsSatisfiable -> TsUnknownCallOutcome.PATH_STOPPED
             else -> TsUnknownCallOutcome.MODEL_APPLIED
         }
+    }
+
+    private fun TsUnknownCallModelExecution.deferredFreshGuard(call: TsUnknownCall): UBoolExpr? {
+        val successor = successors.singleOrNull() ?: return null
+        val guard = successor.guard
+        val completion = successor.completion
+        if (guard.isTrue && residualGuard == null) {
+            val supported = completion is TsUnknownCallModelCompletion.Normal ||
+                completion is TsUnknownCallModelCompletion.EtsIrBody
+            return guard.takeIf { supported }
+        }
+
+        if (completion !is TsUnknownCallModelCompletion.EtsIrBody) return null
+        if (residualGuard != guard.ctx.mkNot(guard)) return null
+
+        val model = models.select(call) as? TsEtsIrUnknownCallModel ?: return null
+        return guard.takeIf { TsStringEtsIrModelFamily.supportsDeferredGuard(model) }
     }
 
     private fun stoppedPathReason(call: TsUnknownCall): String =

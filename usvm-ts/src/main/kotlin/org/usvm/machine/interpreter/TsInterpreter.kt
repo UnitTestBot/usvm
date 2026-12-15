@@ -49,6 +49,7 @@ import org.usvm.machine.TsGraph
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsOptions
 import org.usvm.machine.TsVirtualMethodCallStmt
+import org.usvm.machine.call.TsModelUnknownCallDispatcher
 import org.usvm.machine.call.TsUnknownCallDispatcher
 import org.usvm.machine.call.TsUnknownCallFailureReason
 import org.usvm.machine.call.dispatch
@@ -101,14 +102,23 @@ class TsInterpreter(
     private val observer: TsInterpreterObserver? = null,
     private val unknownCallDispatcher: TsUnknownCallDispatcher,
     private val throwExceptionOnStepFailure: Boolean = false,
+    private val forkBlackList: UForkBlackList<TsState, EtsStmt> = UForkBlackList.createDefault(),
 ) : UInterpreter<TsState>() {
 
-    private val forkBlackList: UForkBlackList<TsState, EtsStmt> = UForkBlackList.createDefault()
     internal var stepFailed: Boolean = false
         private set
 
     internal fun resetStepFailure() {
         stepFailed = false
+    }
+
+    private fun resumePendingCall(state: TsState, scope: TsStepScope): Boolean {
+        val pending = state.pendingFreshCall ?: return false
+        state.pendingFreshCall = null
+
+        check(unknownCallDispatcher is TsModelUnknownCallDispatcher)
+        unknownCallDispatcher.resumeFresh(scope, pending.call, pending.guard)
+        return true
     }
 
     override fun step(state: TsState): StepResult<TsState> {
@@ -168,6 +178,8 @@ class TsInterpreter(
         //  if no call, visit
 
         try {
+            if (resumePendingCall(state, scope)) return scope.stepResult()
+
             scope.prepareRefinedStringBackings() ?: return scope.stepResult()
 
             observer?.onStatementEntered(stmt, scope)

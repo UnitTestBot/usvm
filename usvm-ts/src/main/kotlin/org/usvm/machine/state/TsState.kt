@@ -28,6 +28,7 @@ import org.usvm.collections.immutable.internal.MutabilityOwnership
 import org.usvm.collections.immutable.persistentHashMapOf
 import org.usvm.constraints.UPathConstraints
 import org.usvm.machine.TsContext
+import org.usvm.machine.TsDeferredFreshCall
 import org.usvm.machine.TsInputPropertyPresence
 import org.usvm.machine.TsSizeSort
 import org.usvm.machine.expr.TrackedObjectProperty
@@ -148,6 +149,13 @@ class TsState(
     forkPoints = forkPoints,
     targets = targets,
 ) {
+    /** Origin of a deferred alternative, retained by all of its descendants. */
+    var deferredFreshCallSite: EtsStmt? = null
+        internal set
+
+    internal var pendingFreshCall: TsDeferredFreshCall? = null
+    internal val hasActiveUnknownCallModel: Boolean get() = activeUnknownCallModels.isNotEmpty()
+
     /** Terminates a satisfiable path that the TypeScript model cannot execute soundly. */
     fun terminateAsUnsupported(reason: String) {
         require(reason.isNotBlank())
@@ -402,7 +410,10 @@ class TsState(
             writtenObjectLiteralFieldSorts = writtenObjectLiteralFieldSorts,
             denseInputArrays = denseInputArrays.toMutableMap(),
             activeUnknownCallModels = activeUnknownCallModels.toMutableList(),
-        )
+        ).also { copy ->
+            copy.deferredFreshCallSite = deferredFreshCallSite
+            copy.pendingFreshCall = pendingFreshCall
+        }
     }
 
     override val isExceptional: Boolean

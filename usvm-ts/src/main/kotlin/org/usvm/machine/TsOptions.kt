@@ -32,8 +32,27 @@ data class TsOptions(
     val eraseTypeAssertions: Boolean = false,
     /** CLASS coverage targets for wrapper entry points; null uses the entry points' declaring classes. */
     val classCoverageTargets: Set<EtsClassSignature>? = null,
+    /**
+     * Maximum pre-model snapshots per analysis, including rejected attempts. Zero disables deferral.
+     * Each alternative replaces one modeled call and is eligible only with uncovered local CFG goals.
+     * Alternative paths contribute to the same coverage and stopping criteria as ordinary paths.
+     * To compare witnesses from both, collect ALL states and disable coverage-based early stopping.
+     */
+    val maxDeferredFreshCalls: Int = 0,
+    /**
+     * Give eligible continuations priority after this many total steps, even with ordinary paths left.
+     * Single entry point only. Null leaves the primary selector in control until it is exhausted.
+     */
+    val deferredFreshAfterSteps: ULong? = null,
 ) {
     init {
+        require(maxDeferredFreshCalls >= 0) { "The deferred call limit must be non-negative" }
+        val allowsFresh = unknownCallFallback == TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN
+        require(maxDeferredFreshCalls == 0 || allowsFresh) { "Deferred calls require FRESH_SYMBOLIC_RETURN" }
+        require(deferredFreshAfterSteps == null || maxDeferredFreshCalls > 0) {
+            "A deferred call threshold requires a positive snapshot limit"
+        }
+
         val hasCoverageTargets = classCoverageTargets == null || classCoverageTargets.isNotEmpty()
         require(hasCoverageTargets) { "Explicit class coverage targets must not be empty" }
 

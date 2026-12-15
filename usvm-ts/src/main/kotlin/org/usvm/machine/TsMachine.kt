@@ -12,6 +12,7 @@ import org.usvm.UMachine
 import org.usvm.UMachineOptions
 import org.usvm.UPathSelector
 import org.usvm.api.targets.TsTarget
+import org.usvm.forkblacklists.UForkBlackList
 import org.usvm.machine.call.TsBuiltInUnknownCallModels
 import org.usvm.machine.call.TsModelUnknownCallDispatcher
 import org.usvm.machine.call.TsResidualCallPolicy
@@ -75,6 +76,8 @@ data class TsMachineAnalysisResult(
     val unsupportedPaths: List<String>,
     /** Entry signatures whose initial constraints were UNSAT, distinct from unsupported inputs. */
     val infeasibleEntryPoints: List<String> = emptyList(),
+    /** Present for an analysis with deferred calls enabled and at least one feasible entry point. */
+    val deferredFresh: TsDeferredFreshStatistics? = null,
 ) {
     /** Includes execution bounds and unsupported entry inputs retained in [unsupportedPaths]. */
     val runtimeLimited: Boolean get() = unsupportedPaths.isNotEmpty()
@@ -92,6 +95,8 @@ class TsMachine(
     private val observer: TsInterpreterObserver? = null,
     unknownCallDispatcher: TsUnknownCallDispatcher? = null,
     unknownCallModels: TsUnknownCallModelCatalog? = null,
+    /** Filters CFG edges at conditional statements. Exhaustion is relative to the permitted edges. */
+    forkBlackList: UForkBlackList<TsState, EtsStmt> = UForkBlackList.createDefault(),
     /** Creates an observer with access to the analysis queue, including unsupported terminal states. */
     private val machineObserverFactory: ((UPathSelector<TsState>) -> UMachineObserver<TsState>)? = null,
 ) : UMachine<TsState>() {
@@ -99,6 +104,14 @@ class TsMachine(
         val hasCompatibleCoverageScope = tsOptions.classCoverageTargets == null ||
             options.coverageZone == CoverageZone.CLASS
         require(hasCompatibleCoverageScope) { "Explicit class coverage targets require CoverageZone.CLASS" }
+
+        if (tsOptions.maxDeferredFreshCalls > 0) {
+            require(unknownCallDispatcher == null) { "Deferred calls require the standard model dispatcher" }
+            val usesLoopBounds = options.loopIterationLimit != null || options.loopIterativeDeepening
+            require(!usesLoopBounds && !options.useMerging) {
+                "Deferred calls do not support loop scheduling or state merging"
+            }
+        }
     }
 
     private val resolvedUnknownCallModels = when {
@@ -153,6 +166,7 @@ class TsMachine(
         observer = observer,
         unknownCallDispatcher = resolvedUnknownCallDispatcher,
         throwExceptionOnStepFailure = options.throwExceptionOnStepFailure,
+        forkBlackList = forkBlackList,
     )
     private val cfgStatistics = CfgStatisticsImpl(graph)
     private val externallyCoveredStatements = hashSetOf<EtsStmt>()
@@ -216,6 +230,10 @@ class TsMachine(
         targets: List<TsTarget> = emptyList(),
         configureInitialState: (EtsMethod, TsState) -> Unit = { _, _ -> },
     ): TsMachineAnalysisResult {
+        require(tsOptions.deferredFreshAfterSteps == null || methods.size == 1) {
+            "Giving deferred calls early priority requires a single entry point"
+        }
+
         coverageDistanceCalculator = null
         interpreter.resetStepFailure()
         failureTrackingUnknownCallObserver.reset()
@@ -238,20 +256,10 @@ class TsMachine(
             applicationGraph = graph,
         )
 
-        val callGraphStatistics = createCallGraphStatistics()
-
         val timeStatistics = createTimeStatistics()
-
-        val pathSelector = createPathSelector(
-            initialStates = initialStates,
-            options = options,
-            applicationGraph = graph,
-            timeStatistics = timeStatistics,
-            coverageStatisticsFactory = { coverageStatistics },
-            cfgStatisticsFactory = { cfgStatistics },
-            callGraphStatisticsFactory = { callGraphStatistics },
-            coverageDistanceCalculatorFactory = { getCoverageDistanceCalculator(coverageStatistics) },
-        )
+        val stepsStatistics = StepsStatistics<EtsMethod, TsState>()
+        val pathSelector = createAnalysisSelector(initialStates, coverageStatistics, timeStatistics, stepsStatistics)
+        val deferred = pathSelector as? TsDeferredFreshSelector
 
         val statesCollector = createStatesCollector(coverageStatistics)
 
@@ -265,7 +273,6 @@ class TsMachine(
             observers.add(SoftConstraintsObserver())
         }
 
-        val stepsStatistics = StepsStatistics<EtsMethod, TsState>()
         var timedOut = false
         val stopStrategy = object : StopStrategy {
             val strategy = createStopStrategy(
@@ -278,6 +285,9 @@ class TsMachine(
             )
 
             override fun shouldStop(): Boolean {
+                val noRemainingGoals = deferred?.finishPrimaryIfExhausted() == true
+                if (noRemainingGoals) return true
+
                 if (options.timeout <= kotlin.time.Duration.ZERO) {
                     timedOut = true
                     return true
@@ -325,13 +335,7 @@ class TsMachine(
             CompositeUMachineObserver(outcomeObserver, factoryObserver)
         }
 
-        run(
-            interpreter = interpreter,
-            pathSelector = pathSelector,
-            observer = executionObserver,
-            isStateTerminated = { state -> state.callStack.isEmpty() || state.engineFailureReason != null },
-            stopStrategy = stopStrategy,
-        )
+        runAnalysis(pathSelector, deferred, executionObserver, stopStrategy)
 
         val exhausted = pathSelector.isEmpty()
         val stopReason = if (exhausted) TsAnalysisStopReason.EXHAUSTED else TsAnalysisStopReason.STOPPED
@@ -344,7 +348,59 @@ class TsMachine(
             engineFailed = interpreter.stepFailed,
             unsupportedPaths = unsupportedPaths.toList(),
             infeasibleEntryPoints = infeasibleEntryPoints,
+            deferredFresh = deferred?.statistics(),
         )
+    }
+
+    private fun createAnalysisSelector(
+        initialStates: Map<EtsMethod, TsState>,
+        coverageStatistics: CoverageStatistics<EtsMethod, EtsStmt, TsState>,
+        timeStatistics: TimeStatistics<EtsMethod, TsState>,
+        stepsStatistics: StepsStatistics<EtsMethod, TsState>,
+    ): UPathSelector<TsState> {
+        val callGraphStatistics = createCallGraphStatistics()
+        val primarySelector = createPathSelector(
+            initialStates = initialStates,
+            options = options,
+            applicationGraph = graph,
+            timeStatistics = timeStatistics,
+            coverageStatisticsFactory = { coverageStatistics },
+            cfgStatisticsFactory = { cfgStatistics },
+            callGraphStatisticsFactory = { callGraphStatistics },
+            coverageDistanceCalculatorFactory = { getCoverageDistanceCalculator(coverageStatistics) },
+        )
+        if (tsOptions.maxDeferredFreshCalls == 0) return primarySelector
+
+        return TsDeferredFreshSelector(
+            primary = primarySelector,
+            limit = tsOptions.maxDeferredFreshCalls,
+            priorityAfterSteps = tsOptions.deferredFreshAfterSteps,
+            graph = graph,
+            coverage = coverageStatistics,
+            externallyCovered = externallyCoveredStatements,
+            currentStep = { stepsStatistics.totalSteps + 1uL },
+        )
+    }
+
+    private fun runAnalysis(
+        pathSelector: UPathSelector<TsState>,
+        deferred: TsDeferredFreshSelector?,
+        executionObserver: UMachineObserver<TsState>,
+        stopStrategy: StopStrategy,
+    ) {
+        val dispatcher = deferred?.let { resolvedUnknownCallDispatcher as TsModelUnknownCallDispatcher }
+        dispatcher?.deferredFresh = deferred
+        try {
+            run(
+                interpreter = interpreter,
+                pathSelector = pathSelector,
+                observer = executionObserver,
+                isStateTerminated = { state -> state.callStack.isEmpty() || state.engineFailureReason != null },
+                stopStrategy = stopStrategy,
+            )
+        } finally {
+            dispatcher?.deferredFresh = null
+        }
     }
 
     private fun createCallGraphStatistics(): PlainCallGraphStatistics<EtsMethod> = when (options.targetSearchDepth) {

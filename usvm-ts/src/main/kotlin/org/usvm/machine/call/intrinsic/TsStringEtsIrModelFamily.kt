@@ -158,6 +158,22 @@ internal object TsStringEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         state.ctx.mkAnd(receiverGuard, searchGuard)
     }
 
+    // Only these adapters preserve every reference used by the guard from the pre-call snapshot.
+    fun supportsDeferredGuard(model: TsEtsIrUnknownCallModel): Boolean {
+        val adapter = model.inputAdapter
+        return when {
+            model.domainGuard === receiverDomain -> {
+                adapter === optionalIndexAdapter || adapter === sliceAdapter || adapter === receiverOnlyAdapter
+            }
+
+            model.domainGuard === receiverAndSearchDomain -> {
+                adapter === optionalPositionAdapter || adapter === optionalEndPositionAdapter
+            }
+
+            else -> false
+        }
+    }
+
     private val replaceAllAdapter = TsEtsIrUnknownCallModelInputAdapter { _, call ->
         if (call.arguments.size >= 2) call.resolvedInstanceInputs(maxArgumentCount = 2) else null
     }
