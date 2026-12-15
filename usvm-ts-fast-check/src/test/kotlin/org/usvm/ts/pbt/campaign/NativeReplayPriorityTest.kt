@@ -253,7 +253,13 @@ class NativeReplayPriorityTest {
         assertTrue(receipt.reusedConfirmation)
         assertNull(receipt.admittedCoverage)
         assertEquals(confirmation.originalReplay?.copy(coverage = null), receipt.replay)
-        assertTrue(assertNotNull(receipt.recordedAtMillis) in 0L..result.elapsedMillis)
+        val received = assertNotNull(result.pbtReceivedAtMillis)
+        val finished = assertNotNull(result.confirmationFinishedAtMillis)
+        val recorded = assertNotNull(receipt.recordedAtMillis)
+        assertTrue(received in 0L..finished)
+        assertTrue(finished in received..recorded)
+        assertTrue(recorded <= result.elapsedMillis)
+        assertEquals(finished, receipt.nativeValidationFinishedAtMillis)
 
         val invalid = entry.copy(replayIndex = result.symbolicInputReplays.size)
         assertFailsWith<IllegalArgumentException> {
