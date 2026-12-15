@@ -21,6 +21,12 @@ internal data class CallsConcreteHeapValue(
 }
 
 @Serializable
+internal data class CallsConcreteMapEntry(
+    val key: CallsConcreteHeapValue,
+    val value: CallsConcreteHeapValue,
+)
+
+@Serializable
 internal data class CallsConcreteHeapObject(
     val id: Int,
     val classSignature: String? = null,
@@ -28,9 +34,13 @@ internal data class CallsConcreteHeapObject(
     val className: String? = null,
     val fields: Map<String, CallsConcreteHeapValue>? = null,
     val elements: List<CallsConcreteHeapValue>? = null,
+    val mapEntries: List<CallsConcreteMapEntry>? = null,
+    val setValues: List<CallsConcreteHeapValue>? = null,
 ) {
     init {
-        require((fields == null) != (elements == null))
+        val shapes = listOfNotNull(fields, elements, mapEntries, setValues)
+        require(shapes.size == 1) { "Expected exactly one concrete heap representation" }
+        require(fields != null || classSignature == null) { "Only ordinary objects have a project prototype" }
     }
 }
 
@@ -102,7 +112,7 @@ private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClas
             is TsTestValue.TsBoolean -> JsConcreteValue.Boolean(value.value)
             is TsTestValue.TsString -> JsConcreteValue.String(value.value)
             is TsTestValue.TsNumber -> JsConcreteValue.number(value.number)
-            is TsTestValue.TsClass, is TsTestValue.TsArray<*> -> null
+            is TsTestValue.TsClass, is TsTestValue.TsArray<*>, is TsTestValue.TsMap, is TsTestValue.TsSet -> null
             else -> error("Unsupported concrete environment value: ${value::class.java.simpleName}")
         }
         if (primitive != null) return CallsConcreteHeapValue(primitive = primitive)
@@ -119,6 +129,16 @@ private class ConcreteHeapEncoder(private val prototypes: Map<TsTestValue.TsClas
                 elements = value.values.map { value(it) },
             )
             is TsTestValue.TsClass -> objectRecord(id = id, value = value)
+            is TsTestValue.TsMap -> CallsConcreteHeapObject(
+                id = id,
+                mapEntries = value.entries.map { (key, item) ->
+                    CallsConcreteMapEntry(key = value(key), value = value(item))
+                },
+            )
+            is TsTestValue.TsSet -> CallsConcreteHeapObject(
+                id = id,
+                setValues = value.values.map { value(it) },
+            )
             else -> error("Expected an object environment value")
         }
         return CallsConcreteHeapValue(objectId = id)

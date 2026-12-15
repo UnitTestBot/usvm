@@ -7,9 +7,17 @@ internal fun callsConcreteHeapRestoreSource(): String = """
       const objects = new Map<number, any>();
       for (const node of graph.objects) {
         if (objects.has(node.id)) throw Error('Duplicate concrete object ID');
+        const shapes = [node.fields, node.elements, node.mapEntries, node.setValues].filter(x => x != null);
+        if (shapes.length !== 1) throw Error('Expected exactly one concrete heap representation');
+        if (node.fields == null && node.classSignature != null) throw Error('Unexpected project prototype');
+
         let value: any;
         if (node.elements != null) {
           value = new Array(node.elements.length);
+        } else if (node.mapEntries != null) {
+          value = new Map();
+        } else if (node.setValues != null) {
+          value = new Set();
         } else {
           const prototype = node.classSignature == null ? Object.prototype : prototypes.get(node.classSignature);
           if (prototype == null) throw Error('Exact concrete class prototype is unavailable: ' + node.classSignature);
@@ -26,6 +34,17 @@ internal fun callsConcreteHeapRestoreSource(): String = """
       }
       for (const node of graph.objects) {
         const target = objects.get(node.id);
+        if (node.mapEntries != null) {
+          for (const entry of node.mapEntries) target.set(resolve(entry.key), resolve(entry.value));
+          if (target.size !== node.mapEntries.length) throw Error('Duplicate concrete Map key');
+          continue;
+        }
+        if (node.setValues != null) {
+          for (const item of node.setValues) target.add(resolve(item));
+          if (target.size !== node.setValues.length) throw Error('Duplicate concrete Set element');
+          continue;
+        }
+
         const entries = node.elements != null ? node.elements.map((value: any, index: number) => [String(index), value]) :
                                                Object.entries(node.fields);
         for (const [key, value] of entries) {
