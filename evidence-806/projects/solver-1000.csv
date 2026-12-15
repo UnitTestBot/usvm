@@ -1,0 +1,73 @@
+cohort,term,project,seed,arm,status250,status1000,strict250,strict1000,checked250,checked1000,unresolved250,unresolved1000,unknownChecks250,unknownChecks1000,n250,n1000,added,lost,target250,target1000
+main,clamp,knownasrazi/clamp,343172429,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,343172429,S,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,343172429,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,-1435519424,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,-1435519424,S,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,-1435519424,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,1053063763,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,1053063763,S,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,clamp,knownasrazi/clamp,1053063763,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,2,2,2,2,1,1,,,True,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,343172429,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,2,0,3,4,207-1,,False,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,343172429,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,4,4,,,True,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,343172429,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,2,1,4,4,,,True,True
+main,fn-image-js-fast-png,image-js/fast-png,343172429,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,4,4,,,True,True
+main,fn-image-js-fast-png,image-js/fast-png,343172429,S,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,0,0,4,4,,,True,True
+main,fn-image-js-fast-png,image-js/fast-png,343172429,G,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,0,0,4,4,,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,343172429,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,3,4,216-0,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,343172429,S,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,4,4,,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,343172429,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,4,4,,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,343172429,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,3,1,4,1,5,7,164-1 199-1,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,343172429,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,3,0,3,0,5,8,130-1 164-1 199-1,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,343172429,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,3,0,3,0,5,8,130-1 164-1 199-1,,True,True
+main,fn-vivliostyle-vivliostyle-js,vivliostyle/vivliostyle.js,343172429,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,2,2,,,True,True
+main,fn-vivliostyle-vivliostyle-js,vivliostyle/vivliostyle.js,343172429,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,2,0,2,2,,,True,True
+main,fn-vivliostyle-vivliostyle-js,vivliostyle/vivliostyle.js,343172429,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,2,2,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,343172429,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,2,0,3,4,206-0,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,343172429,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,4,4,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,343172429,G,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,0,0,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,343172429,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,0,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,343172429,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,1,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,343172429,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,1,4,4,,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,-1435519424,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,3,0,4,0,5,8,130-1 164-1 199-1,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,-1435519424,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,3,0,3,0,5,8,130-1 164-1 199-1,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,-1435519424,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,3,1,3,1,5,7,164-1 199-1,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,-1435519424,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,1,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,-1435519424,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,1,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,-1435519424,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,1,4,4,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,-1435519424,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,2,4,4,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,-1435519424,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,2,0,4,4,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,-1435519424,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,4,4,,,True,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,-1435519424,U,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,2,0,4,4,,,True,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,-1435519424,S,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,3,0,4,4,,,True,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,-1435519424,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,2,1,4,4,,,True,True
+main,fn-vivliostyle-vivliostyle-js,vivliostyle/vivliostyle.js,-1435519424,U,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,0,0,2,2,,,True,True
+main,fn-vivliostyle-vivliostyle-js,vivliostyle/vivliostyle.js,-1435519424,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,2,2,,,True,True
+main,fn-vivliostyle-vivliostyle-js,vivliostyle/vivliostyle.js,-1435519424,G,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,0,0,2,2,,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,-1435519424,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,4,4,,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,-1435519424,S,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,4,4,,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,-1435519424,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,1053063763,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,2,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,1053063763,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,0,4,4,,,True,True
+main,fn-piqnt-planck-js,piqnt/planck.js,1053063763,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,2,0,4,1,4,4,,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,1053063763,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,2,1,3,4,216-0,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,1053063763,S,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,4,4,,,True,True
+main,fn-leaferjs-leafer-ui,leaferjs/leafer-ui,1053063763,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,4,4,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,1053063763,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,2,1,4,4,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,1053063763,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,1,0,4,4,,,True,True
+main,fn-cantoo-scribe-pdf-lib,cantoo-scribe/pdf-lib,1053063763,G,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,0,0,4,4,,,True,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,1053063763,U,NO_VIOLATION_REACHED,SOLVER_UNKNOWN,True,False,True,True,0,1,1,1,4,3,,207-1,True,False
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,1053063763,S,NO_VIOLATION_REACHED,NO_VIOLATION_REACHED,True,True,True,True,0,0,3,0,4,4,,,True,True
+main,fn-js-temporal-temporal-polyfill,js-temporal/temporal-polyfill,1053063763,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,1,0,2,0,4,4,,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,1053063763,U,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,3,0,3,0,5,8,130-1 164-1 199-1,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,1053063763,S,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,3,0,3,0,6,8,130-1 164-1,,True,True
+main,fn-hopding-pdf-lib,hopding/pdf-lib,1053063763,G,SOLVER_UNKNOWN,NO_VIOLATION_REACHED,False,True,True,True,3,0,3,0,6,8,130-1 164-1,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,343172429,U,TIMEOUT,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,343172429,S,TIMEOUT,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,343172429,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,-1435519424,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,-1435519424,S,TIMEOUT,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,-1435519424,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,1053063763,U,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,1053063763,S,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
+extra,fn-chakra-ui-zag,chakra-ui/zag,1053063763,G,SOLVER_UNKNOWN,SOLVER_UNKNOWN,False,False,True,True,1,1,1,1,12,12,,,True,True
