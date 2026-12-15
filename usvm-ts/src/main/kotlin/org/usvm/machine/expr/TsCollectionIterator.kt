@@ -37,6 +37,7 @@ internal data class TsCollectionIterator(
     val kind: TsIteratorKind,
     val index: UExpr<TsSizeSort>,
     val exhausted: UBoolExpr,
+    val advances: Int = 0,
 )
 
 private val collectionIteratorType = EtsClassType(EtsClassSignature.UNKNOWN.copy(name = "%BuiltinCollectionIterator"))
@@ -94,8 +95,14 @@ private fun TsExprResolver.advanceCollectionIterator(
     var value = scope.calcOnState { collectionUndefined() }
     var selectedKey = value
     var selectedValue = value
+    // Once next() reports completion it cannot yield again. Counting advances therefore
+    // bounds the number of successful yields even when membership is symbolic.
+    val limit = options.maxCollectionIteratorYields
+    val atLimit = limit != null && iterator.advances >= limit
+    val history = if (atLimit) emptyList() else collection.insertionHistory
+
     // Reverse construction selects the earliest live insertion at or after the cursor.
-    for ((index, key) in collection.insertionHistory.withIndex().reversed()) {
+    for ((index, key) in history.withIndex().reversed()) {
         val present = scope.calcOnState { collectionPresent(collection, key) }
         val inRange = mkBvSignedLessOrEqualExpr(iterator.index, mkBv(index))
         val selected = mkAnd(mkNot(iterator.exhausted), inRange, present)
@@ -118,7 +125,11 @@ private fun TsExprResolver.advanceCollectionIterator(
     val materialized = scope.calcOnState { mkFakeValue(scope = scope, value = resultValue) } ?: return null
 
     scope.calcOnState {
-        collectionIterators += reference to iterator.copy(index = nextIndex, exhausted = done)
+        collectionIterators += reference to iterator.copy(
+            index = nextIndex,
+            exhausted = done,
+            advances = iterator.advances + 1,
+        )
         val result = memory.allocConcrete(iteratorResultType)
         iteratorResults += result to TsIteratorResult(done = done, value = materialized)
         result
