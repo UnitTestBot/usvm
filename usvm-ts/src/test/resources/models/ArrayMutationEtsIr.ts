@@ -98,6 +98,119 @@ export class ArrayMutationEtsIr {
             + result[3];
     }
 
+    concatLocal(): number {
+        const first = [1];
+        const second = [2];
+        const partial = first.concat(second);
+        const result = partial.concat([3]);
+
+        first[0] = 7;
+        second[0] = 8;
+        partial[0] = 9;
+        if (result.length !== 3 || partial.length !== 2 || partial[1] !== 2) return -1;
+        return result[0] * 100 + result[1] * 10 + result[2];
+    }
+
+    concatFromMap(): number {
+        const map = new Map<number, number[]>();
+        map.set(2, [3]);
+        map.set(1, [4]);
+
+        let result: any[] = [];
+        for (const part of map.values()) {
+            result = result.concat(part);
+        }
+
+        if (result.length !== 2 || result[0] !== 3 || result[1] !== 4) return -1;
+        return 34;
+    }
+
+    concatEmptyFirst(): number {
+        const map = new Map<number, number[]>();
+        map.set(1, []);
+        map.set(2, [7]);
+
+        let result: any[] = [];
+        for (const part of map.values()) result = result.concat(part);
+
+        return result.length === 1 && result[0] === 7 ? 7 : -1;
+    }
+
+    concatEmptyLast(): number {
+        const map = new Map<number, number[]>();
+        map.set(1, [7]);
+        map.set(2, []);
+
+        let result: any[] = [];
+        for (const part of map.values()) result = result.concat(part);
+
+        return result.length === 1 && result[0] === 7 ? 7 : -1;
+    }
+
+    concatNonemptyUntypedSource(): number {
+        const other: any[] = [];
+        other[0] = 2;
+
+        return [1].concat(other).length;
+    }
+
+    concatEmptyArrayLike(): number {
+        const other: any = { length: 0 };
+
+        return [1].concat(other).length;
+    }
+
+    concatAtCapacity(): number {
+        const values = [1, 2, 3, 4, 5, 6, 7, 8];
+        const result = values.concat(values);
+
+        if (result[7] !== 8 || result[8] !== 1 || result[15] !== 8) return -1;
+        return result.length;
+    }
+
+    concatSparseReceiver(): number {
+        const values = [1, 2];
+        delete values[0];
+
+        return values.concat([3]).length;
+    }
+
+    concatSparseArgument(): number {
+        const other = [2, 3];
+        delete other[1];
+
+        return [1].concat(other).length;
+    }
+
+    concatExtraArgument(): number {
+        return [1].concat([2], [3]).length;
+    }
+
+    concatAboveCapacity(): number {
+        const left = [1, 2, 3, 4, 5, 6, 7, 8];
+        const right = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+        return left.concat(right).length;
+    }
+
+    concatBoxedScalar(): number {
+        const map = new Map<number, number>();
+        map.set(1, 2);
+
+        const value = map.values().next().value;
+        return [1].concat(value).length;
+    }
+
+    sliceThenDelete(values: number[]): number {
+        const copy = values.slice(1, 3);
+        if (copy.length !== 2 || copy[0] !== 2 || copy[1] !== 3) return -1;
+
+        delete copy[0];
+
+        if (copy.length !== 2 || copy[0] !== undefined) return -2;
+        return values[1] * 10 + copy[1];
+    }
+
     unprovenReverseUsesResidual(values: number[]): number[] {
         return values.reverse();
     }

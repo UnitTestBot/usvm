@@ -24,7 +24,7 @@ data class TsOptions(
     val interproceduralAnalysis: Boolean = true,
     val enableVisualization: Boolean = false,
     val maxArraySize: Int = 1_000,
-    /** Bounded native Map/Set input domain; null retains unsupported symbolic collection inputs. */
+    /** Bounded native Map/Set input domain. Zero allows only empty inputs. Null disables collection inputs. */
     val maxInputCollectionSize: Int? = null,
     val inputPropertyPresence: TsInputPropertyPresence = TsInputPropertyPresence.DECLARED_FIELDS,
     val unknownCallModelSelection: TsUnknownCallModelSelection = TsUnknownCallModelSelection.All,
@@ -35,10 +35,16 @@ data class TsOptions(
     val eraseTypeAssertions: Boolean = false,
     /** CLASS coverage targets for wrapper entry points; null uses the entry points' declaring classes. */
     val classCoverageTargets: Set<EtsClassSignature>? = null,
+    /** Per native Map/Set iterator. Null preserves the ordinary live traversal. */
+    val maxCollectionIteratorYields: Int? = null,
 ) {
     init {
-        require(maxInputCollectionSize == null || maxInputCollectionSize in 1..MAX_MODELED_COLLECTION_ENTRIES) {
-            "Input collection capacity must be between 1 and 16, or disabled"
+        require(maxCollectionIteratorYields == null || maxCollectionIteratorYields >= 0) {
+            "The iterator yield limit must be non-negative"
+        }
+
+        require(maxInputCollectionSize == null || maxInputCollectionSize in 0..MAX_MODELED_COLLECTION_ENTRIES) {
+            "Input collection capacity must be between 0 and 16, or disabled"
         }
 
         val hasCoverageTargets = classCoverageTargets == null || classCoverageTargets.isNotEmpty()

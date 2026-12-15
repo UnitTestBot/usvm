@@ -23,6 +23,8 @@ import org.usvm.collection.set.ref.URefSetEntryLValue
 import org.usvm.isFalse
 import org.usvm.isTrue
 import org.usvm.machine.call.TsUnknownCall
+import org.usvm.machine.call.TsUnknownCallFailureReason
+import org.usvm.machine.call.intrinsic.TsIteratorModelFamily
 import org.usvm.machine.state.TsState
 import org.usvm.machine.types.EtsFakeType
 import org.usvm.machine.types.TsUnresolvedValue
@@ -43,6 +45,27 @@ internal data class TsModeledCollection(
     val keys: List<UConcreteHeapRef> = emptyList(),
     val insertionHistory: List<UConcreteHeapRef> = emptyList(),
 )
+
+/** Expressions in insertion order, evaluated only after the path has been solved. */
+internal data class TsCollectionSnapshot(
+    val kind: TsCollectionKind,
+    val entries: List<TsCollectionEntry>,
+)
+
+internal data class TsCollectionEntry(
+    val present: UBoolExpr,
+    val key: TsUnresolvedValue,
+    val value: TsUnresolvedValue,
+)
+
+internal fun TsState.collectionSnapshot(collection: TsModeledCollection): TsCollectionSnapshot {
+    val entries = collection.keys.map { identity ->
+        val key = readCollectionPayload(identity)
+        val value = if (collection.kind == TsCollectionKind.SET) key else collectionGet(collection, identity)
+        TsCollectionEntry(present = collectionPresent(collection, identity), key = key, value = value)
+    }
+    return TsCollectionSnapshot(collection.kind, entries)
+}
 
 internal data class TsCollectionMatch(val key: UConcreteHeapRef, val guard: UBoolExpr)
 
@@ -166,8 +189,11 @@ internal fun TsState.collectionSize(collection: TsModeledCollection): UExpr<*> =
 internal fun TsState.invalidateCollectionAfterResidual(call: TsUnknownCall) {
     val receiver = call.receiver?.resolved as? UConcreteHeapRef ?: return
     if (receiver !in modeledCollections) return
+
+    val nativeIterator = call.failureReason == TsUnknownCallFailureReason.PARTIAL_APPROXIMATION &&
+        call.callee.name == TsIteratorModelFamily.COLLECTION_ITERATOR_METHOD
     val readonlyOperation = call.callee.name in setOf("get", "has", "keys", "values", "entries")
-    if (readonlyOperation) return
+    if (nativeIterator || readonlyOperation) return
 
     modeledCollections -= receiver
 }

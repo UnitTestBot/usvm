@@ -1,5 +1,6 @@
 package org.usvm.machine.call.intrinsic
 
+import io.ksmt.expr.KBitVec32Value
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.cast
 import org.jacodb.ets.model.EtsAnyType
@@ -12,6 +13,10 @@ import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.api.initializeArray
 import org.usvm.api.initializeArrayLength
+import org.usvm.api.typeStreamOf
+import org.usvm.isAllocatedConcreteHeapRef
+import org.usvm.isFalse
+import org.usvm.isTrue
 import org.usvm.machine.call.TsEtsIrUnknownCallModel
 import org.usvm.machine.call.TsEtsIrUnknownCallModelArtifact
 import org.usvm.machine.call.TsEtsIrUnknownCallModelDomainGuard
@@ -31,11 +36,13 @@ import org.usvm.machine.expr.mkValidArrayLength
 import org.usvm.machine.state.TsState
 import org.usvm.machine.types.TsUnresolvedArrayKind
 import org.usvm.sizeSort
+import org.usvm.types.singleOrNull
 import org.usvm.util.arrayStorageType
 import org.usvm.util.componentType
 import org.usvm.util.hasDenseArrayShape
 import org.usvm.util.initializeArrayKind
 import org.usvm.util.isUnmodifiedDenseInputArray
+import org.usvm.util.knownArrayIndexPresence
 import org.usvm.util.mkArrayLengthLValue
 
 /** Built-in Array algorithms implemented by ordinary TypeScript bodies. */
@@ -151,6 +158,51 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         state.boundedArrayGuard(array, arrayType, maximumLength = MAX_SOURCE_ARRAY_LENGTH)
     }
 
+    private val concatAdapter = TsEtsIrUnknownCallModelInputAdapter { state, call ->
+        val receiver = call.receiver?.resolved ?: return@TsEtsIrUnknownCallModelInputAdapter null
+        val argument = call.arguments.singleOrNull()?.resolved as? UConcreteHeapRef
+            ?: return@TsEtsIrUnknownCallModelInputAdapter null
+
+        val other = state.concatArgument(argument) ?: return@TsEtsIrUnknownCallModelInputAdapter null
+        listOf(receiver, other)
+    }
+
+    // An iterator may box an array reference. Pass its proven payload to the guard and the body.
+    private fun TsState.concatArgument(argument: UConcreteHeapRef): UConcreteHeapRef? = with(ctx) {
+        if (!argument.isFakeObject()) return argument
+
+        val kind = argument.getFakeType(memory)
+        val definiteReference = kind.refTypeExpr.isTrue && kind.boolTypeExpr.isFalse && kind.fpTypeExpr.isFalse
+        if (!definiteReference) return null
+
+        val payload = argument.extractRef(memory) as? UConcreteHeapRef ?: return null
+        if (payload.isFakeObject()) return null
+        payload
+    }
+
+    // The source model writes every slot. Copying a hole would create an own undefined property.
+    private fun TsState.isDenseLocalArray(
+        array: UConcreteHeapRef,
+        type: EtsArrayType,
+        requireEmpty: Boolean = false,
+    ): Boolean {
+        if (!isAllocatedConcreteHeapRef(array) || array !in knownArrayPropertyPresence) return false
+        val hasNamedMutation = array in unsupportedIteratorArrays || writtenConcreteFields.any { it.first == array }
+        if (hasNamedMutation) return false
+
+        val runtimeType = memory.typeStreamOf(array).singleOrNull()
+        if (runtimeType != type) return false
+
+        val length = memory.read(mkArrayLengthLValue(array, type)) as? KBitVec32Value ?: return false
+        val size = length.intValue
+        if (size !in 0..MAX_SOURCE_ARRAY_LENGTH) return false
+        if (requireEmpty) return size == 0
+
+        return (0 until size).all { index ->
+            knownArrayIndexPresence(array, ctx.mkBv(index))?.isTrue == true
+        }
+    }
+
     private val concatDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
         val (array, arrayType) = state.concreteArray(call, inputs)
             ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
@@ -160,11 +212,18 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
         val otherType = state.arrayStorageType(other, otherStaticType) as? EtsArrayType
             ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
-        if (
-            arrayType != otherType ||
-            !state.isUnmodifiedDenseInputArray(array, arrayType) ||
-            !state.isUnmodifiedDenseInputArray(other, otherType)
-        ) {
+
+        val denseInputs = arrayType == otherType &&
+            state.isUnmodifiedDenseInputArray(array, arrayType) &&
+            state.isUnmodifiedDenseInputArray(other, otherType)
+
+        // ArrayModels.concat copies one element at a time, so an untyped accumulator can box numbers.
+        val compatibleReceiver = arrayType.elementType == EtsNumberType || arrayType.elementType == EtsUnknownType
+        val untypedSource = otherType.elementType == EtsUnknownType
+        val compatibleSource = otherType.dimensions == 1 && (otherType.elementType == EtsNumberType || untypedSource)
+        val denseLocals = compatibleSource && compatibleReceiver && state.isDenseLocalArray(array, arrayType) &&
+            state.isDenseLocalArray(other, otherType, requireEmpty = untypedSource)
+        if (!denseInputs && !denseLocals) {
             return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
         }
 
@@ -390,6 +449,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             sourceModel(
                 id = "ts.array.concat",
                 methodName = "concat",
+                inputAdapter = concatAdapter,
                 domainGuard = concatDomain,
             ),
             primitiveModel(
@@ -646,6 +706,8 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                     sizeSort = sizeSort,
                     count = length,
                 )
+                // Like allocate(), this starts with holes. Writes in slice and concat establish presence.
+                knownArrayPropertyPresence += result
                 result
             },
         )

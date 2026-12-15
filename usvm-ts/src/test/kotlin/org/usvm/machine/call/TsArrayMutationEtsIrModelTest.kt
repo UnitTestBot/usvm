@@ -27,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class TsArrayMutationEtsIrModelTest {
     private val sourceFile = loadEtsFileAutoConvert(
@@ -122,6 +123,56 @@ class TsArrayMutationEtsIrModelTest {
     }
 
     @Test
+    fun `concat can reuse local copies and consume boxed map values`() {
+        val scenarios = mapOf(
+            "concatLocal" to (123.0 to 2),
+            "concatFromMap" to (34.0 to 2),
+            "concatEmptyFirst" to (7.0 to 2),
+            "concatEmptyLast" to (7.0 to 2),
+            "concatAtCapacity" to (16.0 to 1),
+        )
+
+        for ((methodName, expected) in scenarios) {
+            val result = analyze(methodName = methodName, options = copyOptions)
+
+            assertEquals(expected.first, result.singleNumber(), methodName)
+            assertEquals(expected.second, result.modelIds.count { it == "ts.array.concat" }, methodName)
+            assertTrue(result.events.none { it.decision is TsUnknownCallDecision.ResidualFallback }, methodName)
+        }
+    }
+
+    @Test
+    fun `concat does not fill holes or discard unsupported arguments`() {
+        val rejected = listOf(
+            "concatSparseReceiver", "concatSparseArgument", "concatExtraArgument", "concatAboveCapacity",
+            "concatBoxedScalar", "concatNonemptyUntypedSource", "concatEmptyArrayLike",
+        )
+
+        for (methodName in rejected) {
+            val result = analyze(methodName = methodName, options = copyOptions)
+
+            val calls = result.events.filter { it.callee.name == "concat" }
+
+            assertTrue(result.values.isEmpty(), methodName)
+            assertEquals(1, calls.size, "$methodName: ${result.events}")
+            assertEquals(TsUnknownCallOutcome.PATH_STOPPED, calls.single().outcome, methodName)
+        }
+    }
+
+    @Test
+    fun `slice copy has independent own slots after allocation`() {
+        val result = analyze(
+            methodName = "sliceThenDelete",
+            denseInputs = listOf(listOf(1.0, 2.0, 3.0)),
+            options = copyOptions,
+        )
+
+        assertEquals(23.0, result.singleNumber())
+        assertTrue("ts.array.slice" in result.modelIds)
+        assertTrue(result.events.none { it.decision is TsUnknownCallDecision.ResidualFallback })
+    }
+
+    @Test
     fun `array models evaluate and ignore extra arguments`() {
         val cases = mapOf(
             "sliceIgnoresExtraString" to (12.0 to "ts.array.slice"),
@@ -157,13 +208,14 @@ class TsArrayMutationEtsIrModelTest {
     private fun analyze(
         methodName: String,
         denseInputs: List<List<Double>> = emptyList(),
+        options: UMachineOptions = machineOptions,
     ): AnalysisResult {
         val method = method(methodName)
         val observer = RecordingUnknownCallObserver()
 
         return TsMachine(
             scene = scene,
-            options = machineOptions,
+            options = options,
             tsOptions = TsOptions(),
             observer = observer,
         ).use { machine ->
@@ -242,6 +294,13 @@ class TsArrayMutationEtsIrModelTest {
             solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
+        )
+
+        val copyOptions = machineOptions.copy(
+            stepLimit = 3_500uL,
+            stopOnCoverage = 0,
+            timeout = 30.seconds,
+            solverTimeout = 1.seconds,
         )
     }
 }
