@@ -35,8 +35,14 @@ data class TsOptions(
     val eraseTypeAssertions: Boolean = false,
     /** CLASS coverage targets for wrapper entry points; null uses the entry points' declaring classes. */
     val classCoverageTargets: Set<EtsClassSignature>? = null,
+    /** Per native Map/Set iterator. Null preserves the ordinary live traversal. */
+    val maxCollectionIteratorYields: Int? = null,
 ) {
     init {
+        require(maxCollectionIteratorYields == null || maxCollectionIteratorYields >= 0) {
+            "The iterator yield limit must be non-negative"
+        }
+
         require(maxInputCollectionSize == null || maxInputCollectionSize in 1..MAX_MODELED_COLLECTION_ENTRIES) {
             "Input collection capacity must be between 1 and 16, or disabled"
         }
