@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>USVM и fast-check · Покрытие при разном числе примеров</title>
+<style>
+:root{color-scheme:light;--bg:#f3f4ef;--text:#122f34;--sub:#486269;--border:#d4dfdc;--p:#7851ad;--g:#007966}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1150px;margin:auto;padding:42px 28px 72px}
+header,section,.intro,.legend,.choices,.chart-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header{border-bottom:1px solid #c6d4ce;padding-bottom:14px}
+header span{font-size:12px;text-transform:uppercase;letter-spacing:.11em;font-weight:700}
+h1{font:normal clamp(31px,4.4vw,50px)/1.09 Georgia,serif;letter-spacing:-.035em;margin:27px 0 10px;max-width:830px}
+h2{font-size:21px;margin:5px 0;line-height:1.3}
+p{margin:5px 0 18px;max-width:920px;color:var(--sub)}
+select,input,button{font:inherit;color:var(--text);background:white;border-radius:7px;border:1px solid #b6cbc6;padding:7px 10px}
+select,button,input[type=range]{cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#e1f4eb;border-color:#007966}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #5182bb;outline-offset:3px}
+small,.caption{font-size:13px;color:var(--sub)}
+.panel{background:white;border:1px solid var(--border);border-radius:16px;margin:22px 0 16px;padding:23px}
+.controls{display:grid;grid-template-columns:160px 1fr;gap:22px;align-items:center}
+input[type=number]{width:100%;font-weight:650;font-size:18px}
+input[type=range]{width:100%;accent-color:#007966;padding:0}
+.choices,.legend{justify-content:flex-start;gap:8px}
+.choices{margin:11px 0 0}
+button{font-size:13px;white-space:nowrap}
+.totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:18px 0;margin:19px 0;gap:10px}
+.totals b{font-size:clamp(20px,3vw,30px);line-height:1.25;display:block}
+.g{color:var(--g)}.p{color:var(--p)}
+.legend{font-size:14px;color:var(--sub)}
+.legend b{margin-right:12px}
+#plot{width:100%;display:block;min-width:630px}
+.scroll{overflow:auto}
+#note{padding:14px 17px;border-left:3px solid #007966;background:#eaf5ef;max-width:none;margin:12px 0 0}
+#thresholds button{margin:3px 5px 3px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;text-align:right;white-space:nowrap}
+td,th{padding:9px 12px;border-bottom:1px solid var(--border)}
+th{font-weight:600;color:var(--sub);background:#f6f8f5}
+td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+tr:last-child td{border-bottom:none}
+footer{padding:7px 1px;font-size:14px}
+@media(max-width:700px){main{padding:16px 11px 30px}.panel{padding:14px}.controls{grid-template-columns:115px 1fr;gap:12px}.totals{grid-template-columns:1fr 1fr}select{max-width:100%}header{gap:8px}.chart-head{gap:7px}}
+</style>
+<main>
+<header><span>USVM &nbsp;/&nbsp; TypeScript &nbsp;·&nbsp; 806</span>
+<select id="scope" aria-label="Выборка">
+<option value="all">Обе серии вместе</option><option value="main">Основная серия</option><option value="extra">Дополнительная серия</option>
+<option value="hint">Только с активным HINT</option><option value="usable">Без тайм-аутов и сбоев</option><option value="representative">По одному из группы сходных функций</option>
+</select></header>
+<h1>Сколько примеров нужно fast-check, чтобы догнать гибрид?</h1>
+<p>Меняется только число примеров обычного fast-check. Гибрид G сохраняет результат исходного запуска с префиксом из 160 примеров и символьным поиском. Ось графика показывает число примеров, по ней нельзя оценить скорость.</p>
+<div class="panel">
+<section><h2>Примеров на один запуск fast-check</h2><small id="size"></small></section>
+<div class="controls">
+<input type="number" id="count" min="1" step="1" value="160" aria-label="Число примеров">
+<input type="range" id="scale" min="0" max="10000" value="0" aria-label="Число примеров по логарифмической шкале">
+</div>
+<div class="choices" id="preset"></div>
+<div class="totals" aria-live="polite">
+<div><small>Исходы fast-check</small><b id="p" class="p"></b><small id="prate"></small></div>
+<div><small>Исходы гибрида</small><b id="g" class="g"></b><small id="grate"></small></div>
+<div><small>Только у гибрида</small><b id="plus" class="g"></b><small id="win"></small></div>
+<div><small>Только у fast-check</small><b id="minus" class="p"></b><small id="lose"></small></div>
+</div>
+<div class="chart-head"><div class="legend"><b class="p">━ fast-check</b><b class="g">┄ Гибрид G</b></div>
+<select id="metric" aria-label="Показатель графика"><option value="coverage">Доля исходов if</option><option value="targets">Доля попаданий в цели</option></select></div>
+<div class="scroll"><svg viewBox="0 0 920 260" id="plot" role="img" aria-label="Покрытие в зависимости от числа примеров fast-check"></svg></div>
+<div class="caption">Число примеров на запуск · логарифмическая шкала. Ступенька означает первое наблюдение нового исхода или цели в одном из повторов.</div>
+<p id="note"></p>
+<div id="thresholds" class="choices"></div>
+</div>
+<div class="panel">
+<section><h2>Где расходится покрытие</h2><small id="different"></small></section>
+<p class="caption">В таблице только пары с разными наборами исходов. Последний столбец показывает, когда fast-check впервые собрал все исходы G в этой паре.</p>
+<div class="scroll"><table><thead><tr><th>Проект</th><th>Функция</th><th>Seed</th><th class="p">fast-check</th><th class="g">G</th><th>Только G</th><th>Только P</th><th>Все исходы G</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+<footer>
+<h2>Как читать данные</h2>
+<p>Каждый проект представлен одной функцией и тремя seed. Считаются два исхода каждого синтаксического if в этой функции. Целью служит заранее выбранный оператор. Безусловная цель clamp в долю попаданий не входит. Повторы одного проекта зависимы.</p>
+<p>Исключены пары, где хотя бы один режим символьного исполнения вернул UNSUPPORTED. SOLVER_UNKNOWN сохранён. Две серии различались отбором функций. В срезе сходных функций дополнительно объединены две реализации RGB → HSL. При выборе «Без тайм-аутов и сбоев» исключаются пары с TIMEOUT или ENGINE_FAILURE в любом символьном режиме.</p>
+<p>Для fast-check восстановлены первые появления исходов в исходных 18-секундных запусках. Правый край соответствует числу примеров, доступному во всех повторах выбранной группы. Повторные измерения с другими лимитами решателя сюда не входят.</p>
+</footer></main>
+<script>
+const data=__SERIES__;
+const el=id=>document.getElementById(id);
+const fmt=x=>x.toLocaleString('ru-RU');
+const pct=(x,d)=>(100*x/d).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' %';
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+function graph(s,n,v){
+  const target=el('metric').value==='targets', max=target?s.targets:s.denominator;
+  const score=p=>100*(target?p.targets:p.P)/max;
+  const goal=target?100:100*v.G/max, floor=Math.max(0,Math.floor(Math.min(score(s.curve[0]),goal)/10)*10-10);
+  const x=t=>59+823*Math.log(t)/Math.log(s.maximum);
+  const y=p=>213-186*(p-floor)/(100-floor);
+  let html='';
+  const line=(x1,y1,x2,y2,color,dash='')=>'<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+color+'" stroke-dasharray="'+dash+'"/>';
+  const label=(px,py,txt,align='middle')=>'<text x="'+px+'" y="'+py+'" font-size="13" fill="#486269" text-anchor="'+align+'">'+txt+'</text>';
+  for(let a=floor;a<=100;a+=10){
+    html+=line(59,y(a),882,y(a),'#e0e7e6')+label(50,y(a)+4,a+' %','end');
+  }
+  for(let i=1;i<=s.maximum;i*=10){
+    html+=line(x(i),25,x(i),214,'#e0e7e6','3 4')+label(x(i),237,fmt(i));
+  }
+  let path='M59 '+y(score(s.curve[0]));
+  for(const p of s.curve)path+=' H'+x(p.inputs)+' V'+y(score(p));
+  html+='<path d="'+path+'" fill="none" stroke="#7851ad" stroke-width="2.8"/>';
+  html+='<path d="M59 '+y(goal)+' H882" fill="none" stroke="#007966" stroke-dasharray="6 5" stroke-width="2.4"/>';
+  html+=line(x(n),20,x(n),214,'#183735')+label(Math.max(80,Math.min(862,x(n))),15,fmt(n));
+  html+='<circle cx="'+x(n)+'" cy="'+y(score(v))+'" r="5.5" fill="#7851ad" stroke="white" stroke-width="1.7"/>';
+  el('plot').innerHTML=html;
+}
+function choice(number,label,on){return '<button data-n="'+number+'" aria-pressed="'+(number===on)+'">'+label+'</button>';}
+function draw(value){
+  const k=el('scope').value,s=data.scopes[k],n=Math.max(1,Math.min(s.maximum,Math.round(value)||1));
+  el('count').value=n;el('count').max=s.maximum;
+  el('scale').value=Math.round(10000*Math.log(n)/Math.log(s.maximum));
+  const v=s.curve.findLast(p=>p.inputs<=n);
+  const text=(id,t)=>{el(id).textContent=t;};
+  text('size','Проектов — '+s.projects+' · пар — '+s.n);
+  for(const mode of ['P','G']){
+    const name=mode.toLowerCase();
+    text(name,fmt(v[mode])+' / '+fmt(s.denominator));
+    text(name+'rate',pct(v[mode],s.denominator));
+  }
+  text('plus',v.gained);text('minus',v.missed);
+  text('win','G впереди в '+v.wins+' из '+s.n+' пар');
+  text('lose','P впереди в '+v.losses+' из '+s.n+' пар');
+  el('preset').innerHTML=[100,160,1000,10000,100000,1000000,s.maximum].map(t=>choice(t,fmt(t),n)).join('');
+  el('thresholds').innerHTML=[[s.matchCount,'Сравнять сумму'],[s.allTargets,'Все цели'],[s.fullSet,'Все исходы G']].map(([t,s])=>choice(t,s+' · '+fmt(t),n)).join('');
+  graph(s,n,v);
+  let msg='В цели fast-check попал в '+v.targets+' из '+s.targets+' повторов, гибрид — в '+s.targets+' из '+s.targets+'. ';
+  if(v.P===v.G && v.gained)msg+='Суммы равны, но различаются сами исходы.';
+  else if(!v.gained)msg+='В каждом повторе fast-check уже покрыл все исходы гибрида.';
+  else msg+='Чтобы собрать все исходы гибрида в каждой паре, fast-check понадобилось до '+fmt(s.fullSet)+' примеров на запуск.';
+  text('note',msg);
+  const rows=[];
+  for(const r of data.observations){
+    if(!(k==='all'||k===r.cohort||r[k]===true))continue;
+    const gain=r.common.filter(i=>i>n).length,miss=r.directOnly.filter(i=>i<=n).length;
+    if(gain||miss)rows.push({r,gain,miss,last:Math.max(...r.common)});
+  }
+  rows.sort((a,b)=>b.last-a.last||a.r.project.localeCompare(b.r.project));
+  text('different','Пар с различиями · '+rows.length);
+  el('rows').innerHTML=rows.map(({r,gain,miss,last})=>'<tr><td>'+esc(r.project)+'</td><td>'+esc(r.function)+'</td><td>'+r.seed+'</td><td>'+ (r.common.length-gain+miss)+'</td><td>'+r.common.length+'</td><td class="g">'+gain+'</td><td class="p">'+miss+'</td><td>'+fmt(last)+'</td></tr>').join('')||'<tr><td colspan="8">Наборы исходов совпали во всех парах.</td></tr>';
+  return v;
+}
+for(const id of ['scope','metric','count'])el(id).addEventListener('change',()=>draw(+el('count').value));
+for(const id of ['preset','thresholds'])el(id).addEventListener('click',e=>{if(e.target.dataset.n)draw(+e.target.dataset.n);});
+el('scale').addEventListener('input',()=>draw(data.scopes[el('scope').value].maximum**(+el('scale').value/10000)));
+draw(160);
+</script>
+</html>
