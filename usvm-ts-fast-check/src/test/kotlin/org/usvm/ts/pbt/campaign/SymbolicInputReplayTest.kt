@@ -52,6 +52,8 @@ class SymbolicInputReplayTest {
         val restored = PropertyCampaignArtifact.read(path)
 
         assertNull(restored.result.concrete)
+        assertNull(restored.result.pbtReceivedAtMillis)
+        assertNull(restored.result.confirmationFinishedAtMillis)
         assertEquals(UsvmPropertySearchStatus.NO_VIOLATION_REACHED, restored.result.symbolic?.status)
         val replays = restored.result.symbolicInputReplays
         assertTrue(replays.size >= 2, restored.toString())
@@ -65,6 +67,10 @@ class SymbolicInputReplayTest {
         assertFalse(restored.result.confirmedViolation)
 
         val first = replays.first()
+        val finished = assertNotNull(first.nativeValidationFinishedAtMillis)
+        assertTrue(finished in 0L..restored.result.elapsedMillis)
+        assertEquals(first.recordedAtMillis, finished)
+
         val other = first.copy(candidate = first.candidate.copy(propertyId = PropertyId(value = "other.property")))
         assertFailsWith<IllegalArgumentException> {
             artifact.copy(result = artifact.result.copy(symbolicInputReplays = listOf(other)))
@@ -87,6 +93,8 @@ class SymbolicInputReplayTest {
         )
 
         assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, artifact.result.symbolic?.status)
+        val finished = assertNotNull(artifact.result.confirmationFinishedAtMillis)
+        assertTrue(finished in 0L..artifact.result.elapsedMillis)
         val rawFaults = artifact.result.symbolicInputReplays.filter { it.replay.outcome == WitnessOracleOutcome.FALSE }
         assertTrue(rawFaults.isNotEmpty(), artifact.toString())
         assertTrue(rawFaults.all { it.admittedCoverage == null })
@@ -349,9 +357,23 @@ class SymbolicInputReplayTest {
         assertTrue(collector.replays.size <= 1)
     }
 
+    @Test
+    fun `local rejection has a record time but no native completion time`() {
+        writePredicate("export function holds(value: number): boolean { return value === value; }")
+        val collector = collector(elapsedCampaignMillis = { 25L })
+
+        collector.collect(listOf(completion(value = 101.0)))
+
+        val record = collector.replays.single()
+        assertEquals(WitnessReplayStatus.DOMAIN_REJECTED.name, record.replay.diagnostic)
+        assertEquals(25L, record.recordedAtMillis)
+        assertNull(record.nativeValidationFinishedAtMillis)
+    }
+
     private fun collector(
         deadline: WitnessReplayDeadline = WitnessReplayDeadline(timeoutMillis = 30_000),
         validationReserveMillis: Long = 0,
+        elapsedCampaignMillis: () -> Long? = { null },
     ): SymbolicInputReplayCollector {
         val property = property(exportName = "holds").copy(
             predicate = TypeScriptEntryPoint(module = "predicate.ts", exportName = "holds"),
@@ -371,6 +393,7 @@ class SymbolicInputReplayTest {
             deadline = deadline,
             validationReserveMillis = validationReserveMillis,
             limit = 8,
+            elapsedCampaignMillis = elapsedCampaignMillis,
         )
     }
 

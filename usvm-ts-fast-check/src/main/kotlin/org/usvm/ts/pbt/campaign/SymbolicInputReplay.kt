@@ -41,6 +41,8 @@ data class SymbolicInputReplay(
     val reusedConfirmation: Boolean = false,
     /** Monotonic campaign time when the receipt became available, including the PBT prefix and search. */
     val recordedAtMillis: Long? = null,
+    /** Campaign offset of a native receipt. Local failures and transport timeouts have no Node result. */
+    val nativeValidationFinishedAtMillis: Long? = null,
 ) {
     /** Only an admitted, repeatable, fresh and timely native receipt contributes coverage. */
     val admittedCoverage: PropertyCoverageArtifact?
@@ -147,7 +149,11 @@ internal class SymbolicInputReplayCollector(
         }
     }
 
-    fun reuseConfirmation(confirmation: WitnessEvidenceDelta, inputs: List<UsvmCompletedInput>) {
+    fun reuseConfirmation(
+        confirmation: WitnessEvidenceDelta,
+        inputs: List<UsvmCompletedInput>,
+        finishedAtMillis: Long? = null,
+    ) {
         if (identity == null || deadline.remainingMillis() <= 0) return
         if (confirmation.status != WitnessReplayStatus.CONFIRMED_PROPERTY_VIOLATION) return
 
@@ -183,6 +189,7 @@ internal class SymbolicInputReplayCollector(
             completedWithinDeadline = true,
             reusedConfirmation = true,
             recordedAtMillis = elapsedCampaignMillis(),
+            nativeValidationFinishedAtMillis = finishedAtMillis.takeIf { native.runtimeVersion != null },
         )
     }
 
@@ -308,6 +315,7 @@ internal class SymbolicInputReplayCollector(
         val started = TimeSource.Monotonic.markNow()
         val operationDeadline = WitnessReplayDeadline(timeoutMillis = remaining)
         val native = invoke(candidate, operationDeadline)
+        val recordedAtMillis = elapsedCampaignMillis()
         val nativeCoverage = native.coverage
         val fresh = identity == null || nativeCoverage == null || nativeCoverage.identity == identity
         val record = SymbolicInputReplay(
@@ -318,7 +326,8 @@ internal class SymbolicInputReplayCollector(
                 native.copy(diagnostic = listOfNotNull(native.diagnostic, "coverage.source.stale").joinToString("; "))
             },
             elapsedMillis = started.elapsedNow().inWholeMilliseconds,
-            recordedAtMillis = elapsedCampaignMillis(),
+            recordedAtMillis = recordedAtMillis,
+            nativeValidationFinishedAtMillis = recordedAtMillis.takeIf { native.runtimeVersion != null },
             completedWithinDeadline = deadline.remainingMillis() > reserveMillis,
         )
         if (provenance == GOAL_CROSSING_PROVENANCE) {

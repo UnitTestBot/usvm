@@ -69,6 +69,10 @@ data class PropertyCampaignResult(
     val symbolicGoalReplays: List<SymbolicInputReplay> = emptyList(),
     /** Null for the original eager policy. Each entry indexes the retained symbolic and native records. */
     val nativeReplayQueue: List<NativeReplayEntry>? = null,
+    /** Monotonic campaign offset when the PBT phase returned a result, absent for skipped or failed attempts. */
+    val pbtReceivedAtMillis: Long? = null,
+    /** Monotonic campaign offset when canonical confirmation returned, regardless of its verdict. */
+    val confirmationFinishedAtMillis: Long? = null,
 ) {
     val confirmedViolation: Boolean
         get() = concrete?.failure?.kind == PropertyFailureKind.PROPERTY ||
@@ -151,6 +155,8 @@ class PropertyCampaignRunner(
         }
 
         val startedAt = System.nanoTime()
+        fun elapsedMillis(): Long = (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND
+
         val timeoutMillis = campaignTimeoutMillis(configuration, externalDeadlineEpochMillis, publicationReserveMillis)
         val deadline = if (timeoutMillis > 0) WitnessReplayDeadline(timeoutMillis = timeoutMillis) else null
         requireValid(validatePropertyDefinition(property))
@@ -160,8 +166,10 @@ class PropertyCampaignRunner(
         var metadata: PropertyCampaignMetadata? = null
         var phase = PropertyCampaignPhase.PREPARATION
         var concrete: PropertyRunResult? = null
+        var pbtReceivedAtMillis: Long? = null
         var symbolic: UsvmPropertySearchResult? = null
         var confirmation: WitnessEvidenceDelta? = null
+        var confirmationFinishedAtMillis: Long? = null
         var inputReplays: SymbolicInputReplayCollector? = null
 
         fun result(
@@ -188,7 +196,9 @@ class PropertyCampaignRunner(
                 nativeReplayQueue = if (prioritizeNativeReplay) inputReplays?.queue.orEmpty() else null,
                 stop = stop,
                 stoppedAt = phase.takeUnless { stop == PropertyCampaignStop.COMPLETED },
-                elapsedMillis = (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND,
+                elapsedMillis = elapsedMillis(),
+                pbtReceivedAtMillis = pbtReceivedAtMillis,
+                confirmationFinishedAtMillis = confirmationFinishedAtMillis,
                 diagnostic = listOfNotNull(phaseDiagnostic, diagnostic).distinct()
                     .joinToString(separator = "; ").takeIf(String::isNotEmpty),
             ),
@@ -215,6 +225,8 @@ class PropertyCampaignRunner(
                 phase = PropertyCampaignPhase.PBT
                 val generation = generate(property, backend, usedConfiguration, deadline, pbtAllocationMillis)
                 concrete = generation.getOrNull()
+                if (concrete != null) pbtReceivedAtMillis = elapsedMillis()
+
                 phaseDiagnostic = generation.exceptionOrNull()?.let { error ->
                     "PBT allocation expired: ${error.message}"
                 }
@@ -251,7 +263,7 @@ class PropertyCampaignRunner(
                     } else {
                         null
                     },
-                    elapsedCampaignMillis = { (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND },
+                    elapsedCampaignMillis = ::elapsedMillis,
                 )
             }
             symbolic = search(
@@ -286,8 +298,13 @@ class PropertyCampaignRunner(
                     backend, property, symbolic, inputReplays?.sources ?: sources, usedConfiguration, deadline,
                     validationReserveMillis, shrinkWitness,
                 )
+                confirmationFinishedAtMillis = elapsedMillis()
                 if (prioritizeNativeReplay) {
-                    inputReplays?.reuseConfirmation(confirmation, symbolic.completedInputs)
+                    inputReplays?.reuseConfirmation(
+                        confirmation = confirmation,
+                        inputs = symbolic.completedInputs,
+                        finishedAtMillis = confirmationFinishedAtMillis,
+                    )
                 }
             }
             inputReplays?.collectCrossedGoals(symbolic.edgeGuidance, symbolic.completedInputs)
