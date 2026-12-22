@@ -194,9 +194,15 @@ class CallFallbackBaselineTest {
     }
 
     @Test
-    fun `native Boolean conversion is an unresolved pointer call that prunes the state`() {
-        assertPointerCall("booleanConverterPrunes")
-        assertFalse(reachesReturn("booleanConverterPrunes"))
+    fun `native Boolean conversion reaches the return without a pointer call`() {
+        val methodName = "booleanConverterUsesTruthiness"
+        val body = method(fullScene, methodName).cfg.stmts
+
+        val hasPointerCall = body.any { it.callExpr is EtsPtrCallExpr }
+        val reachesExpectedReturn = reachesReturn(methodName)
+
+        assertFalse(hasPointerCall)
+        assertTrue(reachesExpectedReturn)
     }
 
     @Test
