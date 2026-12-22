@@ -27,10 +27,32 @@ val toolStatus = providers.exec {
     commandLine("git", "status", "--porcelain", "--untracked-files=all")
 }.standardOutput.asText.map(String::trim)
 
+val localJacodb = if (providers.gradleProperty("useLocalJacodb").isPresent) {
+    gradle.includedBuilds.single { it.projectDir.resolve("jacodb-ets").isDirectory }
+} else {
+    null
+}
+val bundledFrontendRevision = if (localJacodb == null) {
+    providers.provider { "bundled:${Versions.jacodb}" }
+} else {
+    val localRevision = providers.exec {
+        workingDir(localJacodb.projectDir)
+        commandLine("git", "rev-parse", "HEAD")
+    }.standardOutput.asText.map(String::trim)
+    val localStatus = providers.exec {
+        workingDir(localJacodb.projectDir)
+        commandLine("git", "status", "--porcelain", "--untracked-files=all")
+    }.standardOutput.asText.map(String::trim)
+    localRevision.zip(localStatus) { revision, status ->
+        val revisionSuffix = if (status.isBlank()) "" else "-dirty"
+        "bundled:$revision$revisionSuffix"
+    }
+}
+
 val generateBuildMetadata = tasks.register("generateBuildMetadata") {
     inputs.property("toolRevision", toolRevision)
     inputs.property("toolStatus", toolStatus)
-    inputs.property("jacodbVersion", Versions.jacodb)
+    inputs.property("nativeFrontendRevision", bundledFrontendRevision)
     outputs.dir(generatedBuildMetadataDirectory)
 
     doLast {
@@ -42,7 +64,7 @@ val generateBuildMetadata = tasks.register("generateBuildMetadata") {
         metadataFile.parentFile.mkdirs()
         metadataFile.writeText(
             "tool.revision=$buildIdentity\n" +
-                "native.frontend.revision=bundled:${Versions.jacodb}\n",
+                "native.frontend.revision=${bundledFrontendRevision.get()}\n",
             Charsets.UTF_8,
         )
     }

@@ -8,13 +8,18 @@ import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
 import org.usvm.machine.TsAnalysisStopReason
+import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsMachine
+import org.usvm.machine.TsMachineAnalysisResult
 import org.usvm.machine.TsOptions
+import org.usvm.machine.TsRuntimeFeatureLimitationEvent
+import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.util.TsMethodTestRunner
 import org.usvm.util.assertNodeReplay
 import org.usvm.util.getResourcePath
 import java.nio.file.Path
 import kotlin.io.path.readText
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -66,8 +71,21 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
     }
 
     @Test
-    fun `symbol access is explicit unsupported instead of returning the string method result`() {
-        assertUnsupported("symbolMethod", reason = null)
+    fun `custom Symbol iterator reports a runtime limitation without returning the string method result`() {
+        val reasons = mutableListOf<TsRuntimeFeatureLimitationReason>()
+        val observer = object : TsInterpreterObserver {
+            override fun onRuntimeFeatureLimitation(event: TsRuntimeFeatureLimitationEvent) {
+                reasons += event.reason
+            }
+        }
+
+        val result = analyze(methodName = "symbolMethod", observer = observer)
+
+        assertEquals(TsAnalysisStopReason.EXHAUSTED, result.stopReason)
+        assertTrue(result.states.isEmpty())
+        assertFalse(result.engineFailed)
+        assertFalse(result.unsupportedCall)
+        assertEquals(listOf(TsRuntimeFeatureLimitationReason.ARRAY_ITERATOR_UNSUPPORTED), reasons)
     }
 
     @Test
@@ -84,10 +102,12 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
         )
     }
 
-    private fun assertUnsupported(methodName: String, reason: String?) {
+    private fun analyze(methodName: String, observer: TsInterpreterObserver? = null): TsMachineAnalysisResult {
         val method = getMethod(methodName, className = "ComputedClassMembers")
-        val result = TsMachine(
+
+        return TsMachine(
             scene = scene,
+            observer = observer,
             options = UMachineOptions(
                 solverType = SolverType.YICES,
                 stateCollectionStrategy = StateCollectionStrategy.ALL,
@@ -96,14 +116,15 @@ class ComputedClassMembersTest : TsMethodTestRunner() {
             ),
             tsOptions = TsOptions(),
         ).use { machine -> machine.analyzeWithMetadata(methods = listOf(method)) }
+    }
+
+    private fun assertUnsupported(methodName: String, reason: String) {
+        val result = analyze(methodName)
 
         assertTrue(result.stopReason == TsAnalysisStopReason.EXHAUSTED, "$methodName: ${result.stopReason}")
         assertTrue(result.states.isEmpty(), methodName)
         assertFalse(result.engineFailed, methodName)
-        assertTrue(result.unsupportedPaths.isNotEmpty(), "$methodName: $result")
-        if (reason != null) {
-            assertTrue(result.unsupportedPaths.any { reason in it }, "$methodName: ${result.unsupportedPaths}")
-        }
+        assertTrue(result.unsupportedPaths.any { reason in it }, "$methodName: ${result.unsupportedPaths}")
     }
 
     private fun replay(assertions: String) {

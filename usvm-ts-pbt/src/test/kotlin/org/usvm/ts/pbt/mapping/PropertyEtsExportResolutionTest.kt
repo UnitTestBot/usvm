@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
 
 class PropertyEtsExportResolutionTest {
     @Test
-    fun `exported arrow binds source input after its hidden builtin capture`() {
+    fun `ambient builtins leave the first input slot available to the exported arrow`() {
         val source = testResourcePath("/mapping/exports/CapturedBuiltinArrow.ts")
         val mapper = mapper(source)
 
@@ -34,17 +34,12 @@ class PropertyEtsExportResolutionTest {
         )
 
         assertEquals(EtsMappingStatus.EXACT, artifact.predicate.status)
-        val target = artifact.predicate.targets.single()
-        val lexicalEnvironment = assertNotNull(target.bindings.lexicalEnvironment)
-        val hiddenCapture = lexicalEnvironment.parameter
-        val captureType = hiddenCapture.type as EtsLexicalEnvType
-        val input = target.bindings.inputs.single()
-        assertEquals(expected = 0, actual = hiddenCapture.index)
-        assertEquals(expected = 1, actual = lexicalEnvironment.stackSlot)
-        assertEquals(listOf("Number", "Error"), captureType.closures.map { closure -> closure.name })
+        val bindings = artifact.predicate.targets.single().bindings
+        assertNull(bindings.lexicalEnvironment)
+        val input = bindings.inputs.single()
         assertEquals(expected = "value", actual = input.parameter.name)
-        assertEquals(expected = 1, actual = input.parameter.index)
-        assertEquals(expected = 2, actual = input.stackSlot)
+        assertEquals(expected = 0, actual = input.parameter.index)
+        assertEquals(expected = 1, actual = input.stackSlot)
     }
 
     @Test
@@ -61,12 +56,14 @@ class PropertyEtsExportResolutionTest {
         val lexicalEnvironment = assertNotNull(bindings.lexicalEnvironment)
         val captureType = lexicalEnvironment.parameter.type as EtsLexicalEnvType
         assertEquals(listOf("threshold"), captureType.closures.map { closure -> closure.name })
+        assertEquals(expected = 0, actual = lexicalEnvironment.parameter.index)
         assertEquals(expected = 1, actual = lexicalEnvironment.stackSlot)
+        assertEquals(expected = 1, actual = bindings.inputs.single().parameter.index)
         assertEquals(expected = 2, actual = bindings.inputs.single().stackSlot)
     }
 
     @Test
-    fun `captured expression arrow preserves multiple source inputs in order`() {
+    fun `an arrow using ambient builtins preserves multiple source inputs in order`() {
         val source = testResourcePath("/mapping/exports/CapturedBuiltinArrow.ts")
         val mapper = mapper(source)
         val manifest = manifest(
@@ -83,14 +80,14 @@ class PropertyEtsExportResolutionTest {
 
         assertEquals(EtsMappingStatus.EXACT, artifact.predicate.status)
         val bindings = artifact.predicate.targets.single().bindings
-        assertNotNull(bindings.lexicalEnvironment)
+        assertNull(bindings.lexicalEnvironment)
         assertEquals(listOf("first", "second"), bindings.inputs.map { input -> input.propertyInputName })
         assertEquals(listOf("left", "right"), bindings.inputs.map { input -> input.parameter.name })
-        assertEquals(listOf(2, 3), bindings.inputs.map { input -> input.stackSlot })
+        assertEquals(listOf(1, 2), bindings.inputs.map { input -> input.stackSlot })
     }
 
     @Test
-    fun `hidden builtin capture does not conceal unmatched source parameters`() {
+    fun `ambient builtins do not conceal unmatched source parameters`() {
         val source = testResourcePath("/mapping/exports/CapturedBuiltinArrow.ts")
         val mapper = mapper(source)
 

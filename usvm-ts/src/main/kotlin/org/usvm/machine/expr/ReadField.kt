@@ -447,7 +447,7 @@ internal fun TsExprResolver.handleStaticFieldRef(
     value.field.requireStringKey()
 
     if (value.field.name == "prototype") {
-        val constructor = classConstructorRef(value.field.enclosingClass)
+        val constructor = classConstructorRef(value.field.enclosingClass, scope)
         if (!ensureSupportedArrayPrototypeAccess(constructor, value.field.name)) return null
         ensureSupportedDatePrototypeAccess(constructor, value.field.name)
     }
