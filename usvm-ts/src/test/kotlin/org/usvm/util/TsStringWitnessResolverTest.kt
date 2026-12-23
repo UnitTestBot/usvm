@@ -3,8 +3,6 @@ package org.usvm.util
 import org.jacodb.ets.model.EtsScene
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
 import org.usvm.machine.TsMachine
@@ -28,8 +26,6 @@ class TsStringWitnessResolverTest : TsMethodTestRunner() {
     fun `string inferred from any has replayable length witnesses`() {
         val method = getMethod(methodName = "anyStringLength", className = "SymbolicStringInput")
         val machineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
         )

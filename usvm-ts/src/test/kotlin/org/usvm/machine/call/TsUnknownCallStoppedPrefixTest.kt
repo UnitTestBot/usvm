@@ -7,8 +7,6 @@ import org.jacodb.ets.model.EtsType
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.junit.jupiter.api.Test
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UBoolExpr
 import org.usvm.UMachineOptions
@@ -344,14 +342,12 @@ class TsUnknownCallStoppedPrefixTest {
             TsUnknownCallModelCatalog(models.toList())
 
         val allStatesMachineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             exceptionsPropagation = true,
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             stopOnCoverage = 0,
             stopOnTargetsReached = false,
             timeout = Duration.INFINITE,
             stepsFromLastCovered = 3_500L,
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
         )

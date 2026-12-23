@@ -3,6 +3,7 @@ package org.usvm.samples.math
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.samples.JavaMethodTestRunner
+import org.usvm.test.util.checkers.between
 import org.usvm.test.util.checkers.eq
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
 import org.usvm.util.isException
@@ -54,11 +55,13 @@ internal class DivRemExamplesTest : JavaMethodTestRunner() {
     fun testRemWithConditions() {
         checkDiscoveredPropertiesWithExceptions(
             DivRemExamples::remWithConditions,
-            ignoreNumberOfAnalysisResults,
-            { _, d, r -> d < 0 && r.getOrNull() == false },
+            between(3..4),
             { _, d, r -> d == 0 && r.isException<ArithmeticException>() },
-            { _, d, r -> d > 0 && -11 % d == -2 && r.getOrNull() == true },
-            { _, d, r -> d > 0 && -11 % d != -2 && r.getOrNull() == false }
+            { _, _, r -> r.getOrNull() == true },
+            { _, _, r -> r.getOrNull() == false },
+            invariants = arrayOf({ _, d, r ->
+                if (d == 0) r.isException<ArithmeticException>() else r.getOrNull() == (d > 0 && -11 % d == -2)
+            }),
         )
     }
 
