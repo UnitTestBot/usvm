@@ -28,12 +28,54 @@ import org.usvm.ts.pbt.model.TypeScriptEntryPoint
 import org.usvm.ts.pbt.model.contains
 import org.usvm.ts.pbt.testResourcePath
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 
 class UsvmPropertySearcherTest {
+    @Test
+    fun `reports an unimplemented cast even when another path succeeds`() {
+        val domain = IntegerDomain(min = 0, max = 1)
+        val mixed = manifest(predicateExport = "mixedCastProperty", domain = domain)
+        val failed = manifest(predicateExport = "failedCastProperty", domain = domain)
+
+        val results = listOf(searchWithCasts(mixed), searchWithCasts(failed))
+
+        for (result in results) {
+            assertEquals(UsvmPropertySearchStatus.ENGINE_FAILURE, result.status)
+            assertNull(result.target)
+            assertNull(result.inputs)
+
+            val failure = result.diagnostics.single { it.code == "usvm.engine.failure" }
+            assertTrue("NotImplementedError" in failure.message, failure.message)
+            assertTrue("failedCastProperty" in failure.message, failure.message)
+            assertTrue("EtsCastExpr" in failure.message, failure.message)
+            assertTrue(failure.path.startsWith("UsvmPropertySearchFixture.ts:"), failure.path)
+        }
+    }
+
+    @Test
+    fun `retains a violation candidate alongside a failed cast`() {
+        val manifest = manifest(predicateExport = "violatedCastProperty", domain = IntegerDomain(min = 0, max = 1))
+
+        val result = searchWithCasts(manifest)
+
+        assertEquals(UsvmPropertySearchStatus.ENGINE_FAILURE, result.status)
+        assertEquals(UsvmPropertyViolationTarget.PREDICATE_FALSE, result.target)
+        assertEquals(listOf(JsConcreteValue.number(0.0)), result.inputs)
+    }
+
+    @Test
+    fun `fail fast propagates the original unimplemented cast`() {
+        val manifest = manifest(predicateExport = "failedCastProperty")
+
+        assertFailsWith<NotImplementedError> {
+            searchWithCasts(manifest, failFast = true)
+        }
+    }
+
     @Test
     fun `reports when no violation is reachable`() {
         val manifest = manifest(predicateExport = "validProperty")
@@ -340,7 +382,20 @@ class UsvmPropertySearcherTest {
         assertEquals(UsvmPropertySearchStatus.TIMEOUT, result.status)
     }
 
-    private fun search(manifest: PropertyManifest): UsvmPropertySearchResult = searcher.search(
+    private fun searchWithCasts(manifest: PropertyManifest, failFast: Boolean = false): UsvmPropertySearchResult {
+        val castSearcher = UsvmPropertySearcher(
+            scene,
+            machineOptions = UMachineOptions(solverType = SolverType.YICES, throwExceptionOnStepFailure = failFast),
+            tsOptions = TsOptions(eraseTypeAssertions = false),
+        )
+
+        return search(manifest, castSearcher)
+    }
+
+    private fun search(
+        manifest: PropertyManifest,
+        engine: UsvmPropertySearcher = searcher,
+    ): UsvmPropertySearchResult = engine.search(
         manifest = manifest,
         mapping = mapper.map(manifest),
         concreteCapability = ProjectionCapability(level = ProjectionLevel.EXACT),

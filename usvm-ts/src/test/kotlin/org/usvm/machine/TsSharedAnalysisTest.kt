@@ -19,6 +19,7 @@ import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.util.getResourcePath
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 
@@ -109,8 +110,10 @@ class TsSharedAnalysisTest {
             val recovered = machine.analyzeWithMetadata(methods = listOf(method("success")))
 
             assertTrue(failed.engineFailed)
+            assertEquals(IllegalStateException::class.java.name, failed.firstStepFailure?.errorType)
             assertTrue(failed.states.isEmpty())
             assertFalse(recovered.engineFailed)
+            assertNull(recovered.firstStepFailure)
             assertEquals(1, recovered.states.size)
         }
     }

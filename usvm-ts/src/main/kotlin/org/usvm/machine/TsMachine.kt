@@ -65,6 +65,9 @@ data class TsAnalysisResult(
     val infeasibleEntryPoints: List<String> = emptyList(),
 )
 
+/** The interpreter operation that failed, without retaining a thrown exception or stack trace. */
+data class TsStepFailure(val errorType: String, val statement: EtsStmt)
+
 /** Terminal states and failure metadata for one TypeScript analysis. */
 data class TsMachineAnalysisResult(
     val states: List<TsState>,
@@ -75,6 +78,8 @@ data class TsMachineAnalysisResult(
     val unsupportedPaths: List<String>,
     /** Entry signatures whose initial constraints were UNSAT, distinct from unsupported inputs. */
     val infeasibleEntryPoints: List<String> = emptyList(),
+    /** First failed interpreter step in this analysis, even when another path completed. */
+    val firstStepFailure: TsStepFailure? = null,
 ) {
     /** Includes execution bounds and unsupported entry inputs retained in [unsupportedPaths]. */
     val runtimeLimited: Boolean get() = unsupportedPaths.isNotEmpty()
@@ -341,9 +346,10 @@ class TsMachine(
             stopReason = stopReason,
             timedOut = timedOut,
             unsupportedCall = failureTrackingUnknownCallObserver.pathStopped,
-            engineFailed = interpreter.stepFailed,
+            engineFailed = interpreter.firstStepFailure != null,
             unsupportedPaths = unsupportedPaths.toList(),
             infeasibleEntryPoints = infeasibleEntryPoints,
+            firstStepFailure = interpreter.firstStepFailure,
         )
     }
 
