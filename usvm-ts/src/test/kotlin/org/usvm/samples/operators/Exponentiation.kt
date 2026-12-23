@@ -261,6 +261,25 @@ class Exponentiation : TsMethodTestRunner() {
     }
 
     @Test
+    fun `constant integral powers of two retain native values at binary64 limits`() {
+        val methodName = "constantBinaryPower"
+        val tests = analyze(methodName)
+        val actual = tests.map { test -> assertIs<TsTestValue.TsNumber>(test.returnValue).number }.toSet()
+
+        val expected = setOf(
+            34_359_738_368.0,
+            4_398_046_511_104.0,
+            64.0,
+            Double.MIN_VALUE,
+            0.0,
+            Double.POSITIVE_INFINITY,
+        )
+
+        assertEquals(expected, actual)
+        replay(methodName, tests)
+    }
+
+    @Test
     fun `unsupported powers remain visible in ordinary analysis outcome`() {
         val cases = mapOf(
             "unsupportedFractional" to "Number exponentiation with exponent 1.5",

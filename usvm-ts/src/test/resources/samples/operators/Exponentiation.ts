@@ -25,6 +25,15 @@ class Exponentiation {
         return 9 ** 0.5;
     }
 
+    constantBinaryPower(which: number): number {
+        if (which === 0) return 2 ** 35;
+        if (which === 1) return 2 ** 42;
+        if (which === 2) return 4 ** 3;
+        if (which === 3) return 2 ** -1074;
+        if (which === 4) return 2 ** -1075;
+        return 2 ** 1024;
+    }
+
     unmodeledConcreteFractional(): number {
         return 0.1 ** 0.7;
     }

@@ -6,6 +6,7 @@ import org.usvm.UExpr
 import org.usvm.isFalse
 import org.usvm.machine.TsContext
 import org.usvm.machine.interpreter.TsStepScope
+import kotlin.math.floor
 
 private const val SQUARE_ROOT_EXPONENT = 0.5
 
@@ -15,6 +16,13 @@ fun TsContext.mkNumberExponentiationExpr(
     exponent: UExpr<KFp64Sort>,
     scope: TsStepScope,
 ): UExpr<KFp64Sort>? {
+    val concreteBase = (base as? KFp64Value)?.value
+    val concreteExponent = (exponent as? KFp64Value)?.value
+    if (concreteBase != null && concreteExponent != null) {
+        val exactPower = exactBinaryPower(base = concreteBase, exponent = concreteExponent)
+        if (exactPower != null) return mkFp64(value = exactPower)
+    }
+
     val zero = mkFp64(value = 0.0)
     val one = mkFp64(value = 1.0)
     val two = mkFp64(value = 2.0)
@@ -39,7 +47,6 @@ fun TsContext.mkNumberExponentiationExpr(
         isZeroReciprocal,
         isIndeterminateUnitPower,
     )
-    val concreteExponent = (exponent as? KFp64Value)?.value
     val unsupportedReason = "Number exponentiation with exponent ${concreteExponent ?: exponent} is not modeled"
     if (supported.isFalse) {
         throw UnsupportedOperationException(unsupportedReason)
@@ -66,6 +73,22 @@ fun TsContext.mkNumberExponentiationExpr(
     val nonZeroPower = mkIte(isOneExponent, base, squareOrFractionalPower)
 
     return mkIte(isZeroExponent, one, nonZeroPower)
+}
+
+private fun exactBinaryPower(base: Double, exponent: Double): Double? {
+    if (!exponent.isFinite() || exponent != floor(exponent)) return null
+
+    val baseExponent = Math.getExponent(base)
+    // The exponent of a normal power of two fully determines its binary64 value.
+    val isNormalPowerOfTwo = base.isFinite() &&
+        baseExponent >= java.lang.Double.MIN_EXPONENT &&
+        base == Math.scalb(1.0, baseExponent)
+    if (!isNormalPowerOfTwo) return null
+
+    // Scaling from one gives exact normal and subnormal results and rounds at the binary64 limits.
+    // Double-to-Int saturation is harmless here: out-of-range scales already round to zero or infinity.
+    val scale = (baseExponent * exponent).toInt()
+    return Math.scalb(1.0, scale)
 }
 
 private fun TsContext.mkNumberSquareRootExpr(base: UExpr<KFp64Sort>): UExpr<KFp64Sort> {
