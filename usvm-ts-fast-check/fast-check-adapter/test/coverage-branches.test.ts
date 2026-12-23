@@ -88,6 +88,34 @@ async function runGeneratedCoverage(source: string, options: {
   } };
 }
 
+interface RawFunction {
+  functionName: string;
+  ranges: { startOffset: number; endOffset: number }[];
+}
+
+async function changeRawFunctions(
+  raw: string,
+  scriptName: string,
+  change: (functions: RawFunction[]) => RawFunction[],
+): Promise<void> {
+  let scriptsChanged = 0;
+  for (const name of await readdir(raw)) {
+    if (!name.endsWith('.json')) continue;
+
+    const reportPath = path.join(raw, name);
+    const report = JSON.parse(await readFile(reportPath, 'utf8')) as {
+      result: { url: string; functions: RawFunction[] }[];
+    };
+    const subject = report.result.find(script => script.url.endsWith(`/${scriptName}`));
+    if (subject === undefined) continue;
+
+    subject.functions = change(subject.functions);
+    await writeFile(reportPath, JSON.stringify(report));
+    scriptsChanged += 1;
+  }
+  assert.equal(scriptsChanged, 1);
+}
+
 test('generated JavaScript maps only original ordered if arms across true, false, and mixed runs', async () => {
   for (const [calls, hits] of [
     ['subject(1);', [1, 0]],
@@ -285,6 +313,130 @@ ${calls}
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
     }
+  }
+});
+
+test('omitted methods and nested functions cannot borrow enclosing V8 counters', async () => {
+  const fixture = await runCoverage(`
+class Base {
+  unusedMethod(value: number): number {
+    let result = 0;
+    if (value > 0) { result = 1; } else { result = -1; }
+    return result;
+  }
+}
+class Subject extends Base {
+  run(value: number): number {
+    function unusedNested(value: number): number {
+      let result = 0;
+      if (value > 0) { result = 1; } else { result = -1; }
+      return result;
+    }
+    if (value > 0) { return 1; } else { return 0; }
+  }
+}
+const subject = new Subject();
+subject.run(1);
+subject.run(-1);
+`);
+
+  try {
+    // Admitted snapshots can omit uninvoked functions entirely. Reproduce that
+    // raw report shape independently of the Node release and its lazy parsing.
+    await changeRawFunctions(fixture.raw, 'subject.ts', functions => functions.filter(fn =>
+      fn.functionName !== 'unusedMethod' && fn.functionName !== 'unusedNested'));
+
+    const report = await convertV8IfBranches(fixture.raw, [fixture.root]);
+
+    assert.deepEqual(report.files[0]?.branches.map(branch => ({
+      line: branch.location.start.line,
+      hits: branch.arms.map(arm => arm.hits),
+    })), [{ line: 16, hits: [1, 1] }]);
+    assert.deepEqual(report.diagnostics.map(entry => entry.code),
+      ['coverage.branch.ambiguous', 'coverage.branch.ambiguous']);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('a conserving set of enclosing counters is ambiguous without its own function range', async () => {
+  const fixture = await runGeneratedCoverage(`
+export function owner(): number {
+  function inner(value: number): number {
+    if (value > 0) { return 1; } else { return 2; }
+  }
+  return inner(1);
+}
+owner();
+`);
+
+  try {
+    await changeRawFunctions(fixture.raw, 'subject.mjs', functions => {
+      const inner = functions.find(fn => fn.functionName === 'inner');
+      const owner = functions.find(fn => fn.functionName === 'owner');
+      assert.ok(inner && owner);
+      assert.ok(inner.ranges.length > 1);
+      const enclosing = { ...owner, ranges: [...owner.ranges, ...inner.ranges.slice(1)] };
+      return functions.filter(fn => fn !== inner).map(fn => fn === owner ? enclosing : fn);
+    });
+
+    const roots = [path.dirname(fixture.identity.originalPath)];
+    const report = await convertV8IfBranches(fixture.raw, roots, fixture.identity);
+
+    assert.deepEqual(report.files[0]?.branches ?? [], []);
+    assert.deepEqual(report.diagnostics.map(entry => entry.code), ['coverage.branch.ambiguous']);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('several static blocks retain their own arm counts across overlapping class initializers', async () => {
+  const fixture = await runGeneratedCoverage(`
+let count = 0;
+export class Subject {
+  static {
+    if (count === 0) { count += 1; } else { count += 2; }
+    class Inner {
+      static {
+        if (count === 1) { count += 3; } else { count += 7; }
+        count += 4;
+      }
+    }
+  }
+  run(value: number): number {
+    if (value > 0) { return 1; } else { return 0; }
+  }
+  static {
+    if (count === 0) { count += 5; } else { count += 6; }
+  }
+}
+new Subject().run(1);
+`);
+
+  try {
+    const roots = [path.dirname(fixture.identity.originalPath)];
+    const complete = await convertV8IfBranches(fixture.raw, roots, fixture.identity);
+
+    assert.deepEqual(complete.diagnostics, []);
+    assert.deepEqual(complete.files[0]?.branches.map(branch => branch.arms.map(arm => arm.hits)),
+      [[1, 0], [1, 0], [1, 0], [0, 1]]);
+
+    await changeRawFunctions(fixture.raw, 'subject.mjs', functions => {
+      const initializers = functions.filter(fn => fn.functionName === '<static_initializer>');
+      const starts = initializers.map(fn => fn.ranges[0]?.startOffset ?? -1);
+      assert.equal(starts.length, 2);
+
+      const nestedStart = Math.max(...starts);
+      return functions.filter(fn => fn.functionName !== '<static_initializer>' ||
+        fn.ranges[0]?.startOffset !== nestedStart);
+    });
+    const incomplete = await convertV8IfBranches(fixture.raw, roots, fixture.identity);
+
+    assert.deepEqual(incomplete.diagnostics.map(entry => entry.code), ['coverage.branch.ambiguous']);
+    assert.deepEqual(incomplete.files[0]?.branches.map(branch => branch.arms.map(arm => arm.hits)),
+      [[1, 0], [1, 0], [0, 1]]);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
   }
 });
 
