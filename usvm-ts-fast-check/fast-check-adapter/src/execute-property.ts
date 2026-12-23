@@ -218,12 +218,13 @@ function buildProperty(
 }
 
 /** One invocation boundary; #353 exact replay uses the same shape after integration. */
-function invokePropertyOnce(
+export function invokePropertyOnce(
   values: JsConcreteValue[],
   predicate: LoadedEntryPoint,
   precondition: LoadedEntryPoint | undefined,
   recorder: ObservationRecorder | undefined,
   phase: 'generation' | 'explicit' | 'shrink' | 'replay' | 'unknown',
+  onPredicate?: () => void,
 ): boolean | null | Promise<boolean | null> {
   const invocationValues = cloneArguments(values);
   const invoke = (): boolean | null | Promise<boolean | null> => {
@@ -241,6 +242,7 @@ function invokePropertyOnce(
         }
 
         try {
+          onPredicate?.();
           const result = await predicate.invoke(invocationValues);
           recorder?.finish('admitted', result ? 'holds' : 'false');
 
@@ -264,6 +266,7 @@ function invokePropertyOnce(
     }
 
     try {
+      onPredicate?.();
       const result = predicate.invoke(invocationValues) as boolean;
       recorder?.finish('admitted', result ? 'holds' : 'false');
 
@@ -500,7 +503,7 @@ function failureDetails(details: RunDetails<[JsConcreteValue[]]>): FastCheckFail
   };
 }
 
-function describePropertyFailure(value: unknown): Pick<FastCheckFailureDetails, 'errorName' | 'message'> {
+export function describePropertyFailure(value: unknown): Pick<FastCheckFailureDetails, 'errorName' | 'message'> {
   try {
     if (value instanceof Error) {
       return {
@@ -528,7 +531,7 @@ function isFastCheckReplayFailure(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith(FAST_CHECK_REPLAY_FAILURE_PREFIX);
 }
 
-function validateRequest(value: unknown): FastCheckExecutionRequest {
+export function validateRequest(value: unknown): FastCheckExecutionRequest {
   const request = requireRecord(
     value,
     adapterDiagnostic.protocolRequestInvalid,

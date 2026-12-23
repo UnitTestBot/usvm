@@ -170,6 +170,10 @@ For seed/path replay keep the same sampler, examples, source bytes and resolutio
 scanning to the run budget. Compare a hybrid with full-budget PBT using the same profile and check that the
 two runs share the same generation prefix before assigning any gain to USVM.
 
+External symbolic candidates use `ExternalWitnessBackend.confirmWitness` to confirm the original oracle and
+reduce the same target through native FastCheck shrinking. See the [external witness contract](EXTERNAL_WITNESS_REPLAY.md)
+for admission/classification, guarded executable bindings, scheduler evidence, reproduction, and remaining #398 integration.
+
 ## Per-property TypeScript coverage
 
 Coverage is a backend capability, not part of `PropertyDefinition` or `PropertyManifest`.
