@@ -3,6 +3,7 @@ package org.usvm.machine.expr
 import io.ksmt.utils.asExpr
 import mu.KotlinLogging
 import org.jacodb.ets.model.EtsArrayType
+import org.jacodb.ets.model.EtsClass
 import org.jacodb.ets.model.EtsClosureFieldRef
 import org.jacodb.ets.model.EtsFieldSignature
 import org.jacodb.ets.model.EtsInstanceFieldRef
@@ -10,10 +11,12 @@ import org.jacodb.ets.model.EtsLocal
 import org.jacodb.ets.model.EtsStaticFieldRef
 import org.jacodb.ets.model.EtsStringType
 import org.jacodb.ets.model.EtsType
+import org.jacodb.ets.utils.CONSTRUCTOR_NAME
 import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.USort
 import org.usvm.isAllocatedConcreteHeapRef
+import org.usvm.isFalse
 import org.usvm.machine.TsContext
 import org.usvm.machine.TsRuntimeFeatureLimitationReason
 import org.usvm.machine.interpreter.TsStepScope
@@ -207,6 +210,30 @@ private fun TsContext.assignToArrayLength(
     }
 }
 
+private fun TsContext.resolveConstructorOwnFieldWrite(
+    scope: TsStepScope,
+    receiver: EtsLocal,
+    instance: UHeapRef,
+    field: EtsFieldSignature,
+): EtsClass? {
+    val owner = constructorOwnFieldOwner(scope, instance, field.name) ?: return null
+    val existingOwnField = scope.calcOnState {
+        (instance to field.name) in writtenConcreteFields &&
+            memory.read(deletedFieldLValue(instance, field)).isFalse
+    }
+    val method = scope.calcOnState { lastEnteredMethod }
+    val inOwningConstructor = method.name == CONSTRUCTOR_NAME && !method.isStatic &&
+        method.signature.enclosingClass == owner.signature
+    val constructorReceiver = inOwningConstructor && receiver.name == "this"
+    if (!existingOwnField && !constructorReceiver) {
+        throw UnsupportedOperationException(
+            "Creating undeclared field '${field.name}' outside its constructor is unsupported",
+        )
+    }
+
+    return owner
+}
+
 fun TsContext.assignToInstanceField(
     scope: TsStepScope,
     instanceLocal: EtsLocal,
@@ -254,9 +281,13 @@ fun TsContext.assignToInstanceField(
         )
     }
 
-    // An object literal can acquire a new own property after creation. Requiring its
-    // allocation type to declare the field would reject that valid JavaScript write.
-    if (objectLiteralClass == null) {
+    val constructorFieldOwner = if (objectLiteralClass == null) {
+        resolveConstructorOwnFieldWrite(scope, instanceLocal, unwrappedInstance, field)
+    } else {
+        null
+    }
+
+    if (objectLiteralClass == null && constructorFieldOwner == null) {
         val fieldExists = scope.calcOnState {
             val supertype = EtsAuxiliaryType(properties = setOf(field.name))
             memory.types.evalIsSubtype(unwrappedInstance, supertype)
@@ -273,6 +304,8 @@ fun TsContext.assignToInstanceField(
             // Optional values can be undefined even when the frontend inferred a primitive field.
             if (containsBoxedValue) unresolvedSort else expr.sort
         }
+
+        constructorFieldOwner != null -> unresolvedSort
 
         else -> when (val etsField = resolveEtsField(instanceLocal, field, hierarchy)) {
             is TsResolutionResult.Empty -> unresolvedSort
