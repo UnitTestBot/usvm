@@ -1,0 +1,33 @@
+{
+  "repository": "hexsprite/intervaltree",
+  "revision": "18e64b40b669197018e53cdae347f86fa7d69300",
+  "sha256": {
+    "upstream/LICENSE": "b251e6e20bfd748eaa55e85c481fcfaa102c3177da758581f46621041217595a",
+    "upstream/src/ArrayIntervalCollection.ts": "934f5f17295b6ebbdff6ff2907913677954d0e2926e13729dbd3f5ae45ef65b3",
+    "upstream/src/Interval.ts": "56104adba12bf0f4190f89e04b923a932fb73effc291b572a3fcbca5d6e4b046",
+    "upstream/src/IntervalCollection.ts": "96c8bacac5abe2e546d31fed172374098f1e59e6b56f11b42305dd0ae25ece19",
+    "upstream/src/IntervalTree.ts": "aea1997cf53143235dd7394cbb783c6b33373de1b9d3df9ec56682ce91e6aa5e",
+    "upstream/src/TreeCore.ts": "ba69cadd1937d900bcd489eff4af863edbd0fd81e9a91eec016b30b7e2918b5e",
+    "upstream/src/assert.ts": "4f72e91543d1e83b6cb041580cccf0e288eded6f17abcb6e9fb6ab2a59f50bfd",
+    "upstream/src/compareIntervals.ts": "a8e2c0248469ae395778b69ae33332820f3889986c6f2ca996b3d0d4830481e7",
+    "upstream/src/modelCheck.test.ts": "363948fd2c3bfd905377de6f9618bc3a88ead3be9f0e8d0efad97f99d2316022",
+    "upstream/src/order.ts": "dae6b49fd94e78f432592e6efeecddd809f11939aba2fa41eeb48f70190c54b5",
+    "upstream/src/rangeSubtraction.ts": "00f56e99558b774c1cf0142fac5ab85fdc9d0b81df28851ea61cadb4ee7d8ec5",
+    "upstream/src/sha256.ts": "a6a714cc60b3bf29a7305093913418bed494dd021582b50c8e35c6993b492255",
+    "upstream/src/types.ts": "26a5138b9980e74ae9345282071131859a81265c027c6f2f9a159a6ef22430e3"
+  },
+  "files": [
+    "upstream/src/ArrayIntervalCollection.ts",
+    "upstream/src/Interval.ts",
+    "upstream/src/IntervalCollection.ts",
+    "upstream/src/IntervalTree.ts",
+    "upstream/src/TreeCore.ts",
+    "upstream/src/assert.ts",
+    "upstream/src/compareIntervals.ts",
+    "upstream/src/order.ts",
+    "upstream/src/rangeSubtraction.ts",
+    "upstream/src/sha256.ts",
+    "upstream/src/types.ts"
+  ],
+  "license": "MIT"
+}

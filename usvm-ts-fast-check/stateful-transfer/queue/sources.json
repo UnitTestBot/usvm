@@ -1,0 +1,10 @@
+{
+  "repository": "childrentime/PriorityQueue",
+  "revision": "9cb01989d3cc3aa29b97a75f3d1c11859152ca79",
+  "license": "MIT",
+  "files": ["upstream/src/index.ts"],
+  "sha256": {
+    "upstream/LICENSE": "0a78594b036032ac5080dcf3db27d74ad00bb2873bef1a2bc8f3492b2d36ace5",
+    "upstream/src/index.ts": "2320eb555899e2f07926063e98fddc0640a40e8bef662626282bb35e30bfee6b"
+  }
+}
