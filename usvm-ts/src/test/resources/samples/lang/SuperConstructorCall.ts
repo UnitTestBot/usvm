@@ -11,6 +11,13 @@ class SuperConstructorCall {
         return subject.value;
     }
 
+    static implicitRestSuper(): number {
+        const withRest = new RestConstructorLeaf(3, 2, 1);
+        const withoutRest = new RestConstructorLeaf(4);
+
+        return 1000 * withRest.result + withoutRest.result;
+    }
+
     static nestedSuper(): number {
         const subject = new SymbolicConstructorChild();
         return subject.value;
@@ -67,3 +74,30 @@ class SymbolicConstructorChild extends SymbolicConstructorMiddle {
 }
 
 class SymbolicImplicitConstructorChild extends SymbolicConstructorMiddle {}
+
+class RestConstructorParent<Args extends number[]> {
+    total: number;
+
+    constructor(prefix: number, ...values: Args) {
+        this.total = prefix * 100 + values.length * 10;
+        if (values.length > 0) {
+            this.total += 2 * values[0] + values[1];
+        }
+    }
+}
+
+class RestConstructorMiddle extends RestConstructorParent<number[]> {}
+
+class RestConstructorLeaf extends RestConstructorMiddle {
+    result: number = this.total + 1;
+}
+
+class SymbolicRestParent {
+    size: number;
+
+    constructor(...values: number[]) { this.size = values.length; }
+}
+
+class SymbolicRestChild extends SymbolicRestParent {
+    observedLength = this.size;
+}

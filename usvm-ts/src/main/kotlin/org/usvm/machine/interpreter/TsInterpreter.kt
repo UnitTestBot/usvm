@@ -14,6 +14,7 @@ import org.jacodb.ets.model.EtsCopyDataPropertiesStmt
 import org.jacodb.ets.model.EtsDefineAccessorStmt
 import org.jacodb.ets.model.EtsDefineDataPropertyStmt
 import org.jacodb.ets.model.EtsIfStmt
+import org.jacodb.ets.model.EtsInstanceCallExpr
 import org.jacodb.ets.model.EtsInstanceFieldRef
 import org.jacodb.ets.model.EtsLValue
 import org.jacodb.ets.model.EtsLocal
@@ -462,6 +463,9 @@ class TsInterpreter(
             return
         }
 
+        val forwardsRestArguments = (stmt.call as? EtsInstanceCallExpr)?.forwardRestArguments == true
+        if (forwardsRestArguments && !ensureForwardedRestIsPacked(ctx, scope, stmt, callee)) return
+
         scope.doWithState {
             registerCallee(stmt.returnSite, callee.cfg)
 
@@ -485,7 +489,11 @@ class TsInterpreter(
             //   g() -> g(undefined, undefined)
             //   g(1, 2, 3) -> g(1, 2)
 
-            if (callee.parameters.isNotEmpty() && callee.parameters.last().isRest) {
+            val hasRestParameter = callee.parameters.lastOrNull()?.isRest == true
+            if (forwardsRestArguments) {
+                // The synthetic caller cannot observe or expose its rest array.
+                args += stmt.args
+            } else if (hasRestParameter) {
                 // vararg call
 
                 // first n-1 args are normal
