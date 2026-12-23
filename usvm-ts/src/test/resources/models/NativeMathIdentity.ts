@@ -48,6 +48,16 @@ export class NativeMathIdentity {
         }
     }
 
+    static localPow(): number {
+        let Math!: Math;
+
+        try {
+            return Math.pow(2, 3);
+        } catch {
+            return 23;
+        }
+    }
+
     static untypedLocalShadow(): number {
         let Math;
         return Math === undefined ? 5 : 0;
