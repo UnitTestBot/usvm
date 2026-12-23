@@ -32,7 +32,7 @@ class DeclaredMemberReadsTest : TsMethodTestRunner() {
     fun `getter and method value reads stop with an explicit limitation`() {
         val unsupported = listOf(
             "getter", "inheritedGetter", "methodValue", "inheritedMethodValue",
-            "methodWrite", "getterWrite", "setterWrite",
+            "getterWrite", "setterWrite",
         )
         for (name in unsupported) {
             val method = getMethod(name, className = "DeclaredMemberReads")
@@ -76,6 +76,28 @@ class DeclaredMemberReadsTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `a replacement of an inherited zero argument method can be called`() {
+        discoverProperties<TsTestValue.TsNumber>(
+            method = getMethod(methodName = "replaceZeroArgumentMethod", className = "DeclaredMemberReads"),
+            { result -> result.number == 9.0 },
+            invariants = arrayOf({ result -> result.number == 9.0 }),
+        )
+    }
+
+    @Test
+    fun `own writes shadow prototype methods independently of arity`() {
+        val expected = mapOf("readOwnMethodReplacement" to 11.0, "methodWrite" to 9.0)
+
+        for ((name, value) in expected) {
+            discoverProperties<TsTestValue.TsNumber>(
+                method = getMethod(name, className = "DeclaredMemberReads"),
+                { result -> result.number == value },
+                invariants = arrayOf({ result -> result.number == value }),
+            )
+        }
+    }
+
+    @Test
     fun `native replay distinguishes accessors method values and own data`() {
         assertNodeReplay(
             source = getResourcePath(sourcePath).readText() + "\n" + """
@@ -89,6 +111,7 @@ class DeclaredMemberReadsTest : TsMethodTestRunner() {
                 const expected = {
                     directCall: 5, inheritedCall: 5, ownData: 7, ownWrite: 9, callableData: 11,
                     capturedArgumentWrite: 5, setterWrite: 9,
+                    replaceZeroArgumentMethod: 9, readOwnMethodReplacement: 11,
                 };
                 for (const [name, value] of Object.entries(expected)) {
                     if (subject[name]() !== value) throw Error(name);

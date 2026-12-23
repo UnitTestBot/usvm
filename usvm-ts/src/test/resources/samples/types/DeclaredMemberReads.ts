@@ -21,6 +21,7 @@ class SetterMember {
 
 class WritableMethod {
     method(ignored: number): number { return 5; }
+    two(left: number, right: number): number { return left + right; }
     replace(): number { this.method = () => 9; return 0; }
 }
 
@@ -41,6 +42,16 @@ export class DeclaredMemberReads {
         const instance: any = new PrototypeMembers();
         instance.method = 9;
         return instance.method;
+    }
+    replaceZeroArgumentMethod(): number {
+        const instance = new InheritedMembers();
+        instance.method = () => 9;
+        return instance.method();
+    }
+    readOwnMethodReplacement(): number {
+        const instance: any = new WritableMethod();
+        instance.two = 11;
+        return instance.two;
     }
     getterWrite(): number {
         const instance: any = new PrototypeMembers();
