@@ -23,13 +23,15 @@ private fun bundledFrontendBinarySha256(): String {
 }
 
 internal fun startupIrFingerprint(case: CallsClassStartCase): String {
-    val values = mapOf(
+    val values = mutableMapOf(
         "inputs" to CallsExperimentJson.json.encodeToUtf8SafeString(case.inputSha256.toSortedMap().toMap()),
         "frontendConfig" to case.frontendConfig.orEmpty(),
         "frontendRevision" to CallsBuildIdentity.nativeFrontendRevision,
         "frontendBinarySha256" to bundledFrontendBinarySha256(),
         "projectRevision" to case.projectRevision,
     )
+    case.scenario?.let { values["scenario"] = CallsExperimentJson.json.encodeToUtf8SafeString(it) }
+
     return callsArtifactSha256(CallsExperimentJson.json.encodeToUtf8SafeString(values).toByteArray())
 }
 
