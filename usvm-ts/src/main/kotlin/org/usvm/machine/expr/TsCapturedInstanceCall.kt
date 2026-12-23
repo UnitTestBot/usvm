@@ -133,12 +133,14 @@ private fun TsExprResolver.implementsCallableProperty(receiver: UExpr<*>, name: 
     if (runtimeClass.category != EtsClassCategory.CLASS) return false
 
     val declarations = hierarchy.getAncestors(runtimeClass).filter { owner ->
-        owner.fields.any { !it.isStatic && it.name == name }
+        owner.fields.any { !it.isStatic && it.hasStringName(name) }
     }
     val interfaceOnly = declarations.isNotEmpty() && declarations.all { it.category == EtsClassCategory.INTERFACE }
     if (!interfaceOnly) return false
 
     val method = hierarchy.nearestInstanceMethod(runtimeClass, name) ?: return false
+    if (method.isAccessor) return false
+
     val owner = method.enclosingClass ?: return false
 
     owner.category == EtsClassCategory.CLASS && owner in scene.projectClasses && method.cfg.stmts.isNotEmpty()
