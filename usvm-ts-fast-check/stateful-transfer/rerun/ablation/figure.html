@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как fast-check и USVM набирают покрытие</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f8f6;color:#1b303b;font:16px/1.48 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1150px;padding:36px 4vw 70px;margin:auto}header,section,footer{margin:0 0 32px}
+small{font-size:12px;letter-spacing:.14em;font-weight:700;color:#16645e}
+h1{max-width:810px;font-size:clamp(34px,5vw,58px);line-height:1.08;letter-spacing:-.046em;margin:12px 0}
+p{color:#455b66;max-width:870px;margin:8px 0 16px}h2{font-size:23px;letter-spacing:-.025em;margin:12px 0}
+header a,footer a{color:#075851}label{display:flex;align-items:center;gap:.4em}
+select,button,input{font:inherit;accent-color:#076359}select,button{background:white;color:inherit;border:1px solid #abbfbe;border-radius:7px;padding:8px 12px}
+select{max-width:100%}.controls,.row{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center}
+.controls{font-size:14px;margin:22px 0}.row{justify-content:space-between}
+.bloc{padding:16px 24px 20px;background:#fff;border:1px solid #d3ddda;border-radius:16px}
+.bloc p{font-size:14px}.scroll{overflow-x:auto}svg{width:100%;min-width:560px;display:block;overflow:visible}
+text{font-family:inherit;fill:#51666c;font-size:13px}button{cursor:pointer}button[aria-pressed=true]{background:#153947;color:white;border-color:#153947}
+.sweep{display:flex;gap:14px;align-items:center;font-size:15px;padding:7px 0 12px}input[type=range]{flex:1;min-width:70px;cursor:pointer}output{min-width:60px;text-align:right;font-weight:700}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:10px 12px;border-bottom:1px solid #dee6e4;white-space:nowrap;text-align:right}
+th:first-child,td:first-child{text-align:left;padding-left:0}thead th{color:#4c626a;font-weight:550}
+.line{display:inline-block;width:23px;border-top:3px solid currentColor;vertical-align:middle;margin-right:8px}
+summary{cursor:pointer;font-weight:650;padding:12px 0}details{border-bottom:1px solid #d2dfdc}
+details[open]{padding-bottom:20px}details p,footer,footer p{font-size:14px}code{font-size:13px;overflow-wrap:anywhere}
+#note{padding:10px 0 0}#matrix tr:last-child{color:#026257;font-weight:650}.meta{color:#51666c;font-size:13px}
+@media(max-width:620px){main{padding:25px 14px 44px}.bloc{padding:13px}th,td{padding:8px;font-size:13px}.row{gap:6px}.controls{gap:10px}.controls label{flex-wrap:wrap}button{font-size:14px}}
+</style>
+<main>
+<header>
+<small>ИССЛЕДОВАНИЕ USVM &nbsp; / &nbsp; № 806 &nbsp; / &nbsp; 14.12.2026</small>
+<h1>Как fast-check и USVM набирают покрытие</h1>
+<p>Сравните обычную генерацию, символьный поиск и их сочетание. У каждой программы одна заранее выбранная инструкция. Начальное значение генератора одинаково в сравниваемых запусках.</p>
+<div class="controls">
+<label>Выборка <select id="panel"><option value="ten">10 программ</option><option value="eight">8 классов</option></select></label>
+<label>Программа <select id="term"></select></label>
+<label><input id="strict" type="checkbox"> Только строгие пары</label>
+<label><input id="delay" type="checkbox"> Учесть всё время вне кампании</label>
+</div>
+</header>
+<section class="bloc">
+<div class="row"><h2 id="heading">Покрытие к заданному моменту</h2>
+<div><button id="outcomes" aria-pressed="true">Исходы if</button>
+<button id="targets" aria-pressed="false">Цели</button></div></div>
+<p id="explain"></p>
+<div class="scroll"><svg id="chart" viewBox="0 0 920 255" role="img" aria-label="Подтверждённые результаты от 0 до 18 секунд"></svg></div>
+<label class="sweep">Бюджет <input id="time" type="range" min="0" max="18000" step="50" value="18000"><output id="cut" for="time"></output></label>
+<div class="scroll"><table><thead><tr><th>Режим</th><th>Исходы по повторам</th><th>Доля</th><th>Уникальные</th><th>Попадания</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<p id="note"></p>
+</section>
+<section>
+<h2>Что прибавил гибрид к концу кампании</h2>
+<p>Для каждой пары отдельно вычтены исходы, которые уже покрыты методом сравнения. В последней строке берётся объединение двух независимых наборов. Это расчёт по записям, отдельного запуска у объединения нет.</p>
+<div class="scroll"><table><thead><tr><th>С чем сравниваем</th><th>Добавил</th><th>Потерял</th><th>Новые попадания</th><th>Пропустил</th></tr></thead><tbody id="changes"></tbody></table></div>
+</section>
+<section>
+<h2>По программам и повторам</h2>
+<p>В таблицах приведены итоговые данные кампаний. Раскройте программу для просмотра времени до цели, входа, числа запросов к решателю и повторов в Node. Прочерк в столбце цели означает, что вовремя подтверждённого попадания нет.</p>
+<div id="details"></div></section>
+<footer>
+<h2>Как читать результат</h2>
+<p>Время fast-check отсчитывается в Node. У остальных режимов часы стартуют внутри JVM при запуске кампании. Первые 160 входов получают одну метку приёма. Для консервативной оценки можно передвинуть события JVM вправо на всю разность между временем процесса и кампании. Этот переключатель и ползунок меняют только график и таблицу под ним.</p>
+<p>Строгий фильтр требует полной проверки всех режимов для одной программы и одного seed. Он исключает нерешённые запросы, опровергнутые прогнозы и непроверенные входы. В общем подсчёте остаются все своевременно подтверждённые исходы. Контрпримером считается нарушение свойства при исполнении кода в Node. Попадание в инструкцию само по себе нарушения не означает.</p>
+<p>Прямые запуски fast-check взяты из более ранней серии. В десяти программах учтены завершённые входы, в восьми классах также своевременные проверки промежуточных целей. Для части запусков замечена фоновая нагрузка. Звёздочка рядом со временем процесса указывает на такую отметку.</p>
+<a href="results.ru.md">Описание исследования</a> · <a href="pairs.csv">54 пары в CSV</a> · <a href="results.json">Итоги в JSON</a>
+</footer>
+</main>
+<script>
+'use strict';
+const data=/*TRACES*/;
+const $=id=>document.getElementById(id);
+const fmt=(num,digits=0)=>num==null?'—':num.toLocaleString('ru-RU',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+const html=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const methods={P:'fast-check',U:'USVM',S:'PBT → USVM без передачи',F:'PBT → HINT',G:'Гибрид'};
+const colors={P:'#205dc6',U:'#a34219',S:'#73499e',F:'#936900',G:'#00705b'};
+const dash={P:'',U:'8 3',S:'3 4',F:'10 4 2 4',G:''};
+let metric='outcomes', cases=[], arms=[], events={}, total=0, uniqueTotal=0;
+function choosePrograms(){
+  const names=new Set(data.filter(c=>c.P.panel===$('panel').value).map(c=>c.P.term));
+  $('term').innerHTML='<option value="">Все</option>'+[...names].map(x=>'<option>'+html(x)+'</option>').join('');
+  rebuild();
+}
+function rebuild(){
+  const eight=$('panel').value==='eight';
+  arms=[...(eight?'PUSFG':'PUSG')];
+  cases=data.filter(c=>c.P.panel===$('panel').value&&(!$('term').value||c.P.term===$('term').value)&&(!$('strict').checked||arms.every(a=>c[a].strict)));
+  total=cases.reduce((n,c)=>n+c.P.denominator,0);
+  uniqueTotal=[...new Map(cases.map(c=>[c.P.term,c.P.denominator])).values()].reduce((n,d)=>n+d,0);
+  $('explain').textContent=cases.length?fmt(cases.length)+' пар. Каждый повтор даёт отдельный набор исходов и одну цель. В столбце уникальных исходов повторы объединены.':'Нет пар, удовлетворяющих фильтру.';
+  $('note').textContent=eight?'В последней строке к HINT добавлены приоритет новых целей и пропуск уже проверенных входов.':'В этой выборке гибрид использует HINT без дополнительных настроек приоритета и пропуска повторов.';
+  changes();
+  details();
+  chart();
+}
+function chart(){
+  const max=metric==='outcomes'?total:cases.length;
+  const x=t=>55+840*t/18000, y=n=>218-199*n/(max||1);
+  const ticks=[...new Set([0,.25,.5,.75,1].map(p=>Math.round(p*max)))];
+  let drawing=ticks.map(i=>'<path stroke="#e3eae8" d="M55 '+y(i)+'h840"/><text x="46" y="'+(y(i)+4)+'" text-anchor="end">'+i+'</text>').join('');
+  for(let i=0;i<=18;i+=3) drawing+='<text text-anchor="middle" x="'+x(i*1000)+'" y="242">'+i+' с</text>';
+  for(const a of arms){
+    const series={outcomes:[],targets:[]};
+    for(const c of cases){
+      const r=c[a], shift=$('delay').checked&&a!=='P'?Math.max(0,r.wallMs-r.elapsedMs):0;
+      for(const [edge,at] of Object.entries(r.firstTimes)) series.outcomes.push({t:at+shift,k:r.term+'/'+edge});
+      if(r.targetMs!=null) series.targets.push({t:r.targetMs+shift});
+    }
+    events[a]=series;
+    const sorted=series[metric].map(e=>e.t).filter(t=>t<=18000).sort((a,b)=>a-b);
+    const path=sorted.map((t,i)=>'H'+x(t).toFixed(2)+'V'+y(i+1).toFixed(2)).join('');
+    drawing+='<path d="M55 218'+path+'H895" fill="none" stroke="'+colors[a]+'" stroke-dasharray="'+dash[a]+'" stroke-width="'+(a==='G'?3:2)+'" opacity=".86"><title>'+methods[a]+'</title></path>';
+  }
+  $('chart').innerHTML=drawing+'<path id="marker" stroke="#233743" stroke-dasharray="3 3" stroke-width="1.5"/>';
+  update();
+}
+function update(){
+  const t=Number($('time').value);
+  $('cut').textContent=fmt(t/1000,2)+' с';
+  $('marker').setAttribute('d','M'+(55+840*t/18000)+' 13v208');
+  $('matrix').innerHTML=arms.map(a=>{
+    const s=events[a], obs=s.outcomes.filter(e=>e.t<=t), unique=new Set(obs.map(e=>e.k)).size;
+    const count=s.targets.filter(e=>e.t<=t).length;
+    const line='<span class="line" style="color:'+colors[a]+';border-top-style:'+(dash[a]?'dashed':'solid')+'"></span>';
+    return '<tr><th>'+line+methods[a]+'</th><td>'+obs.length+' / '+fmt(total)+'</td><td>'+(total?fmt(100*obs.length/total,2)+'%':'—')+'</td><td>'+unique+' / '+uniqueTotal+'</td><td>'+count+' / '+cases.length+'</td></tr>';
+  }).join('');
+}
+function changes(){
+  const rows=[['100','100 примеров fast-check'],['160','160 примеров fast-check'],['P',methods.P],['U',methods.U],['S',methods.S],['union','USVM ∪ 160 примеров']];
+  $('changes').innerHTML=rows.map(([k,label])=>{
+    let add=0,loss=0,newHits=0,misses=0;
+    for(const c of cases){
+      let {branches:base,hit}=c[k]||{};
+      if(k==='100'){base=c.P.standard100Branches;hit=c.P.standard100Target;}
+      if(k==='160'){base=c.P.prefixBranches;hit=c.P.prefixTarget;}
+      if(k==='union'){base=[...c.U.branches,...c.P.prefixBranches];hit=c.U.hit||c.P.prefixTarget;}
+      add+=c.G.branches.filter(x=>!base.includes(x)).length;
+      loss+=[...new Set(base)].filter(x=>!c.G.branches.includes(x)).length;
+      newHits+=Number(c.G.hit&&!hit);
+      misses+=Number(!c.G.hit&&hit);
+    }
+    return '<tr><th>'+label+'</th><td>'+add+'</td><td>'+loss+'</td><td>'+newHits+'</td><td>'+misses+'</td></tr>';
+  }).join('');
+}
+function details(){
+  $('details').innerHTML=[...new Set(cases.map(c=>c.P.term))].map(name=>{
+    const selected=cases.filter(c=>c.P.term===name);
+    const hits=a=>selected.filter(c=>c[a].hit).length;
+    const ref=selected[0].G;
+    let s='<details'+($('term').value?' open':'')+'><summary>'+html(name)+' &nbsp; <span class="meta">Цели fast-check '+hits('P')+' / '+selected.length+' · USVM '+hits('U')+' / '+selected.length+' · гибрид '+hits('G')+' / '+selected.length+'</span></summary>';
+    if(ref.targetModule) s+='<p>Цель в <code>'+html(ref.targetModule)+' · '+ref.targetLine+'</code></p>';
+    for(const c of selected){
+      s+='<h4>Seed '+c.P.seed+' · fast-check проверил '+fmt(c.P.count)+' входов</h4><div class="scroll"><table><thead><tr><th>Метод</th><th>Исходы</th><th>Цель, мс</th><th>Вход</th><th>Процесс, мс</th><th>Решатель</th><th>Повторы</th><th>Дубли</th><th>Статус</th></tr></thead><tbody>';
+      for(const a of arms){
+        const r=c[a];
+        const values=[r.branches.length+' / '+r.denominator,fmt(r.targetMs,1),r.targetInput?html(JSON.stringify(r.targetInput)):'—',fmt(r.wallMs)+(r.flags?' *':''),fmt(r.checks),fmt(r.replays),fmt(r.skipped),html(r.confirmation||r.status||(r.checked?'Завершён':'Нет данных'))];
+        s+='<tr><th>'+methods[a]+'</th>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+      }
+      s+='</tbody></table></div>';
+    }
+    return s+'</details>';
+  }).join('');
+}
+$('panel').onchange=choosePrograms;
+$('term').onchange=$('strict').onchange=rebuild;
+$('delay').onchange=chart;
+$('time').oninput=update;
+for(const id of ['outcomes','targets']) $(id).onclick=()=>{
+  metric=id;
+  for(const key of ['outcomes','targets']) $(key).setAttribute('aria-pressed',String(key===id));
+  chart();
+};
+choosePrograms();
+</script>
+</html>
