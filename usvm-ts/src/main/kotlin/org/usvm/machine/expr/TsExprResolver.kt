@@ -1768,9 +1768,6 @@ class TsSimpleValueResolver(
             }
         }
 
-        val nativeMath = scope.calcOnState { nativeMathGlobal(file = file, name = local.name) }
-        if (nativeMath != null) return nativeMath
-
         logger.error { "Cannot resolve local variable '$local' in method: $currentMethod" }
         scope.assert(falseExpr)
         return null
@@ -1778,16 +1775,8 @@ class TsSimpleValueResolver(
 
     override fun visit(local: EtsLocal): UExpr<out USort>? {
         if (local.name == "Math") {
-            val currentMethod = scope.calcOnState { lastEnteredMethod }
-            val sourceParameter = currentMethod.parameters.any { it.name == local.name }
-            val sourceAssignment = currentMethod.cfg.stmts.filterIsInstance<EtsAssignStmt>()
-                .any { (it.lhv as? EtsLocal)?.name == local.name }
-            // Frontend locals also contain reads of implicit globals; only actual bindings shadow Math.
-            if (!sourceParameter && !sourceAssignment) {
-                val file = requireNotNull(currentMethod.enclosingClass?.declaringFile)
-                val nativeMath = scope.calcOnState { nativeMathGlobal(file = file, name = local.name) }
-                if (nativeMath != null) return nativeMath
-            }
+            val math = scope.calcOnState { resolveMathLocal(lastEnteredMethod, local) }
+            return math ?: resolveLocal(local)
         }
 
         val isNonFiniteNumericName = local.name == "NaN" || local.name == "Infinity"
@@ -1865,8 +1854,6 @@ class TsSimpleValueResolver(
             if (local.name == "Symbol") {
                 throw UnsupportedOperationException("Builtin Symbol values are not modeled")
             }
-
-            if (local.name == "Math") return resolveLocal(local)
 
             val sdkConstructor = ctx.scene.sdkConstructorForGlobal(local)
             if (sdkConstructor != null) return ctx.classConstructorRef(sdkConstructor.signature, scope)

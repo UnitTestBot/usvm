@@ -28,6 +28,16 @@ export class NativeMathIdentity {
         return Math.PI;
     }
 
+    static uninitializedLocalShadow(): number {
+        let Math: any;
+        return Math === undefined ? 5 : 0;
+    }
+
+    static untypedLocalShadow(): number {
+        let Math;
+        return Math === undefined ? 5 : 0;
+    }
+
     static parameterShadow(): number {
         return NativeMathIdentity.readParameterShadow({ PI: 2 });
     }

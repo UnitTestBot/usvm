@@ -1,8 +1,12 @@
 package org.usvm.machine.expr
 
 import org.jacodb.ets.model.EtsFile
+import org.jacodb.ets.model.EtsLocal
+import org.jacodb.ets.model.EtsMethod
+import org.jacodb.ets.utils.getDeclaredLocals
 import org.usvm.UConcreteHeapRef
 import org.usvm.UHeapRef
+import org.usvm.machine.call.isBuiltinGlobalType
 import org.usvm.machine.interpreter.getGlobals
 import org.usvm.machine.state.TsState
 import org.usvm.util.mkFieldLValue
@@ -27,13 +31,33 @@ private val nativeMathConstants = mapOf(
     "SQRT2" to MATH_SQRT2,
 )
 
-/** The implicit Math global is one ordinary SDK object, rather than a callable constructor. */
-internal fun TsState.nativeMathGlobal(file: EtsFile, name: String): UConcreteHeapRef? {
-    if (name != "Math") return null
-    val sourceBinding = file.getGlobals().any { it.name == name }
-    val importedBinding = file.importInfos.any { it.name == name }
-    if (sourceBinding || importedBinding) return null
+private fun EtsFile.hasMathBinding(): Boolean =
+    getGlobals().any { it.name == "Math" } || importInfos.any { it.name == "Math" }
 
+internal fun TsState.resolveMathLocal(method: EtsMethod, local: EtsLocal): UHeapRef? {
+    val parameter = method.parameters.any { it.name == local.name }
+    val assigned = method.getDeclaredLocals().any { it.name == local.name }
+    if (parameter || assigned) return null
+
+    val file = method.enclosingClass?.declaringFile ?: return null
+    if (file.hasMathBinding()) return null
+
+    // The frontend includes both implicit globals and uninitialized declarations in the local table.
+    val binding = method.locals.firstOrNull { it.name == local.name }
+    val nativeType = (binding ?: local).type.isBuiltinGlobalType(expectedName = "Math")
+    if (nativeType) return nativeMathObject()
+    if (binding != null) return ctx.mkUndefinedValue()
+
+    return null
+}
+
+internal fun TsState.nativeMathGlobal(file: EtsFile, name: String): UConcreteHeapRef? {
+    if (name != "Math" || file.hasMathBinding()) return null
+    return nativeMathObject()
+}
+
+/** The implicit Math global is one ordinary SDK object shared by all aliases. */
+private fun TsState.nativeMathObject(): UConcreteHeapRef? {
     val owner = ctx.scene.sdkClasses.singleOrNull { it.name == "Math" } ?: return null
     val existing = staticStorage[owner]
     if (existing != null) return existing

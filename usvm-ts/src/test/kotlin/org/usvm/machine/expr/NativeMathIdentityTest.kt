@@ -84,6 +84,17 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `an uninitialized local named Math shadows the native object`() {
+        for (name in listOf("uninitializedLocalShadow", "untypedLocalShadow")) {
+            discoverProperties<TsTestValue.TsNumber>(
+                method = method(name = name),
+                { result -> result.number == 5.0 },
+                invariants = arrayOf({ result -> result.number == 5.0 }),
+            )
+        }
+    }
+
+    @Test
     fun `native constant descriptor mutations remain explicit unsupported operations`() {
         for (name in listOf("writeConstant", "deleteConstant")) {
             val outcome = TsMachine(scene = scene, options = options, tsOptions = TsOptions()).use { machine ->
@@ -105,6 +116,8 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
             if (NativeMathIdentity.aliasIdentity() !== 1) throw Error("alias identity");
             if (NativeMathIdentity.constants() !== 1) throw Error("native constants");
             if (NativeMathIdentity.localShadow() !== 17) throw Error("local shadow");
+            if (NativeMathIdentity.uninitializedLocalShadow() !== 5) throw Error("uninitialized local shadow");
+            if (NativeMathIdentity.untypedLocalShadow() !== 5) throw Error("untyped local shadow");
             if (NativeMathIdentity.parameterShadow() !== 19) throw Error("parameter shadow");
         """.trimIndent()
 
