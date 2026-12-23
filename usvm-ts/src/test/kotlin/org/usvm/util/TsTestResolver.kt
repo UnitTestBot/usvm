@@ -67,7 +67,6 @@ import org.usvm.model.UModelBase
 import org.usvm.sizeSort
 import org.usvm.solver.USatResult
 import org.usvm.types.first
-import kotlin.time.Duration
 
 /** A satisfying state lacks the modeled data needed to emit a concrete witness. */
 class TsUnsupportedWitnessException(message: String) : IllegalStateException(message)
@@ -88,7 +87,7 @@ class TsTestResolver {
         val witness = state.clone()
         val components = TsComponents(
             typeSystem = state.ctx.typeSystem<EtsType>() as TsTypeSystem,
-            options = UMachineOptions(solverType = SolverType.YICES, solverTimeout = Duration.INFINITE),
+            options = UMachineOptions(solverType = SolverType.YICES),
         )
         try {
             val solver = components.mkSolver(state.ctx)

@@ -44,35 +44,33 @@ class TsStringWitnessResolverTest : TsMethodTestRunner() {
     @Test
     fun `unused dynamic input has a string witness when its completed type model selects string`() {
         val method = getMethod(methodName = "unusedDynamicInput", className = "SymbolicStringInput")
-        val options = UMachineOptions(
-            solverType = SolverType.YICES,
-            solverTimeout = Duration.INFINITE,
-            typeOperationsTimeout = Duration.INFINITE,
-        )
+        val options = UMachineOptions(solverType = SolverType.YICES)
 
-        TsMachine(scene = scene, options = options, tsOptions = TsOptions()).use { machine ->
-            val state = machine.analyze(methods = listOf(method)).single()
-            val reference = state.symbolicStringCandidates.single()
-            with(state.ctx) {
+        val state = TsMachine(scene = scene, options = options, tsOptions = TsOptions()).use { machine ->
+            val candidate = machine.analyze(methods = listOf(method)).single()
+            val reference = candidate.symbolicStringCandidates.single()
+            with(candidate.ctx) {
                 // Exercise witness completion after analysis; execution never needed this input's contents.
-                val parameter = state.memory.read(mkRegisterStackLValue(addressSort, idx = 1)) as UConcreteHeapRef
-                state.pathConstraints += parameter.getFakeType(state.memory).refTypeExpr
-                state.pathConstraints += state.memory.types.evalTypeEquals(reference, EtsStringType)
-                state.pathConstraints += mkNotNullOrUndefined(reference)
+                val parameter = candidate.memory.read(mkRegisterStackLValue(addressSort, idx = 1)) as UConcreteHeapRef
+                candidate.pathConstraints += parameter.getFakeType(candidate.memory).refTypeExpr
+                candidate.pathConstraints += candidate.memory.types.evalTypeEquals(reference, EtsStringType)
+                candidate.pathConstraints += mkNotNullOrUndefined(reference)
 
-                val result = solver<EtsType>().check(state.pathConstraints)
+                val result = solver<EtsType>().check(candidate.pathConstraints)
 
                 assertTrue(result is USatResult)
-                state.models = listOf(result.model)
+                candidate.models = listOf(result.model)
             }
 
-            val witness = TsTestResolver().resolve(method = method, state = state)
-
-            assertIs<TsTestValue.TsString>(witness.before.parameters.single())
-            assertEquals(witness.before.parameters, witness.after.parameters)
-            assertEquals(7.0, assertIs<TsTestValue.TsNumber>(witness.returnValue).number)
-            assertTrue(state.boundedStringBackingRefs.isEmpty())
+            candidate
         }
+
+        val witness = TsTestResolver().resolve(method = method, state = state)
+
+        assertIs<TsTestValue.TsString>(witness.before.parameters.single())
+        assertEquals(witness.before.parameters, witness.after.parameters)
+        assertEquals(7.0, assertIs<TsTestValue.TsNumber>(witness.returnValue).number)
+        assertTrue(state.boundedStringBackingRefs.isEmpty())
     }
 
     @Test
