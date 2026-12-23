@@ -95,6 +95,15 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `a typed local Math cannot dispatch native sign`() {
+        discoverProperties<TsTestValue.TsNumber>(
+            method = method(name = "localSign"),
+            { result -> result.number == 8.0 },
+            invariants = arrayOf({ result -> result.number == 8.0 }),
+        )
+    }
+
+    @Test
     fun `native constant descriptor mutations remain explicit unsupported operations`() {
         for (name in listOf("writeConstant", "deleteConstant")) {
             val outcome = TsMachine(scene = scene, options = options, tsOptions = TsOptions()).use { machine ->
@@ -118,6 +127,7 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
             if (NativeMathIdentity.localShadow() !== 17) throw Error("local shadow");
             if (NativeMathIdentity.uninitializedLocalShadow() !== 5) throw Error("uninitialized local shadow");
             if (NativeMathIdentity.untypedLocalShadow() !== 5) throw Error("untyped local shadow");
+            if (NativeMathIdentity.localSign() !== 8) throw Error("local sign");
             if (NativeMathIdentity.parameterShadow() !== 19) throw Error("parameter shadow");
         """.trimIndent()
 
