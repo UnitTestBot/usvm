@@ -49,6 +49,29 @@ class ConstructorOwnFieldScenarios {
         return subject.slot;
     }
 
+    redefineSlot(): number {
+        const subject = new ConstructorOwnFields(false);
+        Object.defineProperty(subject, "slot", { value: 42 });
+
+        return subject.slot;
+    }
+
+    defineDeletedSlot(): number {
+        const subject = new ConstructorOwnFields(false);
+        delete subject.slot;
+        Object.defineProperty(subject, "slot", { value: 42 });
+
+        return "slot" in subject ? subject.slot : 0;
+    }
+
+    freezeBeforeWrite(): number {
+        const subject = new ConstructorOwnFields(false);
+        Object.freeze(subject);
+        subject.slot = 9;
+
+        return subject.slot;
+    }
+
     recreateAfterDelete(): boolean {
         const subject = new ConstructorOwnFields(false);
         delete subject.slot;

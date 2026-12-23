@@ -8,6 +8,7 @@ import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
 import org.usvm.machine.TsMachine
 import org.usvm.machine.TsOptions
+import org.usvm.machine.call.TsResidualCallPolicy
 import org.usvm.util.TsMethodTestRunner
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -39,6 +40,24 @@ class ConstructorOwnFieldsTest : TsMethodTestRunner() {
             { positive, result -> !positive.value && result.number == -4.0 },
             invariants = arrayOf({ positive, result -> result.number == (if (positive.value) 7.0 else -4.0) }),
         )
+    }
+
+    @Test
+    fun `unknown descriptor changes cannot expose stale constructor fields`() {
+        val fresh = TsOptions(unknownCallFallback = TsResidualCallPolicy.FRESH_SYMBOLIC_RETURN)
+        val settings = options.copy(throwExceptionOnStepFailure = false)
+
+        for (name in listOf("redefineSlot", "defineDeletedSlot", "freezeBeforeWrite")) {
+            val method = getMethod(methodName = name, className = "ConstructorOwnFieldScenarios")
+
+            val result = TsMachine(scene = scene, options = settings, tsOptions = fresh).use { machine ->
+                machine.analyzeWithMetadata(methods = listOf(method))
+            }
+
+            assertFalse(result.engineFailed, name)
+            assertTrue(result.states.isEmpty(), name)
+            assertEquals(listOf("Changing constructor-created property descriptors is unsupported"), result.unsupportedPaths)
+        }
     }
 
     @Test

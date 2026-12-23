@@ -40,28 +40,31 @@ internal fun TsContext.ensureSupportedDeclaredMemberAccess(
     }
 }
 
-/** Identifies constructor-created own data slots on concrete project classes without a superclass. */
+/** A null key asks whether a descriptor operation could affect any constructor-created data slot. */
 internal fun TsContext.constructorOwnFieldOwner(
     scope: TsStepScope,
     instance: UHeapRef,
-    name: String,
+    name: String?,
 ): EtsClass? {
-    if (name in OBJECT_PROTOTYPE_PROPERTIES) return null
-
     val owner = allocatedNamedProjectClass(scope, instance) ?: return null
     if (owner.superClass != null) return null
 
-    val hasDeclaredField = owner.fields.any { !it.isStatic && it.hasStringName(name) }
-    val hasPrototypeMethod = owner.methods.any { !it.isStatic && it.hasStringName(name) }
-    if (hasDeclaredField || hasPrototypeMethod) return null
-
-    val writesField = owner.methods.filter { !it.isStatic && it.name == CONSTRUCTOR_NAME }.any { constructor ->
+    val constructors = owner.methods.filter { !it.isStatic && it.name == CONSTRUCTOR_NAME }
+    val writesField = constructors.any { constructor ->
         constructor.cfg.stmts.any { stmt ->
             val field = (stmt as? EtsAssignStmt)?.lhv as? EtsInstanceFieldRef
-            field != null && field.instance.name == "this" &&
-                field.field.name == name && field.field.wellKnownSymbol == null
+            field != null && field.instance.name == "this" && field.field.wellKnownSymbol == null &&
+                (name == null || field.field.name == name) && owner.isUndeclaredDataSlot(field.field.name)
         }
     }
 
     return owner.takeIf { writesField }
+}
+
+private fun EtsClass.isUndeclaredDataSlot(name: String): Boolean {
+    if (name in OBJECT_PROTOTYPE_PROPERTIES) return false
+
+    val hasDeclaredField = fields.any { !it.isStatic && it.hasStringName(name) }
+    val hasPrototypeMethod = methods.any { !it.isStatic && it.hasStringName(name) }
+    return !hasDeclaredField && !hasPrototypeMethod
 }

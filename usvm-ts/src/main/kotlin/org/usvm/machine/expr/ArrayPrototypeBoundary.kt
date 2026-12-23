@@ -63,6 +63,23 @@ internal fun TsExprResolver.ensureSupportedObjectMutation(stmt: TsVirtualMethodC
     )
     if (requiresCoercibleTarget && !ensureObjectTargetCoercible(target)) return false
 
+    val changesDescriptors = stmt.call.callee.name in setOf(
+        "defineProperty", "defineProperties", "freeze", "seal", "preventExtensions",
+    )
+    val changedKey = if (stmt.call.callee.name == "defineProperty") {
+        (stmt.args.getOrNull(1) as? UConcreteHeapRef)?.let(::getStringConstantValue)
+    } else {
+        null
+    }
+    if (changesDescriptors) {
+        val affectsConstructorField = objectTargetCondition(target) { reference ->
+            constructorOwnFieldOwner(scope, reference, name = changedKey) != null
+        }
+        scope.fork(mkNot(affectsConstructorField), blockOnFalseState = {
+            terminateAsUnsupported(reason = "Changing constructor-created property descriptors is unsupported")
+        }) ?: return false
+    }
+
     val changesPropertyLookup = stmt.call.callee.name in setOf("setPrototypeOf", "defineProperty", "defineProperties")
     if (changesPropertyLookup) {
         val targetsClassAccessor = objectTargetCondition(target, ::hasClassAccessors)
@@ -76,11 +93,6 @@ internal fun TsExprResolver.ensureSupportedObjectMutation(stmt: TsVirtualMethodC
         source != mkTsNullValue() && source != mkUndefinedValue()
     }
     if (changesPropertyLookup || mayCopyProperties) {
-        val changedKey = if (stmt.call.callee.name == "defineProperty") {
-            (stmt.args.getOrNull(1) as? UConcreteHeapRef)?.let(::getStringConstantValue)
-        } else {
-            null
-        }
         val targetsProjectConstructorLookup = objectTargetCondition(target) { reference ->
             val isConstructor = namedProjectConstructor(reference) != null
             if (isConstructor) {
