@@ -246,36 +246,6 @@ export class StringModels {
         return result;
     }
 
-    static toUpperCase(receiver: string): string {
-        const length = receiver.length;
-        let result = "";
-        let index = 0;
-        while (index < length) {
-            let codeUnit = StringModelPrimitives.codeUnitAt(receiver, index);
-            if (codeUnit >= 0x61 && codeUnit <= 0x7a) {
-                codeUnit -= 0x20;
-            }
-            result += StringModelPrimitives.fromCodeUnit(codeUnit);
-            index++;
-        }
-        return result;
-    }
-
-    static toLowerCase(receiver: string): string {
-        const length = receiver.length;
-        let result = "";
-        let index = 0;
-        while (index < length) {
-            let codeUnit = StringModelPrimitives.codeUnitAt(receiver, index);
-            if (codeUnit >= 0x41 && codeUnit <= 0x5a) {
-                codeUnit += 0x20;
-            }
-            result += StringModelPrimitives.fromCodeUnit(codeUnit);
-            index++;
-        }
-        return result;
-    }
-
     static startsWith(receiver: string, searchString: string, position: number): boolean {
         const length = receiver.length;
         const searchLength = searchString.length;

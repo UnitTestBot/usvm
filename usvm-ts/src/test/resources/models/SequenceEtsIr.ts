@@ -287,6 +287,10 @@ export class SequenceEtsIr {
         return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
     }
 
+    upperSharpS(): string {
+        return "ß".toUpperCase();
+    }
+
     legacyArrayPush(): number {
         return [1].push(2);
     }
