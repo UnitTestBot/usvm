@@ -29,6 +29,7 @@ class ProjectConstructorReflectionTest : TsMethodTestRunner() {
     @Test
     fun `constructor lookup respects structural input and prototype mutation boundaries`() {
         assertUnsupported(methodName = "structuralInput", reason = "unsupported prototype lookup")
+        assertUnsupported(methodName = "assignConstructor", reason = "Reflective mutation of project class")
         assertUnsupported(methodName = "afterPrototypeMutation", reason = "Reflective mutation of project class")
     }
 

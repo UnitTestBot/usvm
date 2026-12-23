@@ -27,6 +27,13 @@ export class ProjectConstructorReflection {
         return object.constructor.name;
     }
 
+    static assignConstructor(): string {
+        const object = new ConstructorLeaf();
+        Object.assign(object, { constructor: { name: "Changed" } });
+
+        return object.constructor.name;
+    }
+
     static afterPrototypeMutation(): string {
         const object: any = new ConstructorLeaf();
         Object.setPrototypeOf(object, { constructor: { name: "Changed" } });

@@ -50,13 +50,22 @@ class NullableObjectMutationTest : TsMethodTestRunner() {
 
     @Test
     fun `null and undefined assign targets follow the JavaScript exception path`() {
-        for (methodName in listOf("assignNull", "assignUndefined")) {
+        for (methodName in listOf("assignNull", "assignUndefined", "assignNoTarget")) {
             discoverProperties<TsTestValue.TsNumber>(
                 method = getMethod(methodName = methodName, className = "NullableObjectMutation"),
                 { result -> result.number == 1.0 },
                 invariants = arrayOf({ result -> result.number == 1.0 }),
             )
         }
+    }
+
+    @Test
+    fun `assign without source properties leaves a project instance alone`() {
+        discoverProperties<TsTestValue.TsNumber>(
+            method = getMethod(methodName = "assignWithoutSources", className = "NullableObjectMutation"),
+            { result -> result.number == 19.0 },
+            invariants = arrayOf({ result -> result.number == 19.0 }),
+        )
     }
 
     @Test

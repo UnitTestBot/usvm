@@ -57,7 +57,7 @@ internal fun TsExprResolver.ensureSupportedObjectMutation(stmt: TsVirtualMethodC
         throw UnsupportedOperationException("Builtin prototype reflection is not modeled")
     }
 
-    val target = stmt.args.firstOrNull() ?: return true
+    val target = stmt.args.firstOrNull() ?: mkUndefinedValue()
     val requiresCoercibleTarget = stmt.call.callee.name in setOf(
         "assign", "defineProperty", "defineProperties", "setPrototypeOf",
     )
@@ -71,7 +71,11 @@ internal fun TsExprResolver.ensureSupportedObjectMutation(stmt: TsVirtualMethodC
         }) ?: return false
     }
 
-    if (changesPropertyLookup || stmt.call.callee.name == "assign") {
+    // Object.assign skips nullish sources. With no other source it cannot change lookup.
+    val mayCopyProperties = stmt.call.callee.name == "assign" && stmt.args.drop(1).any { source ->
+        source != mkTsNullValue() && source != mkUndefinedValue()
+    }
+    if (changesPropertyLookup || mayCopyProperties) {
         val changedKey = if (stmt.call.callee.name == "defineProperty") {
             (stmt.args.getOrNull(1) as? UConcreteHeapRef)?.let(::getStringConstantValue)
         } else {
