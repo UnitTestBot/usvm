@@ -317,6 +317,7 @@ class TsMachine(
         val outcomeObserver = UnsupportedPathsObserver(
             delegate = supportedObserver,
             unsupportedPaths = unsupportedPaths,
+            interpreterObserver = observer,
         )
         val factoryObserver = machineObserverFactory?.invoke(pathSelector)
         val executionObserver = if (factoryObserver == null) {
@@ -487,6 +488,7 @@ private class FailureTrackingUnknownCallObserver(
 private class UnsupportedPathsObserver(
     private val delegate: UMachineObserver<TsState>,
     private val unsupportedPaths: MutableSet<String>,
+    private val interpreterObserver: TsInterpreterObserver?,
 ) : UMachineObserver<TsState> by delegate {
     override fun onStateTerminated(state: TsState, stateReachable: Boolean) {
         if (state.engineFailureReason != null) return
@@ -495,6 +497,9 @@ private class UnsupportedPathsObserver(
         if (unsupportedReason != null) {
             if (stateReachable) {
                 unsupportedPaths += unsupportedReason
+                state.runtimeFeatureLimitation?.let { event ->
+                    interpreterObserver?.onRuntimeFeatureLimitationSafely(event)
+                }
             }
             return
         }

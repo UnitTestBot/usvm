@@ -853,7 +853,6 @@ class TsInterpreter(
             options = options,
             hierarchy = graph.hierarchy,
             unknownCallDispatcher = unknownCallDispatcher,
-            observer = observer,
         )
 
     fun getInitialState(

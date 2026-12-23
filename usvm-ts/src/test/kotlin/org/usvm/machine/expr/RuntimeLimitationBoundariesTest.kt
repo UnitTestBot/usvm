@@ -12,15 +12,21 @@ import org.usvm.api.TsTestValue
 import org.usvm.machine.TsAnalysisStopReason
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.TsMachine
+import org.usvm.machine.TsMachineAnalysisResult
 import org.usvm.machine.TsOptions
 import org.usvm.machine.TsRuntimeFeatureLimitationEvent
 import org.usvm.machine.TsRuntimeFeatureLimitationReason
+import org.usvm.machine.state.TsMethodResult
+import org.usvm.machine.state.TsState
+import org.usvm.statistics.UMachineObserver
 import org.usvm.util.TsMethodTestRunner
 import org.usvm.util.TsTestResolver
 import org.usvm.util.getResourcePath
+import org.usvm.util.mkRegisterStackLValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 private const val UNMODELED_NUMERIC_CONVERSION_REASON =
@@ -212,6 +218,142 @@ class RuntimeLimitationBoundariesTest : TsMethodTestRunner() {
             invariants = arrayOf({ result -> result.value }),
         )
     }
+
+    @Test
+    fun `concrete oversized allocation is an unsupported terminal path`() {
+        val analysis = analyzeRuntimeBoundary(methodName = "oversizedArray")
+        val (outcome, reasons, reached) = analysis
+
+        assertEquals(TsAnalysisStopReason.EXHAUSTED, outcome.stopReason)
+        assertFalse(outcome.engineFailed)
+        assertTrue(outcome.states.isEmpty())
+        assertEquals(0, analysis.unreachable)
+        assertEquals(listOf(TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY), reasons)
+        assertEquals(listOf(reached.single().unsupportedReason), outcome.unsupportedPaths)
+    }
+
+    @Test
+    fun `symbolic allocation keeps valid returns invalid length errors and an oversized prefix`() {
+        val methodName = "arrayFromLength"
+        val target = method(name = methodName)
+
+        val (outcome, reasons, reached) = analyzeRuntimeBoundary(methodName = methodName)
+        val unsupported = reached.single { it.unsupportedReason != null }
+        val parameter = mkRegisterStackLValue(unsupported.ctx.fp64Sort, idx = 1)
+        val model = unsupported.models.first()
+        val oversizedLength = model.eval(model.read(parameter)).extractDouble()
+
+        assertFalse(outcome.engineFailed)
+        assertEquals(listOf(TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_CAPACITY), reasons)
+        assertEquals(listOf(unsupported.unsupportedReason), outcome.unsupportedPaths)
+        assertTrue(oversizedLength in 4.0..4_294_967_295.0 && oversizedLength % 1 == 0.0)
+        assertTrue(outcome.states.any { it.methodResult is TsMethodResult.TsException })
+        val returned = outcome.states.filter { it.methodResult is TsMethodResult.Success.RegularCall }
+        assertTrue(returned.isNotEmpty())
+        for (state in returned) {
+            val witness = TsTestResolver().resolve(method = target, state = state)
+            val length = assertIs<TsTestValue.TsNumber>(witness.before.parameters.single()).number
+            val value = assertIs<TsTestValue.TsNumber>(witness.returnValue).number
+
+            assertTrue(length in 0.0..3.0 && length % 1 == 0.0)
+            assertEquals(length, value)
+        }
+    }
+
+    @Test
+    fun `speculative array capacity branch does not report a runtime limitation`() {
+        val (outcome, reasons, reached) = analyzeRuntimeBoundary(
+            methodName = "infeasibleArrayCapacityBranch",
+            useSolverForForks = false,
+        )
+
+        assertFalse(outcome.engineFailed)
+        assertTrue(reached.isNotEmpty())
+        assertTrue(reached.all { it.unsupportedReason == null })
+        assertTrue(reasons.isEmpty())
+        assertTrue(outcome.unsupportedPaths.isEmpty())
+    }
+
+    @Test
+    fun `a forwarded Promise executor receives a typed unsupported reason`() {
+        val (outcome, reasons, reached) = analyzeRuntimeBoundary(methodName = "forwardExecutor")
+
+        assertFalse(outcome.engineFailed)
+        assertFalse(outcome.unsupportedCall)
+        assertTrue(outcome.states.isEmpty())
+        assertEquals(listOf(TsRuntimeFeatureLimitationReason.PROMISE_EXECUTOR_RESOLUTION), reasons)
+        assertEquals(listOf(reached.single().unsupportedReason), outcome.unsupportedPaths)
+    }
+
+    @Test
+    fun `a nonnumeric length write retains its unsupported prefix`() {
+        val (outcome, reasons, reached) = analyzeRuntimeBoundary(methodName = "assignStringLength")
+
+        assertFalse(outcome.engineFailed)
+        assertTrue(outcome.states.isEmpty())
+        assertEquals(listOf(TsRuntimeFeatureLimitationReason.ARRAY_LENGTH_VALUE_CONVERSION), reasons)
+        assertEquals(listOf(reached.single().unsupportedReason), outcome.unsupportedPaths)
+    }
+
+    @Test
+    fun `deleting nonconfigurable array length does not complete as an ordinary property deletion`() {
+        val (outcome, reasons, reached) = analyzeRuntimeBoundary(methodName = "deleteLength")
+
+        assertFalse(outcome.engineFailed)
+        assertTrue(outcome.states.isEmpty())
+        assertEquals(listOf(TsRuntimeFeatureLimitationReason.ARRAY_ELEMENT_DELETE), reasons)
+        assertEquals(listOf(reached.single().unsupportedReason), outcome.unsupportedPaths)
+    }
+
+    private fun analyzeRuntimeBoundary(
+        methodName: String,
+        useSolverForForks: Boolean = true,
+    ): RuntimeBoundaryAnalysis {
+        val target = method(name = methodName)
+        val observer = RecordingObserver()
+        val reached = mutableListOf<TsState>()
+        var unreachable = 0
+        val options = options.copy(
+            stateCollectionStrategy = StateCollectionStrategy.ALL,
+            stopOnCoverage = 0,
+            throwExceptionOnStepFailure = true,
+            useSolverForForks = useSolverForForks,
+        )
+
+        return TsMachine(
+            scene = scene,
+            options = options,
+            tsOptions = TsOptions(maxArraySize = 3),
+            observer = observer,
+            machineObserverFactory = {
+                object : UMachineObserver<TsState> {
+                    override fun onStateTerminated(state: TsState, stateReachable: Boolean) {
+                        if (stateReachable) {
+                            reached += state
+                        } else {
+                            unreachable++
+                        }
+                    }
+                }
+            },
+        ).use { machine ->
+            val result = machine.analyzeWithMetadata(methods = listOf(target))
+
+            RuntimeBoundaryAnalysis(
+                outcome = result,
+                reasons = observer.reasons,
+                reached = reached,
+                unreachable = unreachable,
+            )
+        }
+    }
+
+    private data class RuntimeBoundaryAnalysis(
+        val outcome: TsMachineAnalysisResult,
+        val reasons: List<TsRuntimeFeatureLimitationReason>,
+        val reached: List<TsState>,
+        val unreachable: Int,
+    )
 
     private fun method(name: String): EtsMethod = getMethod(
         methodName = name,

@@ -26,7 +26,6 @@ fun TsContext.readLengthProperty(
     instanceLocal: EtsLocal,
     instance: UHeapRef,
     maxArraySize: Int,
-    onFeatureLimitation: ((TsRuntimeFeatureLimitationReason, String) -> Unit)? = null,
 ): UExpr<*>? {
     // Determine the array type.
     val storageType = scope.calcOnState { arrayStorageType(instance, instanceLocal.type) }
@@ -55,8 +54,7 @@ fun TsContext.readLengthProperty(
         else -> {
             val reason = TsRuntimeFeatureLimitationReason.ARRAY_STORAGE_TYPE
             val detail = "Length read requires supported array storage: static=${instanceLocal.type}, storage=$type"
-            onFeatureLimitation?.invoke(reason, detail)
-            scope.doWithState { terminateAsUnsupported(reason = "$reason: $detail") }
+            scope.doWithState { terminateAsUnsupported(reason = reason, detail = detail) }
             return null
         }
     }

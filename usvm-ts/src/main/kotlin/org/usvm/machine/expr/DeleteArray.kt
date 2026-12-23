@@ -24,11 +24,10 @@ internal fun TsExprResolver.tryDeleteArrayIndex(value: EtsArrayAccess): TsExprAp
 
     val knownOwnSlots = scope.calcOnState { array in knownArrayPropertyPresence }
     if (!knownOwnSlots) {
-        reportRuntimeFeatureLimitation(
+        stopRuntimeFeatureLimitation(
             reason = TsRuntimeFeatureLimitationReason.ARRAY_ELEMENT_DELETE,
             detail = "Array index deletion requires known own-slot provenance",
         )
-        scope.assert(falseExpr)
         return TsExprApproximationResult.ResolveFailure
     }
 

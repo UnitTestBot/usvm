@@ -82,14 +82,11 @@ internal fun TsExprResolver.handleArrayAccess(
     }
 
     val index = extractNumericArrayIndex(scope, resolvedIndex)
-    val unsupportedKeyIsFeasible = scope.checkSat(index.hasUnsupportedReadKey) != null
-    if (unsupportedKeyIsFeasible) {
-        reportRuntimeFeatureLimitation(
-            reason = TsRuntimeFeatureLimitationReason.ARRAY_NAMED_PROPERTY_READ,
-            detail = "property key requires unsupported ToPropertyKey conversion: $resolvedIndex",
-        )
-    }
-    scope.assert(mkNot(index.hasUnsupportedReadKey)) ?: return null
+    scope.forkSupportedRuntimeFeature(
+        condition = mkNot(index.hasUnsupportedReadKey),
+        reason = TsRuntimeFeatureLimitationReason.ARRAY_NAMED_PROPERTY_READ,
+        detail = "array property key requires an unsupported ToPropertyKey conversion",
+    ) ?: return null
 
     val indexIsSupported = mkAnd(
         index.isNumeric,
