@@ -22,10 +22,12 @@ import org.jacodb.ets.model.EtsClass
 import org.jacodb.ets.model.EtsClassSignature
 import org.jacodb.ets.model.EtsClassType
 import org.jacodb.ets.model.EtsFileSignature
+import org.jacodb.ets.model.EtsInstanceCallExpr
 import org.jacodb.ets.model.EtsMethod
 import org.jacodb.ets.model.EtsMethodSignature
 import org.jacodb.ets.model.EtsNewExpr
 import org.jacodb.ets.model.EtsScene
+import org.jacodb.ets.model.EtsStaticCallExpr
 import org.jacodb.ets.model.EtsStmt
 import org.jacodb.ets.utils.CONSTRUCTOR_NAME
 import org.jacodb.ets.utils.Maybe
@@ -111,7 +113,7 @@ class EtsApplicationGraphImpl(
     }
 
     private val cacheClassWithIdealSignature: MutableMap<EtsClassSignature, Maybe<EtsClass>> = hashMapOf()
-    private val cacheMethodWithIdealSignature: MutableMap<EtsMethodSignature, Maybe<EtsMethod>> = hashMapOf()
+    private val cacheMethodWithIdealSignature = hashMapOf<Pair<EtsMethodSignature, Boolean?>, List<EtsMethod>>()
     private val cachePartiallyMatchedCallees: MutableMap<EtsMethodSignature, List<EtsMethod>> = hashMapOf()
 
     private fun lookupClassWithIdealSignature(signature: EtsClassSignature): Maybe<EtsClass> {
@@ -192,32 +194,26 @@ class EtsApplicationGraphImpl(
 
         // If the callee signature is ideal, resolve it directly:
         if (callee.enclosingClass.isIdeal()) {
-            if (callee in cacheMethodWithIdealSignature) {
-                val resolved = cacheMethodWithIdealSignature.getValue(callee)
-                if (resolved.isSome) {
-                    return sequenceOf(resolved.getOrThrow())
-                } else {
-                    return emptySequence()
-                }
+            val isStaticCall = when (expr) {
+                is EtsStaticCallExpr -> true
+                is EtsInstanceCallExpr -> false
+                else -> null
             }
-
-            val cls = lookupClassWithIdealSignature(callee.enclosingClass)
-
-            val resolved = run {
+            // An EtsMethodSignature does not distinguish a class method from a prototype method.
+            val matches = cacheMethodWithIdealSignature.getOrPut(callee to isStaticCall) {
+                val cls = lookupClassWithIdealSignature(callee.enclosingClass)
                 if (cls.isNone) {
-                    emptySequence()
+                    emptyList()
                 } else {
-                    cls.getOrThrow().methods.asSequence().filter { it.name == callee.name }
+                    val byName = cls.getOrThrow().methods.filter { it.name == callee.name }
+                    if (byName.size <= 1 || isStaticCall == null) {
+                        byName
+                    } else {
+                        byName.filter { it.isStatic == isStaticCall }
+                    }
                 }
             }
-            if (resolved.none()) {
-                cacheMethodWithIdealSignature[callee] = Maybe.none()
-                return emptySequence()
-            }
-            val r = resolved.singleOrNull()
-                ?: error("Multiple methods with the same complete signature: ${resolved.toList()}")
-            cacheMethodWithIdealSignature[callee] = Maybe.some(r)
-            return sequenceOf(r)
+            return matches.asSequence()
         }
 
         // If the callee signature is not ideal, resolve it via a partial match...
