@@ -66,6 +66,12 @@ export function falsePredicate(_value: number): boolean {
     return false;
 }
 
+export function assertedPlaceholder(value: number): boolean {
+    const placeholder = null as never;
+
+    return placeholder !== null || value !== 42;
+}
+
 export function throwingPredicate(_value: number): boolean {
     throw 'predicate exploded';
 }
