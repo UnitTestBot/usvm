@@ -88,11 +88,7 @@ tasks.test {
 
 application {
     mainClass = "org.usvm.ts.calls.CallsExperimentCliKt"
-    applicationDefaultJvmArgs = listOf(
-        "-Dfile.encoding=UTF-8",
-        "-Dsun.stdout.encoding=UTF-8",
-        "-Dlogback.configurationFile=usvm-calls-logback-off.xml",
-    )
+    applicationDefaultJvmArgs = listOf("-Dfile.encoding=UTF-8", "-Dsun.stdout.encoding=UTF-8")
 }
 
 tasks.named<JavaExec>("run") {
