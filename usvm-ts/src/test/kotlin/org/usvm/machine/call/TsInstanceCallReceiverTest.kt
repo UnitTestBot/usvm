@@ -21,6 +21,7 @@ import org.usvm.util.jsString
 import java.nio.file.Path
 import kotlin.io.path.readText
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -36,7 +37,11 @@ class TsInstanceCallReceiverTest {
         val methods = scene.projectClasses.single { it.name == "InstanceCallReceiver" }.methods.associateBy { it.name }
 
         return cases.map { case ->
-            val label = if (case.compatibility) "compatibility receiver: ${case.method}" else case.method
+            val label = when {
+                case.compatibility -> "compatibility receiver: ${case.method}"
+                case.withoutModels -> "receiver without models: ${case.method}"
+                else -> case.method
+            }
             DynamicTest.dynamicTest(label) {
                 val method = methods.getValue(case.method)
                 val events = mutableListOf<TsUnknownCallEvent>()
@@ -46,10 +51,15 @@ class TsInstanceCallReceiverTest {
                     }
                 }
 
+                val selection = if (case.withoutModels) {
+                    TsUnknownCallModelSelection.Only(emptySet())
+                } else {
+                    TsUnknownCallModelSelection.All
+                }
                 val tests = TsMachine(
                     scene = scene,
                     options = machineOptions,
-                    tsOptions = TsOptions(),
+                    tsOptions = TsOptions(unknownCallModelSelection = selection),
                     observer = observer,
                     unknownCallDispatcher = TsCompatibilityUnknownCallDispatcher.takeIf { case.compatibility },
                 )
@@ -61,25 +71,18 @@ class TsInstanceCallReceiverTest {
                 assertEquals(case.results, results)
                 assertEquals(case.throws, tests.any { it.returnValue is TsTestValue.TsException })
                 assertTrue(tests.isNotEmpty())
-                val modelToStringIsUnsupported = case.method == "primitiveToString" && !case.compatibility
-                val exploresBothReceiverAlternatives = method.parameters.singleOrNull()?.name == "index" &&
-                    !modelToStringIsUnsupported
-                if (exploresBothReceiverAlternatives) {
+                val checksPrimitiveToString = case.method == "primitiveToString" && !case.compatibility
+                val hasIndexedReceiver = method.parameters.singleOrNull()?.name == "index"
+                if (hasIndexedReceiver && !checksPrimitiveToString) {
                     val indices = tests.map { assertIs<TsTestValue.TsNumber>(it.before.parameters.single()).number }
                     assertTrue(indices.containsAll(listOf(0.0, 1.0)), "Both receiver alternatives must be explored")
                 }
 
-                if (modelToStringIsUnsupported) {
-                    assertTrue(events.isNotEmpty(), "Primitive toString calls must reach the residual policy")
-                    events.forEach { event ->
-                        assertEquals("toString", event.callee.name)
-                        assertEquals(TsUnknownCallOutcome.PATH_STOPPED, event.outcome)
-                        assertEquals(TsUnknownCallFailureReason.PARTIAL_APPROXIMATION, event.failureReason)
-                        assertEquals(
-                            TsUnknownCallDecision.ResidualFallback(TsResidualCallPolicy.STOP_PATH),
-                            event.decision,
-                        )
-                    }
+                if (checksPrimitiveToString) {
+                    val indices = tests.map { assertIs<TsTestValue.TsNumber>(it.before.parameters.single()).number }
+                    assertEquals(!case.withoutModels, 0.0 in indices, "Number receiver follows catalog selection")
+                    assertFalse(1.0 in indices, "Boolean receiver must stop")
+                    assertPrimitiveToStringDecisions(events, withoutModels = case.withoutModels)
                 }
 
                 if (case.method == "wrappedShift") {
@@ -103,14 +106,35 @@ class TsInstanceCallReceiverTest {
                         appendLine("if (actual !== $expected) throw Error('case ${case.method}, state $index');")
                         appendLine("}")
                     }
+                    if (case.method == "primitiveToString") {
+                        appendLine("for (const index of [0, 1]) {")
+                        appendLine("  const receiver = new InstanceCallReceiver();")
+                        appendLine("  if (receiver.primitiveToString(index) !== 1) throw Error(index);")
+                        appendLine("}")
+                    }
                 }
                 assertNodeReplay(
                     source = replay,
                     directory = directory,
-                    name = case.method,
+                    name = if (case.withoutModels) "${case.method}-without-models" else case.method,
                     timeoutMessage = "Receiver replay timed out",
                 )
             }
+        }
+    }
+
+    private fun assertPrimitiveToStringDecisions(events: List<TsUnknownCallEvent>, withoutModels: Boolean) {
+        val expected = buildSet<TsUnknownCallDecision> {
+            add(TsUnknownCallDecision.ResidualFallback(TsResidualCallPolicy.STOP_PATH))
+            if (!withoutModels) {
+                add(TsUnknownCallDecision.ModelApplied("ts.primitive.toString"))
+            }
+        }
+
+        assertEquals(expected, events.map { it.decision }.toSet())
+        events.forEach { event ->
+            assertEquals("toString", event.callee.name)
+            assertEquals(TsUnknownCallFailureReason.PARTIAL_APPROXIMATION, event.failureReason)
         }
     }
 
@@ -131,6 +155,7 @@ class TsInstanceCallReceiverTest {
         val results: Set<Double>,
         val throws: Boolean = false,
         val compatibility: Boolean = false,
+        val withoutModels: Boolean = false,
     )
 
     private companion object {
@@ -154,7 +179,8 @@ class TsInstanceCallReceiverTest {
             Case(method = "conditionalEmptyArray", results = setOf(0.0, 1.0)),
             Case(method = "arrayOrUserMethod", results = setOf(0.0, 1.0)),
             Case(method = "primitiveValueOf", results = setOf(0.0, 1.0)),
-            Case(method = "primitiveToString", results = setOf(0.0)),
+            Case(method = "primitiveToString", results = setOf(0.0), withoutModels = true),
+            Case(method = "primitiveToString", results = setOf(0.0, 1.0)),
             Case(method = "primitiveToString", results = setOf(0.0, 1.0), compatibility = true),
             Case(method = "constrainedFake", results = setOf(0.0, 1.0, 2.0)),
             Case(method = "nullableReceiver", results = setOf(0.0, 1.0), throws = true),

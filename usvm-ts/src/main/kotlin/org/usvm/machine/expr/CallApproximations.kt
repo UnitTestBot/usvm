@@ -222,7 +222,7 @@ internal fun TsExprResolver.tryApproximateInstanceCall(
 }
 
 private fun TsExprResolver.handleToStringCall(stmt: TsVirtualMethodCallStmt): TsExprApproximationResult = with(ctx) {
-    // The model catalog has no toString target; project methods still need normal dispatch.
+    // Project methods take precedence over the residual primitive model.
     if (unknownCallDispatcher is TsUnknownCallModelDispatcher) {
         if (hasProjectToStringTarget(stmt)) return TsExprApproximationResult.NoApproximation
 
