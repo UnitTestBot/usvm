@@ -4,13 +4,24 @@ import type { JsConcreteValue } from './js-value.js';
 import { protocolError } from './js-value.js';
 import type { PropertyManifestWire } from './execute-property.js';
 import { projectDomain } from './project-domain.js';
+import { relatedNumberArbitrary } from './related-number-arbitrary.js';
+
+export type PropertyInputSampling = 'related-numbers';
 
 /** Constructs declared joint support; it does not interpret predicate or precondition behavior. */
-export function buildPropertyArbitrary(manifest: PropertyManifestWire): fc.Arbitrary<JsConcreteValue[]> {
+export function buildPropertyArbitrary(
+  manifest: PropertyManifestWire,
+  inputSampling?: PropertyInputSampling,
+): fc.Arbitrary<JsConcreteValue[]> {
   const generator = manifest.generator;
   if (generator === undefined) {
-    return fc.tuple(...manifest.inputs.map((input, index) =>
-      projectDomain(input.domain, `manifest.inputs[${index}].domain`)));
+    const slots = manifest.inputs.map((input, index) =>
+      projectDomain(input.domain, `manifest.inputs[${index}].domain`));
+    if (inputSampling === 'related-numbers') {
+      return relatedNumberArbitrary(manifest.inputs, slots);
+    }
+
+    return fc.tuple(...slots);
   }
 
   validateJointGenerator(manifest);

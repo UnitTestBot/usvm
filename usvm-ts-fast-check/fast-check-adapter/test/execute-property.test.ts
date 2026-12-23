@@ -14,6 +14,30 @@ import {
   type FastCheckRunResult,
 } from '../src/execute-property.js';
 
+test('related numeric sampling uses normal generation, shrinking and seed/path replay', async () => {
+  await withPropertyModule(async (sourceRoot) => {
+    await writeFile(path.join(sourceRoot, 'properties.ts'), `
+      export function predicate(a: number, b: number) { return a !== b; }
+    `);
+    const domain = { kind: 'integer', min: 100, max: 200_000 };
+    const request = executionRequest(sourceRoot, 'predicate', { inputDomains: [domain, domain] });
+    request.inputSampling = 'related-numbers';
+    request.seed = 41;
+    request.numRuns = 80;
+
+    const { result } = await executeProperty(request);
+    assert.equal(result.status, 'failure');
+    assert.ok(result.numShrinks > 0);
+    assert.deepEqual(result.counterexample, [encodeJsValue(100), encodeJsValue(100)]);
+    assert.ok(result.replayPath);
+
+    const replay = await executeProperty({ ...request, seed: result.seed, replayPath: result.replayPath });
+
+    assert.deepEqual(replay.result.counterexample, result.counterexample);
+    assert.deepEqual(replay.result.failure, result.failure);
+  });
+});
+
 test('shrinking a named check does not switch to another violated check', async () => {
   await withPropertyModule(async (sourceRoot) => {
     await writeFile(path.join(sourceRoot, 'properties.ts'), `

@@ -29,6 +29,7 @@ data class PropertyRunConfiguration(
     val examples: List<List<JsConcreteValue>> = emptyList(),
     val coverageRequest: PropertyCoverageRequest? = null,
     val observationRequest: PropertyObservationRequest? = null,
+    val inputSampling: PropertyInputSampling? = null,
 ) {
     init {
         require(numRuns > 0) { "Number of runs must be positive" }
@@ -45,6 +46,13 @@ data class PropertyRunConfiguration(
         /** Node timers use signed 32-bit millisecond delays. */
         val MAX_TIMEOUT_MILLIS: Long = Int.MAX_VALUE.toLong()
     }
+}
+
+/** Biases concrete generation while retaining the declared input support. */
+@Serializable
+enum class PropertyInputSampling {
+    @SerialName("related-numbers")
+    RELATED_NUMBERS,
 }
 
 /** Completion status; inspect [PropertyFailureKind] before interpreting a failure as a property violation. */
