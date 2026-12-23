@@ -492,11 +492,11 @@ private fun TsContext.readStaticMethodValue(
     if (field.type !is EtsFunctionType) return null
     if (clazz !in scene.projectClasses || isSourceModelClass(clazz.signature)) return null
 
-    val declaredField = clazz.fields.any { it.name == field.name }
-    if (declaredField) return null
+    val hasStaticField = clazz.fields.any { it.isStatic && it.hasStringName(field.name) }
+    if (hasStaticField) return null
 
     val method = clazz.methods.singleOrNull {
-        it.isStatic && !it.isAccessor && it.name == field.name && it.cfg.stmts.isNotEmpty()
+        it.isStatic && !it.isAccessor && it.hasStringName(field.name) && it.cfg.stmts.isNotEmpty()
     } ?: return null
 
     // Writes to undeclared static slots store a boxed value, including non-callable replacements.

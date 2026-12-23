@@ -12,6 +12,14 @@ class Descending {
     }
 }
 
+class ComparatorWithInstanceField {
+    compare = 42;
+
+    static compare(a: number, b: number): number {
+        return a - b;
+    }
+}
+
 class OrderedPair {
     #compare: Order;
 
@@ -29,6 +37,11 @@ class OrderedPair {
 }
 
 class StaticMethodValues {
+    static sameNameAsInstanceField(): number {
+        const compare = ComparatorWithInstanceField.compare;
+        return compare(2, 5);
+    }
+
     static storeDefault(): boolean {
         const pair = new OrderedPair();
         return pair.matches(Ascending.compare) && !pair.matches(Descending.compare);

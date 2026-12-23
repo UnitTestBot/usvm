@@ -19,6 +19,11 @@ class StaticMethodValues : TsMethodTestRunner() {
     }
 
     @Test
+    fun `an instance field does not hide a static method with the same name`() {
+        assertResult(methodName = "sameNameAsInstanceField", expected = -3)
+    }
+
+    @Test
     fun `constructor stores the exact static method as its default argument`() {
         val method = getMethod(methodName = "storeDefault")
 
