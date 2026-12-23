@@ -45,6 +45,11 @@ class NumericBoundarySemanticsTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `an uninitialized typed local Number shadows the built-in constructor`() {
+        discoverNumber(methodName = "uninitializedNumberLimit", expected = 31.0)
+    }
+
+    @Test
     fun `local and parameter bindings named Number keep their own limits`() {
         discoverNumber("shadowedNumberLimit", expected = 17.0)
         discoverNumber("typedNumberLimit", expected = -23.0)

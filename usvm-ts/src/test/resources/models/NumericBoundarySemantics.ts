@@ -7,6 +7,16 @@ export class NumericBoundarySemantics {
         return Number.MIN_SAFE_INTEGER;
     }
 
+    uninitializedNumberLimit(): number {
+        let Number!: typeof globalThis.Number;
+
+        try {
+            return Number.MAX_SAFE_INTEGER;
+        } catch {
+            return 31;
+        }
+    }
+
     shadowedNumberLimit(): number {
         const Number = { MAX_SAFE_INTEGER: 17 };
         return Number.MAX_SAFE_INTEGER;
