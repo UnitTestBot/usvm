@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import fc from 'fast-check';
 import type { Parameters, RunDetails } from 'fast-check';
+import type { SourceSampling } from './source-literals.js';
 import {
   adapterDiagnostic,
   type AdapterDiagnosticDescriptor,
@@ -105,6 +106,7 @@ export interface FastCheckRunResult {
   failure: FastCheckFailureDetails | null;
   executionTimeMillis: number;
   observations?: ObservationArtifact;
+  sourceSampling?: SourceSampling;
 }
 
 export interface FastCheckExecutionSuccess {
@@ -126,13 +128,14 @@ export async function executeProperty(requestValue: unknown): Promise<FastCheckE
     installObservationHook();
   }
 
+  const sample = await collectSourceSample(request);
   const predicate = await loadEntryPoint(request.manifest.predicate, request.sourceRoots, 'manifest.predicate', request.tsconfig);
   const precondition = request.manifest.precondition === undefined
     ? undefined
     : await loadEntryPoint(request.manifest.precondition, request.sourceRoots, 'manifest.precondition', request.tsconfig);
 
   const contractErrors: ContractErrorState = { first: undefined };
-  const baseArbitrary = buildPropertyArbitrary(request.manifest, request.inputSampling);
+  const baseArbitrary = buildPropertyArbitrary(request.manifest, request.inputSampling, sample?.magnitudes);
   const tracker = recorder === undefined ? undefined : new PhaseTrackingArbitrary(baseArbitrary);
   const arbitrary = tracker ?? baseArbitrary;
   const phaseOf = (values: JsConcreteValue[]) => request.replayPath === undefined
@@ -146,15 +149,28 @@ export async function executeProperty(requestValue: unknown): Promise<FastCheckE
   if (contractErrors.first !== undefined) throw contractErrors.first;
   if (details.errorInstance instanceof ProtocolError) throw details.errorInstance;
 
-  return {
-    status: 'ok',
-    result: toRunResult(
-      request.manifest.propertyId,
-      details,
-      Math.max(0, Math.round(performance.now() - startedAt)),
-      recorder?.result,
-    ),
-  };
+  const result = toRunResult(
+    request.manifest.propertyId,
+    details,
+    Math.max(0, Math.round(performance.now() - startedAt)),
+    recorder?.result,
+  );
+  if (sample !== undefined) result.sourceSampling = sample.sampling;
+
+  return { status: 'ok', result };
+}
+
+async function collectSourceSample(request: FastCheckExecutionRequest) {
+  if (request.inputSampling !== 'source-neighbors' || request.manifest.generator !== undefined) return undefined;
+
+  const hasNumericInput = request.manifest.inputs.some(({ domain }) => {
+    const kind = (domain as { kind?: unknown } | null)?.kind;
+    return kind === 'number' || kind === 'integer';
+  });
+  if (!hasNumericInput) return undefined;
+
+  const { sourceLiterals } = await import('./source-literals.js');
+  return sourceLiterals(request.manifest, request.sourceRoots);
 }
 
 function buildProperty(
@@ -589,7 +605,7 @@ function validateRequest(value: unknown): FastCheckExecutionRequest {
   if (request.seed !== undefined) validated.seed = request.seed as number;
   if (request.replayPath !== undefined) validated.replayPath = request.replayPath as string;
   if (request.inputSampling !== undefined) {
-    if (request.inputSampling !== 'related-numbers') {
+    if (request.inputSampling !== 'related-numbers' && request.inputSampling !== 'source-neighbors') {
       throw protocolError(
         adapterDiagnostic.protocolRequestInvalid, 'Unsupported input sampling profile', 'inputSampling',
       );

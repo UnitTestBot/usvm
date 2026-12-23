@@ -53,6 +53,10 @@ data class PropertyRunConfiguration(
 enum class PropertyInputSampling {
     @SerialName("related-numbers")
     RELATED_NUMBERS,
+
+    /** Mix related inputs with repeated TypeScript literals and their single-coordinate neighbors. */
+    @SerialName("source-neighbors")
+    SOURCE_NEIGHBORS,
 }
 
 /** Completion status; inspect [PropertyFailureKind] before interpreting a failure as a property violation. */
@@ -110,6 +114,21 @@ data class PropertyFailureDetails @JvmOverloads constructor(
     )
 }
 
+/** One file inspected for numeric literals, relative to the indexed source root. */
+@Serializable
+data class PropertySamplingSource(
+    val rootIndex: Int,
+    val module: String,
+    val sha256: String,
+)
+
+/** Input selection evidence in scan order. This does not imply execution or statement coverage. */
+@Serializable
+data class PropertySourceSampling(
+    val sources: List<PropertySamplingSource>,
+    val truncated: Boolean,
+)
+
 /** Structured outcome of one concrete property run. */
 @Serializable
 data class PropertyRunResult(
@@ -125,6 +144,7 @@ data class PropertyRunResult(
     val executionTimeMillis: Long,
     val coverage: PropertyCoverageArtifact? = null,
     val observations: PropertyObservationArtifact? = null,
+    val sourceSampling: PropertySourceSampling? = null,
 ) {
     init {
         require(numRuns >= 0) { "Run count must not be negative" }
