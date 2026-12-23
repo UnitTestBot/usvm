@@ -9,11 +9,13 @@ import org.usvm.TestState
 import org.usvm.UMachineOptions
 import org.usvm.appGraph
 import org.usvm.mockState
+import org.usvm.statistics.ApplicationGraph
 import org.usvm.statistics.CoverageStatistics
 import org.usvm.statistics.distances.CallStackDistanceCalculator
 import org.usvm.statistics.distances.CfgStatistics
 import org.usvm.statistics.distances.CfgStatisticsImpl
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -53,7 +55,8 @@ class ClosestToUncoveredRandomPathSelectorTest {
             methods = setOf("method"),
             applicationGraph = graph,
         )
-        val left = mockState(id = 1u, startMethod = "method", startInstruction = 1)
+        val left = mockState(id = 1u, startMethod = "method", startInstruction = 2)
+        left.pathNode = PathNode.root<TestInstruction>() + leftGoal + left.currentStatement
         val right = mockState(id = 2u, startMethod = "method", startInstruction = 3)
         val selector = createPathSelector(
             initialState = left,
@@ -84,11 +87,77 @@ class ClosestToUncoveredRandomPathSelectorTest {
         evaluated.clear()
 
         val fork = mockState(id = 3u, startMethod = "method", startInstruction = 2)
+        fork.pathNode = PathNode.root<TestInstruction>() + leftGoal + fork.currentStatement
         selector.add(states = listOf(fork))
 
         assertEquals(expected = listOf(fork.currentStatement), actual = evaluated)
         assertSame(expected = right, actual = selector.peek())
         assertEquals(expected = setOf(left, right, fork), actual = selector.drain().toHashSet())
+    }
+
+    @Test
+    fun `removing the last visited goal reveals earlier goals on the same path`() {
+        val first = TestInstruction(method = "method", offset = 0)
+        val second = TestInstruction(method = "method", offset = 1)
+        val other = TestInstruction(method = "method", offset = 6)
+        val prefix = PathNode.root<TestInstruction>() + first
+        val left = prefix + second + TestInstruction(method = "method", offset = 2)
+        val right = prefix + TestInstruction(method = "method", offset = 3)
+        val calculator = CallStackDistanceCalculator(
+            targets = listOf(first, second, other),
+            cfgStatistics = CfgStatisticsImpl(graph),
+            applicationGraph = graph,
+        )
+        assertTrue(calculator.hasVisitedTarget(left))
+
+        calculator.removeTarget(method = "method", statement = second)
+
+        assertTrue(calculator.hasVisitedTarget(left))
+        assertTrue(calculator.hasVisitedTarget(right))
+
+        calculator.removeTarget(method = "method", statement = first)
+
+        assertFalse(calculator.hasVisitedTarget(left))
+        assertFalse(calculator.hasVisitedTarget(right))
+
+        calculator.addTarget(method = "method", statement = second)
+
+        assertTrue(calculator.hasVisitedTarget(left))
+        assertFalse(calculator.hasVisitedTarget(right))
+    }
+
+    @Test
+    fun `a growing covered suffix does not rescan the entire path on each step`() {
+        var lookups = 0
+        val loop = appGraph {
+            method(name = "method", instructionsCount = 2) {
+                entryPoint(offset = 0)
+                edge(from = 0, to = 1)
+                edge(from = 1, to = 1)
+            }
+        }
+        val countedGraph = object : ApplicationGraph<String, TestInstruction> by loop {
+            override fun methodOf(node: TestInstruction): String {
+                lookups++
+                return loop.methodOf(node)
+            }
+        }
+        val goal = TestInstruction(method = "method", offset = 0)
+        val covered = TestInstruction(method = "method", offset = 1)
+        val calculator = CallStackDistanceCalculator(
+            targets = listOf(goal),
+            cfgStatistics = CfgStatisticsImpl(countedGraph),
+            applicationGraph = countedGraph,
+        )
+        val length = 1024
+        var path = PathNode.root<TestInstruction>() + goal
+
+        repeat(length) {
+            path += covered
+            assertTrue(calculator.hasVisitedTarget(path))
+        }
+
+        assertTrue(lookups <= 4 * length, message = "Performed $lookups lookups for $length steps")
     }
 
     @Test

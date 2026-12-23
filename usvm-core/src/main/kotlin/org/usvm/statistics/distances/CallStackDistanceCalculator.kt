@@ -1,8 +1,13 @@
 package org.usvm.statistics.distances
 
+import org.usvm.PathNode
 import org.usvm.UCallStack
 import org.usvm.statistics.ApplicationGraph
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import kotlin.math.min
+
+private typealias PathShortcuts<Statement> = WeakHashMap<PathNode<Statement>, WeakReference<PathNode<Statement>>>
 
 /**
  * Calculates shortest distances from location (represented as statement and call stack) to the set of targets
@@ -17,12 +22,14 @@ import kotlin.math.min
 class CallStackDistanceCalculator<Method, Statement>(
     targets: Collection<Statement>,
     private val cfgStatistics: CfgStatistics<Method, Statement>,
-    applicationGraph: ApplicationGraph<Method, Statement>
+    private val applicationGraph: ApplicationGraph<Method, Statement>,
 ) : DistanceCalculator<Method, Statement, UInt> {
 
     // TODO: optimize for single target case
     private val targetsByMethod = hashMapOf<Method, HashSet<Statement>>()
     private val minLocalDistanceToTargetCache = hashMapOf<Method, HashMap<Statement, UInt>>()
+
+    private var pathShortcuts: PathShortcuts<Statement>? = null
 
     init {
         for (target in targets) {
@@ -43,18 +50,59 @@ class CallStackDistanceCalculator<Method, Statement>(
         val statements = targetsByMethod.computeIfAbsent(method) { hashSetOf() }
         val wasAdded = statements.add(statement)
         if (wasAdded) {
+            // A new target can be inside a previously skipped path segment.
+            pathShortcuts = null
             minLocalDistanceToTargetCache.remove(method)
         }
         return wasAdded
     }
 
     fun removeTarget(method: Method, statement: Statement): Boolean {
-        val statements = targetsByMethod[method]
-        val wasRemoved = statements?.remove(statement) ?: false
-        if (wasRemoved) {
-            minLocalDistanceToTargetCache.remove(method)
+        val statements = targetsByMethod[method] ?: return false
+        if (!statements.remove(statement)) return false
+
+        if (statements.isEmpty()) {
+            targetsByMethod.remove(method)
         }
-        return wasRemoved
+        if (targetsByMethod.isEmpty()) {
+            pathShortcuts = null
+        }
+
+        minLocalDistanceToTargetCache.remove(method)
+        return true
+    }
+
+    /**
+     * Checks the same active targets as forward distance, including external coverage updates.
+     * Each shortcut skips only non-targets. Its destination is checked again after removals.
+     */
+    internal fun hasVisitedTarget(path: PathNode<Statement>): Boolean {
+        if (targetsByMethod.isEmpty()) return false
+
+        val shortcuts = pathShortcuts ?: PathShortcuts<Statement>().also {
+            pathShortcuts = it
+        }
+
+        var candidate = path
+        while (true) {
+            val parent = candidate.parent ?: break
+            val statement = candidate.statement
+            val method = applicationGraph.methodOf(statement)
+            val isTarget = targetsByMethod[method]?.contains(statement) == true
+            if (isTarget) break
+
+            candidate = shortcuts[candidate]?.get() ?: parent
+        }
+
+        // Compress the skipped segment for growing paths and forks. A live node retains
+        // all its ancestors, so shortcuts need not keep any discarded path alive.
+        val destination = WeakReference(candidate)
+        var node = path
+        while (node !== candidate) {
+            node = shortcuts.put(node, destination)?.get() ?: checkNotNull(node.parent)
+        }
+
+        return candidate.parent != null
     }
 
     override fun calculateDistance(currentStatement: Statement, callStack: UCallStack<Method, Statement>): UInt {
