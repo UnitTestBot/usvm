@@ -3,6 +3,7 @@ package org.usvm
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 
 enum class SolverType {
     YICES,
@@ -273,4 +274,9 @@ data class UMachineOptions(
      * Disable this for budget/exhaustion experiments that must retain those states between turns.
      */
     val removeCoveredEntryPoints: Boolean = true,
+    /**
+     * Optional absolute cutoff on the caller's monotonic clock. Unlike [timeout], this includes setup
+     * and earlier work. The machine checks both limits between steps.
+     */
+    val deadline: TimeMark? = null,
 )

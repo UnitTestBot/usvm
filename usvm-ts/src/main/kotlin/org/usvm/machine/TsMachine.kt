@@ -225,6 +225,8 @@ class TsMachine(
         interpreter.resetStepFailure()
         failureTrackingUnknownCallObserver.reset()
 
+        if (options.deadline?.hasPassedNow() == true) return emptyAnalysisResult(timedOut = true)
+
         val (initialStates, unsupportedPaths, infeasibleEntryPoints) =
             createInitialStates(methods, targets, configureInitialState)
 
@@ -289,11 +291,8 @@ class TsMachine(
                 }
 
                 val result = strategy.shouldStop()
-                if (result && timeStatistics.runningTime >= options.timeout) {
-                    timedOut = true
-                }
-
                 if (result) {
+                    timedOut = timeStatistics.runningTime >= options.timeout || options.deadline?.hasPassedNow() == true
                     logger.warn { "Stop strategy finished execution: ${strategy.stopReason()}" }
                 }
 
@@ -405,12 +404,13 @@ class TsMachine(
     }
 
     private fun emptyAnalysisResult(
-        unsupportedPaths: Set<String>,
-        infeasibleEntryPoints: List<String>,
+        unsupportedPaths: Set<String> = emptySet(),
+        infeasibleEntryPoints: List<String> = emptyList(),
+        timedOut: Boolean = false,
     ) = TsMachineAnalysisResult(
         states = emptyList(),
-        stopReason = TsAnalysisStopReason.EXHAUSTED,
-        timedOut = false,
+        stopReason = if (timedOut) TsAnalysisStopReason.STOPPED else TsAnalysisStopReason.EXHAUSTED,
+        timedOut = timedOut,
         unsupportedCall = false,
         engineFailed = false,
         unsupportedPaths = unsupportedPaths.toList(),

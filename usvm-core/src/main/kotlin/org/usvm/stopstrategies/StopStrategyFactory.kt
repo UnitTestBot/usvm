@@ -19,6 +19,8 @@ fun createStopStrategy(
 
     val stopStrategies = mutableListOf<StopStrategy>()
 
+    options.deadline?.let { stopStrategies.add(DeadlineStopStrategy(it)) }
+
     val stepLimit = options.stepLimit
     if (stepLimit != null) {
         stopStrategies.add(StepLimitStopStrategy(stepLimit, stepsStatistics.value))

@@ -35,6 +35,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.TestTimeSource
 
 class UsvmPropertySearcherTest {
     @Test
@@ -406,6 +407,22 @@ class UsvmPropertySearcherTest {
         )
 
         assertEquals(UsvmPropertySearchStatus.TIMEOUT, result.status)
+    }
+
+    @Test
+    fun `a caller deadline stops the machine before its independent timeout`() {
+        val manifest = manifest(predicateExport = "violatedProperty")
+        val options = UMachineOptions(solverType = SolverType.YICES, deadline = TestTimeSource().markNow())
+        val expired = UsvmPropertySearcher(scene = scene, machineOptions = options)
+
+        val result = expired.search(
+            manifest = manifest,
+            mapping = mapper.map(manifest),
+            concreteCapability = ProjectionCapability(level = ProjectionLevel.EXACT),
+        )
+
+        assertEquals(UsvmPropertySearchStatus.TIMEOUT, result.status)
+        assertNull(result.inputs)
     }
 
     private fun searchWithCasts(manifest: PropertyManifest, failFast: Boolean = false): UsvmPropertySearchResult {

@@ -7,6 +7,8 @@ import org.usvm.ts.pbt.model.JsConcreteValue
 import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.observation.CompilerNumericLocalBinding
 import org.usvm.ts.pbt.observation.PropertyObservationSource
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** Auxiliary witnesses are useful evidence even when the complete original oracle holds. */
 @Serializable
@@ -213,19 +215,11 @@ data class WitnessReplayConfiguration(
 
 /** A monotonic budget that callers may create before search and share with replay/reduction. */
 class WitnessReplayDeadline(timeoutMillis: Long) {
-    private val startedAt = System.nanoTime()
-    private val budgetNanos = timeoutMillis * NANOS_PER_MILLISECOND
-
     init {
         require(timeoutMillis in 1..PropertyRunConfiguration.MAX_TIMEOUT_MILLIS)
     }
 
-    fun remainingMillis(): Long {
-        val elapsedNanos = System.nanoTime() - startedAt
-        return ((budgetNanos - elapsedNanos) / NANOS_PER_MILLISECOND).coerceAtLeast(0)
-    }
+    val expiresAt = TimeSource.Monotonic.markNow() + timeoutMillis.milliseconds
 
-    private companion object {
-        const val NANOS_PER_MILLISECOND = 1_000_000L
-    }
+    fun remainingMillis(): Long = (-expiresAt.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0)
 }
