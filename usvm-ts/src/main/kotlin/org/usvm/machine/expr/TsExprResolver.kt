@@ -522,6 +522,14 @@ class TsExprResolver(
                 checkUndefinedOrNullPropertyRead(scope, rawInstance, operand.field.name) ?: return null
                 val instance = resolveHeapRef(scope, rawInstance) ?: return null
 
+                val nativeMathConstant = scope.calcOnState { isNativeMathConstant(instance, operand.field.name) }
+                if (nativeMathConstant) {
+                    scope.doWithState {
+                        terminateAsUnsupported(reason = "Deleting readonly native Math constants is not modeled")
+                    }
+                    return null
+                }
+
                 val prototypeFallback = prototypeFallbackReason(instance, operand)
                 if (prototypeFallback != null) {
                     throw UnsupportedOperationException(prototypeFallback)
@@ -1766,6 +1774,11 @@ class TsSimpleValueResolver(
     }
 
     override fun visit(local: EtsLocal): UExpr<out USort>? {
+        if (local.name == "Math") {
+            val math = scope.calcOnState { resolveMathLocal(lastEnteredMethod, local) }
+            return math ?: resolveLocal(local)
+        }
+
         val isNonFiniteNumericName = local.name == "NaN" || local.name == "Infinity"
         if (isNonFiniteNumericName && hasSourceBinding(local)) {
             return resolveLocal(local)
