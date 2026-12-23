@@ -99,6 +99,7 @@ class TsMachine(
     unknownCallModels: TsUnknownCallModelCatalog? = null,
     /** Creates an observer with access to the analysis queue, including unsupported terminal states. */
     private val machineObserverFactory: ((UPathSelector<TsState>) -> UMachineObserver<TsState>)? = null,
+    private val pathGuidance: TsPathGuidance<*>? = null,
 ) : UMachine<TsState>() {
     init {
         val hasCompatibleCoverageScope = tsOptions.classCoverageTargets == null ||
@@ -249,7 +250,7 @@ class TsMachine(
 
         val timeStatistics = createTimeStatistics()
 
-        val pathSelector = createPathSelector(
+        val configured = createPathSelector(
             initialStates = initialStates,
             options = options,
             applicationGraph = graph,
@@ -259,6 +260,7 @@ class TsMachine(
             callGraphStatisticsFactory = { callGraphStatistics },
             coverageDistanceCalculatorFactory = { getCoverageDistanceCalculator(coverageStatistics) },
         )
+        val pathSelector = pathGuidance?.interleave(configured, initialStates.values, graph, options) ?: configured
 
         val statesCollector = createStatesCollector(coverageStatistics)
 

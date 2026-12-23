@@ -13,6 +13,7 @@ import org.usvm.ts.pbt.usvm.UsvmPropertySearchStatus
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KotlinPropertyDslTest {
@@ -214,6 +215,31 @@ class KotlinPropertyDslTest {
         assertEquals(WitnessOracleOutcome.THREW, run.symbolicReplay?.candidate?.target?.expectedOutcome)
         assertFailsWith<DslPropertyAssertionError> { run.requireSuccess() }
     }
+
+    @Test
+    fun `expired total deadline skips symbolic analysis and cannot report success`() {
+        val program = addition(exportName = "add")
+
+        val run = runner.run(
+            program = program,
+            engine = PropertyEngine.USVM,
+            configuration = configuration.copy(timeoutMillis = 1),
+        )
+
+        val diagnostic = run.executionDiagnostic()
+        assertTrue(run.symbolicSkippedDueToDeadline, diagnostic)
+        assertNull(run.concrete, diagnostic)
+        assertNull(run.symbolic, diagnostic)
+        assertNull(run.symbolicReplay, diagnostic)
+        assertTrue(run.elapsedMillis >= 1, diagnostic)
+        assertFailsWith<DslPropertyExecutionError> { run.requireSuccess() }
+    }
+
+    private fun DslPropertyRun.executionDiagnostic(): String =
+        "elapsedMillis=$elapsedMillis, budgetMillis=$budgetMillis, " +
+            "symbolicSkippedDueToDeadline=$symbolicSkippedDueToDeadline, symbolicStatus=${symbolic?.status}, " +
+            "concreteStatus=${concrete?.status}, replayStatus=${symbolicReplay?.status}, " +
+            "replayFailure=${symbolicReplay?.originalReplay?.failure}"
 
     private fun addition(exportName: String): DslProperty = defineProperty(id = "calculator.$exportName") {
         val sum = function<(Double, Double) -> Double>(module = "calculator.ts", exportName = exportName)

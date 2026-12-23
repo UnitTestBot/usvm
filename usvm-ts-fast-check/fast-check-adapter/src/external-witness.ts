@@ -305,7 +305,7 @@ async function replayOnce(
   };
   try {
     const holds = await contexts.run(context, () => invokePropertyOnce(
-      values, predicate, precondition, undefined, 'replay', () => {
+      values, predicate, precondition, undefined, 'replay', undefined, () => {
         context.active = true;
         if (entryEvent !== undefined) context.events.push(entryEvent);
       },
