@@ -1,9 +1,14 @@
 export const nativeDegreesToRadians = Math.PI / 180;
 const nativePi = () => Math.PI;
+const recoveryFactor = Math.pow(2, 16);
 
 export class NativeMathIdentity {
     static initializedConstant(): number {
         return nativeDegreesToRadians;
+    }
+
+    static packedPosition(): number {
+        return 7 + 65537 * recoveryFactor;
     }
 
     static closureConstant(): number {
@@ -40,6 +45,16 @@ export class NativeMathIdentity {
             return Math.sign(-2);
         } catch {
             return 8;
+        }
+    }
+
+    static localPow(): number {
+        let Math!: Math;
+
+        try {
+            return Math.pow(2, 3);
+        } catch {
+            return 23;
         }
     }
 

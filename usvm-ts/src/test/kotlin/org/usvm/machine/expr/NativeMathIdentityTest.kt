@@ -50,6 +50,17 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `module initializer supplies an exact power of two beyond 32 bit packing`() {
+        val expected = 4_295_032_839.0
+
+        discoverProperties<TsTestValue.TsNumber>(
+            method = method(name = "packedPosition"),
+            { result -> result.number == expected },
+            invariants = arrayOf({ result -> result.number == expected }),
+        )
+    }
+
+    @Test
     fun `closure sees the native Math global`() {
         discoverProperties<TsTestValue.TsNumber>(
             method = method(name = "closureConstant"),
@@ -104,6 +115,15 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
     }
 
     @Test
+    fun `a typed local Math cannot dispatch native pow`() {
+        discoverProperties<TsTestValue.TsNumber>(
+            method = method(name = "localPow"),
+            { result -> result.number == 23.0 },
+            invariants = arrayOf({ result -> result.number == 23.0 }),
+        )
+    }
+
+    @Test
     fun `native constant descriptor mutations remain explicit unsupported operations`() {
         for (name in listOf("writeConstant", "deleteConstant")) {
             val outcome = TsMachine(scene = scene, options = options, tsOptions = TsOptions()).use { machine ->
@@ -121,6 +141,7 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
         val source = getResourcePath("/models/NativeMathIdentity.ts").readText()
         val checks = """
             if (NativeMathIdentity.initializedConstant() !== Math.PI / 180) throw Error("module constant");
+            if (NativeMathIdentity.packedPosition() !== 4295032839) throw Error("packed offset");
             if (NativeMathIdentity.closureConstant() !== Math.PI) throw Error("closure constant");
             if (NativeMathIdentity.aliasIdentity() !== 1) throw Error("alias identity");
             if (NativeMathIdentity.constants() !== 1) throw Error("native constants");
@@ -128,6 +149,7 @@ class NativeMathIdentityTest : TsMethodTestRunner() {
             if (NativeMathIdentity.uninitializedLocalShadow() !== 5) throw Error("uninitialized local shadow");
             if (NativeMathIdentity.untypedLocalShadow() !== 5) throw Error("untyped local shadow");
             if (NativeMathIdentity.localSign() !== 8) throw Error("local sign");
+            if (NativeMathIdentity.localPow() !== 23) throw Error("local pow");
             if (NativeMathIdentity.parameterShadow() !== 19) throw Error("parameter shadow");
         """.trimIndent()
 

@@ -81,13 +81,13 @@ internal fun TsState.isNativeMathConstant(instance: UHeapRef, field: String): Bo
 }
 
 /** Only the original method of the actual Math object may bypass virtual lookup. */
-internal fun TsState.isNativeMathSign(receiver: UExpr<*>): Boolean {
+internal fun TsState.isNativeMathMethod(receiver: UExpr<*>, fieldName: String): Boolean {
     val owner = ctx.scene.sdkClasses.singleOrNull { it.name == "Math" } ?: return false
     val instance = staticStorage[owner] ?: return false
     if (receiver != instance) return false
 
-    val written = ctx.writtenPropertyLValue(instance, fieldName = "sign")
-    val deleted = ctx.deletedFieldLValue(instance, fieldName = "sign")
+    val written = ctx.writtenPropertyLValue(instance, fieldName = fieldName)
+    val deleted = ctx.deletedFieldLValue(instance, fieldName = fieldName)
     val untouched = memory.read(written).isFalse && memory.read(deleted).isFalse
-    return untouched && (instance to "sign") !in writtenConcreteFields
+    return untouched && (instance to fieldName) !in writtenConcreteFields
 }

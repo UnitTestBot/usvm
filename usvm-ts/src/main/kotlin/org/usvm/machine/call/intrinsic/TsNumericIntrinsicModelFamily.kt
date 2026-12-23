@@ -1,5 +1,6 @@
 package org.usvm.machine.call.intrinsic
 
+import io.ksmt.expr.KFp64Value
 import io.ksmt.expr.KFpRoundingMode
 import io.ksmt.sort.KFp64Sort
 import io.ksmt.utils.asExpr
@@ -13,7 +14,7 @@ import org.usvm.machine.call.TsUnknownCallModelExecution
 import org.usvm.machine.call.TsUnknownCallModelSuccessor
 import org.usvm.machine.call.TsUnknownCallTarget
 import org.usvm.machine.call.hasBuiltinGlobalOwner
-import org.usvm.machine.expr.isNativeMathSign
+import org.usvm.machine.expr.isNativeMathMethod
 import org.usvm.machine.state.TsState
 
 internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily {
@@ -22,6 +23,7 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
     const val MATH_FLOOR_ID: String = "ts.math.floor"
     const val MATH_MAX_ID: String = "ts.math.max"
     const val MATH_MIN_ID: String = "ts.math.min"
+    const val MATH_POW_ID: String = "ts.math.pow"
     const val MATH_ROUND_ID: String = "ts.math.round"
     const val MATH_SIGN_ID: String = "ts.math.sign"
     const val MATH_SQRT_ID: String = "ts.math.sqrt"
@@ -80,6 +82,12 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
                 combine = state::mathMin,
             )
         },
+    )
+    private val mathPowModel = NumericIntrinsicModel(
+        id = MATH_POW_ID,
+        methodName = "pow",
+        enclosingClassName = "Math",
+        implementation = ::mathPow,
     )
     private val mathRoundModel = NumericIntrinsicModel(
         id = MATH_ROUND_ID,
@@ -143,6 +151,7 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
         mathFloorModel,
         mathMaxModel,
         mathMinModel,
+        mathPowModel,
         mathRoundModel,
         mathSignModel,
         mathSqrtModel,
@@ -157,9 +166,14 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
 private class NumericIntrinsicModel(
     override val id: String,
     methodName: String,
+    enclosingClassName: String? = null,
     private val implementation: (TsState, TsUnknownCall) -> TsUnknownCallModelExecution?,
 ) : TsUnknownCallModel {
-    override val target = numericTarget(methodName)
+    override val target = TsUnknownCallTarget(
+        methodName = methodName,
+        enclosingClassName = enclosingClassName,
+        failureReason = TsUnknownCallFailureReason.PARTIAL_APPROXIMATION,
+    )
 
     override fun apply(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? =
         implementation(state, call)
@@ -201,11 +215,6 @@ private fun roundingMathCall(
         }
     }
 }
-
-private fun numericTarget(methodName: String) = TsUnknownCallTarget(
-    methodName = methodName,
-    failureReason = TsUnknownCallFailureReason.PARTIAL_APPROXIMATION,
-)
 
 private fun unaryMathCall(
     state: TsState,
@@ -298,9 +307,32 @@ private fun TsState.isSafeInteger(value: UExpr<KFp64Sort>) = with(ctx) {
     )
 }
 
+// Binary64 represents 2^n exactly between its smallest subnormal and largest power of two.
+private const val MIN_EXACT_POWER_OF_TWO = -1_074
+private const val MAX_EXACT_POWER_OF_TWO = 1_023
+
+private fun mathPow(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? {
+    val receiver = call.receiver?.resolved ?: return null
+    val nativePow = state.isNativeMathMethod(receiver, fieldName = "pow")
+    if (!nativePow) return null
+
+    val base = call.arguments.getOrNull(0)?.resolved as? KFp64Value ?: return null
+    val exponent = call.arguments.getOrNull(1)?.resolved as? KFp64Value ?: return null
+    if (base.value != 2.0) return null
+
+    val power = exponent.value.toInt()
+    val exact = power.toDouble() == exponent.value && power in MIN_EXACT_POWER_OF_TWO..MAX_EXACT_POWER_OF_TWO
+    if (!exact) return null
+
+    // Scale by an exact power of two. A general host pow can differ from JavaScript.
+    val result = Math.scalb(1.0, power)
+    return state.normalExecution(state.ctx.mkFp64(result))
+}
+
 private fun mathSign(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? = with(state.ctx) {
     val receiver = call.receiver?.resolved ?: return null
-    if (!state.isNativeMathSign(receiver)) return null
+    val nativeSign = state.isNativeMathMethod(receiver, fieldName = "sign")
+    if (!nativeSign) return null
     if (call.arguments.isEmpty()) return state.normalExecution(mkFp64NaN())
 
     val argument = call.arguments.first().resolved ?: return null
