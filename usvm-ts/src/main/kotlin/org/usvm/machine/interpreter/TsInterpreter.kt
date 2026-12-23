@@ -35,6 +35,7 @@ import org.jacodb.ets.utils.INSTANCE_INIT_METHOD_NAME
 import org.jacodb.ets.utils.callExpr
 import org.usvm.StepResult
 import org.usvm.StepScope
+import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UInterpreter
 import org.usvm.api.initializeArray
@@ -495,27 +496,7 @@ class TsInterpreter(
                 val content = stmt.args.drop(numNormal).map {
                     with(ctx) { it.toFakeObject(scope) }
                 }
-                val array = scope.calcOnState {
-                    // In a common case we cannot determine the type of the array
-                    val type = EtsArrayType(EtsUnknownType, dimensions = 1)
-                    val descriptor = ctx.arrayDescriptorOf(type)
-
-                    val address = memory.allocConcrete(descriptor)
-                    memory.initializeArray(
-                        arrayHeapRef = address,
-                        type = descriptor,
-                        sort = ctx.addressSort,
-                        sizeSort = ctx.sizeSort,
-                        contents = content.asSequence(),
-                    )
-                    markDenseArrayOwnSlots(
-                        array = address,
-                        length = ctx.mkBv(content.size),
-                        capacity = content.size,
-                    )
-                    address
-                }
-                args += array
+                args += scope.calcOnState { allocateRestArray(content) }
             } else {
                 // normal call
 
@@ -864,4 +845,21 @@ class TsInterpreter(
     // TODO: expand with interpreter implementation
     private val EtsStmt.nextStmt: EtsStmt?
         get() = graph.successors(this).firstOrNull()
+}
+
+private fun TsState.allocateRestArray(content: List<UConcreteHeapRef>): UConcreteHeapRef {
+    val type = EtsArrayType(EtsUnknownType, dimensions = 1)
+    val descriptor = ctx.arrayDescriptorOf(type)
+    val address = memory.allocConcrete(descriptor)
+
+    memory.initializeArray(
+        arrayHeapRef = address,
+        type = descriptor,
+        sort = ctx.addressSort,
+        sizeSort = ctx.sizeSort,
+        contents = content.asSequence(),
+    )
+    markDenseArrayOwnSlots(array = address, length = ctx.mkBv(content.size), capacity = content.size)
+
+    return address
 }
