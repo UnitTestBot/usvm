@@ -16,11 +16,13 @@ const smallOffsets = [-1, 1, -2, 2];
 const commonAnchors = [0, 1, -1, 2, -2, 4, 8, 16];
 // Keep the original pair-selection stream for small signatures.
 const maxEagerNumericSlots = 16;
+const maxSourceAnchors = 256;
 
 /** Adds sampling bias without changing the underlying input support. */
 export function relatedNumberArbitrary(
   inputs: PropertyManifestInput[],
   independentSlots: fc.Arbitrary<JsConcreteValue>[],
+  sourceLiterals?: readonly number[],
 ): fc.Arbitrary<JsConcreteValue[]> {
   const numericSlots = inputs.flatMap((input, index): NumericSlot[] => {
     const range = numericRange(input.domain);
@@ -63,7 +65,96 @@ export function relatedNumberArbitrary(
     }
   }
 
-  return fc.oneof(...branches);
+  const related = fc.oneof(...branches);
+  if (sourceLiterals === undefined) return related;
+
+  const withOneChange = changeOneNumber(related, numericSlots, sourceLiterals, independentSlots);
+  const shared = sourceAnchors(intersection(numericSlots), sourceLiterals);
+  if (shared.length === 0) return fc.oneof(related, withOneChange);
+
+  const repeated = repeatSourceNumber(shared, numericSlots, independentSlots);
+  return fc.oneof({ weight: 2, arbitrary: related }, withOneChange, repeated);
+}
+
+function sourceAnchors(range: NumericRange, magnitudes: readonly number[]): number[] {
+  const anchors: number[] = [];
+  for (const magnitude of magnitudes) {
+    for (const value of [magnitude, -magnitude]) {
+      if (contains(range, value)) anchors.push(value);
+      if (anchors.length === maxSourceAnchors) return anchors;
+    }
+  }
+  return anchors;
+}
+
+function neighborIn(slot: NumericSlot, anchor: number, offset: number): number {
+  if (offset === 0) return anchor;
+
+  const neighbor = anchor + offset;
+  const exact = Number.isFinite(neighbor) && neighbor - anchor === offset && neighbor - offset === anchor;
+  return exact && contains(slot, neighbor) ? neighbor : anchor;
+}
+
+function changeOneNumber(
+  related: fc.Arbitrary<JsConcreteValue[]>,
+  numericSlots: NumericSlot[],
+  literals: readonly number[],
+  independentSlots: fc.Arbitrary<JsConcreteValue>[],
+): fc.Arbitrary<JsConcreteValue[]> {
+  const coordinates = numericSlots.map(slot => {
+    const anchors = sourceAnchors(slot, literals);
+    const anchor = anchors.length === 0 ? fc.constant(null) : fc.oneof(fc.constant(null), fc.constantFrom(...anchors));
+    return anchor.map(value => ({ slot, value }));
+  });
+  const choice = fc.tuple(fc.oneof(...coordinates), fc.constantFrom(-1, 0, 1));
+
+  return fc.tuple(related, fc.noShrink(choice)).chain(([values, [{ slot, value }, offset]]) => {
+    const original = values[slot.index] as number;
+    const initial = neighborIn(slot, value ?? original, offset);
+    return new SourceNumber(initial, independentSlots[slot.index]!).map(replacement => {
+      const changed = [...values];
+      changed[slot.index] = replacement;
+      return changed;
+    });
+  });
+}
+
+function repeatSourceNumber(
+  anchors: number[],
+  numericSlots: NumericSlot[],
+  independentSlots: fc.Arbitrary<JsConcreteValue>[],
+): fc.Arbitrary<JsConcreteValue[]> {
+  const coordinate = fc.oneof(fc.constant(null), fc.integer({ min: 0, max: numericSlots.length - 1 }));
+  const choice = fc.tuple(fc.constantFrom(...anchors), coordinate, fc.constantFrom(-1, 1));
+
+  return fc.noShrink(choice).chain(([anchor, position, offset]) => {
+    const slots = [...independentSlots];
+    for (const [index, slot] of numericSlots.entries()) {
+      const value = index === position ? neighborIn(slot, anchor, offset) : anchor;
+      slots[slot.index] = new SourceNumber(value, independentSlots[slot.index]!);
+    }
+
+    return fc.tuple(...slots);
+  });
+}
+
+/** Generate the chosen value once, then use the original scalar domain for all fast-check shrinks. */
+class SourceNumber extends fc.Arbitrary<JsConcreteValue> {
+  constructor(private readonly initial: number, private readonly domain: fc.Arbitrary<JsConcreteValue>) {
+    super();
+  }
+
+  generate(): fc.Value<number> {
+    return new fc.Value(this.initial, undefined);
+  }
+
+  canShrinkWithoutContext(value: unknown): value is JsConcreteValue {
+    return this.domain.canShrinkWithoutContext(value);
+  }
+
+  shrink(value: JsConcreteValue, context: unknown): fc.Stream<fc.Value<JsConcreteValue>> {
+    return this.domain.shrink(value, context);
+  }
 }
 
 function pairArbitrary(

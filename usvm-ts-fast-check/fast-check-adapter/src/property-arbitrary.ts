@@ -6,19 +6,21 @@ import type { PropertyManifestWire } from './execute-property.js';
 import { projectDomain } from './project-domain.js';
 import { relatedNumberArbitrary } from './related-number-arbitrary.js';
 
-export type PropertyInputSampling = 'related-numbers';
+export type PropertyInputSampling = 'related-numbers' | 'source-neighbors';
 
 /** Constructs declared joint support; it does not interpret predicate or precondition behavior. */
 export function buildPropertyArbitrary(
   manifest: PropertyManifestWire,
   inputSampling?: PropertyInputSampling,
+  sourceLiterals: readonly number[] = [],
 ): fc.Arbitrary<JsConcreteValue[]> {
   const generator = manifest.generator;
   if (generator === undefined) {
     const slots = manifest.inputs.map((input, index) =>
       projectDomain(input.domain, `manifest.inputs[${index}].domain`));
-    if (inputSampling === 'related-numbers') {
-      return relatedNumberArbitrary(manifest.inputs, slots);
+    if (inputSampling !== undefined) {
+      const literals = inputSampling === 'source-neighbors' ? sourceLiterals : undefined;
+      return relatedNumberArbitrary(manifest.inputs, slots, literals);
     }
 
     return fc.tuple(...slots);
