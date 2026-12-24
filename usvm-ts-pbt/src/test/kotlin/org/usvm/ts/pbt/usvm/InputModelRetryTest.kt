@@ -36,6 +36,7 @@ class InputModelRetryTest {
             valid.copy(phase = ObservationPhase.REPLAY),
             valid.copy(phase = ObservationPhase.SHRINK),
             valid.copy(origin = ObservationOrigin.SOLVER),
+            valid.copy(phase = ObservationPhase.EXPLICIT),
             valid.copy(outcome = ObservationOutcome.FALSE),
             valid.copy(admission = ObservationAdmission.REJECTED),
             valid.copy(input = input.copy(status = ObservationValueStatus.TRUNCATED)),
@@ -52,8 +53,10 @@ class InputModelRetryTest {
         )
 
         val hints = UsvmInputHints.fromObservations(observations, limit = 1)
+        val paths = UsvmInputHints.forCoveredPaths(observations, limit = 1)
         val retry = InputModelRetry(hints, deadlineReached = { true })
 
+        assertEquals(listOf(tuple, tuple), paths.tuples)
         assertEquals(listOf(tuple), hints.tuples)
         assertNull(retry.nextRestriction())
         assertEquals(0, retry.snapshot().retries)

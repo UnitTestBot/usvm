@@ -146,49 +146,35 @@ class UsvmPropertySearcher(
         onCompletedInput: ((UsvmCompletedInput) -> Unit)?,
     ): UsvmPropertySearchResult {
         lateinit var projection: UsvmDeclaredDomainProjection
-        val completedInputs = linkedSetOf<UsvmCompletedInput>()
-        val completionDiagnostics = mutableListOf<CapabilityDiagnostic>()
-        var omittedCompletedInputs = 0
-        val target = UsvmViolationTsTarget()
+        val completions = CompletionLog(manifest, guidance, completedInputLimit, onCompletedInput)
+        val online = guidance?.requiresConfirmation == true
+        val target = UsvmViolationTsTarget { state ->
+            if (guidance == null || !online) {
+                true
+            } else {
+                guidance.verify(violationResult(manifest, capability, state, projection))
+            }
+        }
         val runtimeLimitations = UsvmRuntimeLimitationObserver()
         val retry = guidance?.inputRetry(deadlineReached)
         lateinit var observer: UsvmViolationObserver
         observer = UsvmViolationObserver(
             checks = runtimeLimitations.solverChecks,
             target = target,
+            checkPredicate = { state -> (!online || !target.isRemoved) && guidance?.checkPredicate(state) != false },
             onSelectedState = { state ->
-                guidance?.rememberCrossing(state) {
-                    resolveCompletedInput(state, manifest, projection).getOrNull()
+                if (guidance != null && !guidance.onRoute) {
+                    guidance.rememberCrossing(state) {
+                        resolveCompletedInput(state, manifest, projection).getOrNull()
+                    }
                 }
             },
         ) { state ->
-            val completed = isCompletedInvocation(state)
-            val capture = completed && completedInputLimit > 0 && completedInputs.size < completedInputLimit
-            if (completed && completedInputLimit > 0 && !capture) omittedCompletedInputs += 1
-            if (guidance != null || capture) {
-                val violation = observer.violationStates.lastOrNull { it.pathNode === state.pathNode }
-                val replayState = violation ?: state
-                val resolved = resolveCompletedInput(replayState, manifest, projection)
-                val inputs = resolved.getOrNull()
-                if (capture && inputs == null) {
-                    completionDiagnostics += diagnostic(
-                        code = "usvm.completed-input.unavailable",
-                        message = resolved.exceptionOrNull()?.message ?: "Original input could not be resolved",
-                        path = "completedInputs",
-                    )
-                }
-                if (inputs != null) {
-                    if (capture) {
-                        val input = UsvmCompletedInput(inputs = inputs, expectedOutcome = completedOutcome(violation))
-                        val added = completedInputs.add(input)
-                        if (added) {
-                            guidance?.rememberHintCompletion(replayState)
-                            onCompletedInput?.invoke(input)
-                        }
-                    }
-                    guidance?.confirm(replayState, inputs, expectsViolation = violation != null)
-                }
-            }
+            // Replay models are already admitted samples. Do not record them as new native work.
+            val skipCapture = guidance?.onRoute == true || online && target.isRemoved
+            if (skipCapture) return@UsvmViolationObserver
+
+            completions.record(state, observer.violationStates, projection)
         }
 
         val objectShapes = PlainObjectInputShapes(scene, manifest.inputs.map { it.domain })
@@ -196,11 +182,11 @@ class UsvmPropertySearcher(
 
         return TsMachine(
             scene = objectShapes.scene,
-            options = machineOptions,
+            options = if (online) machineOptions.copy(stopOnTargetsReached = true) else machineOptions,
             tsOptions = tsOptions,
             machineObserver = observer,
             deadlineReached = deadlineReached,
-            pathSelectorFactory = guidance?.takeIf { it.selectionSupported }?.let { it::selector },
+            pathSelectorFactory = guidance?.selectorFactory { projection },
             observer = runtimeLimitations,
             solverRetry = retry,
         ).use { machine ->
@@ -239,11 +225,52 @@ class UsvmPropertySearcher(
 
             val retryStatistics = retry?.snapshot()
             searchResult.copy(
-                diagnostics = (searchResult.diagnostics + runtimeDiagnostics + completionDiagnostics).distinct(),
-                completedInputs = completedInputs.toList(),
-                omittedCompletedInputs = omittedCompletedInputs,
+                diagnostics = (searchResult.diagnostics + runtimeDiagnostics + completions.diagnostics).distinct(),
+                completedInputs = completions.inputs.toList(),
+                omittedCompletedInputs = completions.omitted,
                 solverStatistics = runtimeLimitations.solverChecks.snapshot(machineOptions, retryStatistics),
             )
+        }
+    }
+
+    private inner class CompletionLog(
+        private val manifest: PropertyManifest,
+        private val guidance: UsvmEdgeGuidance?,
+        private val limit: Int,
+        private val onCompleted: ((UsvmCompletedInput) -> Unit)?,
+    ) {
+        val inputs = linkedSetOf<UsvmCompletedInput>()
+        val diagnostics = mutableListOf<CapabilityDiagnostic>()
+        var omitted = 0
+            private set
+
+        fun record(state: TsState, violations: List<TsState>, projection: UsvmDeclaredDomainProjection) {
+            val completed = limit > 0 && isCompletedInvocation(state)
+            val capture = completed && inputs.size < limit
+            if (completed && !capture) omitted++
+            if (guidance == null && !capture) return
+
+            val violation = violations.lastOrNull { it.pathNode === state.pathNode }
+            val replayState = violation ?: state
+            val resolved = resolveCompletedInput(replayState, manifest, projection)
+            val values = resolved.getOrNull()
+            if (capture && values == null) {
+                diagnostics += diagnostic(
+                    code = "usvm.completed-input.unavailable",
+                    message = resolved.exceptionOrNull()?.message ?: "Original input could not be resolved",
+                    path = "completedInputs",
+                )
+            }
+            if (values == null) return
+
+            if (capture) {
+                val input = UsvmCompletedInput(inputs = values, expectedOutcome = completedOutcome(violation))
+                if (inputs.add(input)) {
+                    guidance?.rememberHintCompletion(replayState)
+                    onCompleted?.invoke(input)
+                }
+            }
+            guidance?.confirm(replayState, values, expectsViolation = violation != null)
         }
     }
 
@@ -560,11 +587,21 @@ private fun UsvmPropertySearchResult.withCandidate(
     )
 }
 
-private class UsvmViolationTsTarget : TsTarget(location = null)
+private class UsvmViolationTsTarget(
+    private val verify: (TsState) -> Boolean,
+) : TsTarget(location = null) {
+    fun tryReach(state: TsState): Boolean {
+        if (!verify(state)) return false
+
+        propagate(state)
+        return true
+    }
+}
 
 private class UsvmViolationObserver(
     private val checks: SolverChecks,
     private val target: UsvmViolationTsTarget,
+    private val checkPredicate: (TsState) -> Boolean,
     private val onSelectedState: (TsState) -> Unit,
     private val onCompletedState: (TsState) -> Unit = {},
 ) : UMachineObserver<TsState> {
@@ -591,32 +628,48 @@ private class UsvmViolationObserver(
         }
 
         when (val result = state.methodResult) {
-            is TsMethodResult.TsException -> recordViolation(state)
-            is TsMethodResult.Success -> with(state.ctx) {
-                val returnValue = result.value.takeIf { it.sort == boolSort }?.asExpr(boolSort) ?: return@with
-                val candidateState = state.clone()
-                candidateState.pathConstraints += returnValue.not()
-                val previousChecks = checks.total
-                val solverResult = solver<EtsType>().check(candidateState.pathConstraints)
-
-                when (solverResult) {
-                    is USatResult -> {
-                        candidateState.models = listOf(solverResult.model)
-                        recordViolation(candidateState)
-                    }
-
-                    is UUnsatResult -> Unit
-                    is UUnknownResult -> checks.unresolved(state.id, previousChecks)
+            is TsMethodResult.TsException -> {
+                if (!checkPredicate(state)) return
+                // A shared route can still carry multiple models. Exception classification
+                // and native replay must refer to the same concrete representative.
+                val candidate = if (state.models.size > 1) {
+                    state.clone().apply { models = listOf(state.models.first()) }
+                } else {
+                    state
                 }
+                if (!recordViolation(candidate)) return
             }
+            is TsMethodResult.Success -> if (!checkResult(state, result)) return
 
             TsMethodResult.NoCall -> Unit
         }
         onCompletedState(state)
     }
 
-    private fun recordViolation(state: TsState) {
-        target.propagate(state)
+    private fun checkResult(state: TsState, result: TsMethodResult.Success): Boolean = with(state.ctx) {
+        val returnValue = result.value.takeIf { it.sort == boolSort }?.asExpr(boolSort) ?: return@with true
+        if (!checkPredicate(state)) return@with false
+
+        val candidateState = state.clone()
+        candidateState.pathConstraints += returnValue.not()
+        val previousChecks = checks.total
+        val solverResult = solver<EtsType>().check(candidateState.pathConstraints)
+
+        when (solverResult) {
+            is USatResult -> {
+                candidateState.models = listOf(solverResult.model)
+                return@with recordViolation(candidateState)
+            }
+            is UUnsatResult -> Unit
+            is UUnknownResult -> checks.unresolved(state.id, previousChecks)
+        }
+        true
+    }
+
+    private fun recordViolation(state: TsState): Boolean {
+        if (!target.tryReach(state)) return false
+
         mutableViolationStates += state
+        return true
     }
 }

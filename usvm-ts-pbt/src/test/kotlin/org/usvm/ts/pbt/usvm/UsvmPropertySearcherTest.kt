@@ -36,6 +36,63 @@ import kotlin.time.Duration
 
 class UsvmPropertySearcherTest {
     @Test
+    fun `rejected candidate leaves the target open and missing coverage preserves the ordinary search`() {
+        val manifest = manifest(predicateExport = "twoCandidates")
+        val attempts = mutableListOf<List<JsConcreteValue>>()
+        val samples = UsvmInputHints(
+            propertyId = PropertyId(manifest.propertyId),
+            sources = emptyList(),
+            tuples = listOf(listOf(JsConcreteValue.number(2.0))),
+            limit = 1,
+        )
+        val feedback = UsvmCoverageFeedback(
+            initialCoverage = null,
+            coveredPathInputs = samples,
+            verifyViolation = { candidate ->
+                attempts += requireNotNull(candidate.inputs)
+                attempts.size == 2
+            },
+        )
+
+        val result = searcher.search(
+            manifest = manifest,
+            mapping = mapper.map(manifest),
+            concreteCapability = ProjectionCapability(level = ProjectionLevel.EXACT),
+            coverageFeedback = feedback,
+        )
+
+        assertNull(result.edgeGuidance?.coveredPaths)
+        assertEquals(2, attempts.distinct().size)
+        assertEquals(attempts.last(), result.inputs)
+        assertEquals(UsvmPropertySearchStatus.VIOLATION_REACHED, result.status)
+    }
+
+    @Test
+    fun `unconfirmed candidates do not reach the violation target`() {
+        val manifest = manifest(predicateExport = "violatedProperty")
+        var attempts = 0
+        val feedback = UsvmCoverageFeedback(
+            initialCoverage = null,
+            verifyViolation = {
+                attempts++
+                false
+            },
+        )
+
+        val result = searcher.search(
+            manifest = manifest,
+            mapping = mapper.map(manifest),
+            concreteCapability = ProjectionCapability(level = ProjectionLevel.EXACT),
+            coverageFeedback = feedback,
+        )
+
+        assertEquals(1, attempts)
+        assertNull(result.target)
+        assertNull(result.inputs)
+        assertTrue(result.status != UsvmPropertySearchStatus.VIOLATION_REACHED)
+    }
+
+    @Test
     fun `reports when no violation is reachable`() {
         val manifest = manifest(predicateExport = "validProperty")
 
