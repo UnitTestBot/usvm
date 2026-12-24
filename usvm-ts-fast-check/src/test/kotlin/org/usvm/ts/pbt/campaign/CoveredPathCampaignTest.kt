@@ -31,6 +31,43 @@ class CoveredPathCampaignTest {
     private val examples = listOf(listOf(JsConcreteValue.number(1.0)), listOf(JsConcreteValue.number(-1.0)))
 
     @Test
+    fun `a late branch gets a representative without changing the native run or the record limit`() {
+        val samples = ((1..64).map { -it.toDouble() } + 1.0).map { listOf(JsConcreteValue.number(it)) }
+
+        fun observe(preferCoverage: Boolean) = runCampaign(
+            predicate = "resultIsNonzero",
+            precondition = "nonzeroInput",
+            samples = samples,
+            maxCoveredPaths = 2,
+            preferCoverage = preferCoverage,
+        )
+
+        val prefix = observe(preferCoverage = false)
+        val selected = observe(preferCoverage = true)
+
+        for (result in listOf(prefix, selected)) {
+            val concrete = assertNotNull(result.concrete, result.diagnostic)
+            assertEquals(PropertyRunStatus.SUCCESS, concrete.status)
+            assertEquals(65, concrete.coverage?.admittedInvocations)
+            val observations = assertNotNull(concrete.observations)
+            assertEquals(64, observations.invocations.size)
+            assertEquals(1, observations.droppedInvocations)
+            assertFalse(result.confirmedViolation)
+        }
+        val before = assertNotNull(prefix.symbolic?.edgeGuidance)
+        val after = assertNotNull(selected.symbolic?.edgeGuidance)
+        assertEquals(2, before.initialCovered.size)
+        assertEquals(before.initialCovered, after.initialCovered)
+        assertEquals(1, before.coveredPaths?.representedEdges?.size)
+        assertEquals(after.initialCovered, after.coveredPaths?.representedEdges)
+        assertEquals(2, after.coveredPaths?.checkedPaths)
+
+        val last = assertNotNull(selected.concrete?.observations).invocations.last()
+        assertEquals(64, last.invocationId)
+        assertEquals(JsConcreteValue.Array(samples.last()), last.input.value)
+    }
+
+    @Test
     fun `a covered path can violate a property with a different input`() {
         val result = runCampaign(predicate = "resultIsNonzero")
 
@@ -225,6 +262,7 @@ class CoveredPathCampaignTest {
         samples: List<List<JsConcreteValue>> = examples,
         maxCoveredPaths: Int = 8,
         numRuns: Int = samples.size,
+        preferCoverage: Boolean = false,
     ): PropertyCampaignResult {
         val property = PropertyDefinition(
             id = PropertyId("covered.paths.$predicate"),
@@ -247,6 +285,7 @@ class CoveredPathCampaignTest {
             pbtAllocationMillis = 15_000,
             shrinkWitness = false,
             maxCoveredPaths = maxCoveredPaths,
+            preferCoverage = preferCoverage,
         ).result
     }
 }

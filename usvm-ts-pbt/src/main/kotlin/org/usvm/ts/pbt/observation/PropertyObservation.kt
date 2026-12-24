@@ -146,6 +146,8 @@ data class PropertyObservationRequest(
     val maxPointsPerInvocation: Int = 8,
     val maxArrayElements: Int = 16,
     val maxBytes: Int = 65_536,
+    /** Prefer examples adding native coverage within the same bounds. Requires admitted-only, input-only capture. */
+    val preferCoverage: Boolean = false,
 )
 
 /** A value unavailable to observation remains distinct from JavaScript null or undefined. */

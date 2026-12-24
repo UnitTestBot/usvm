@@ -116,6 +116,14 @@ export interface FastCheckExecutionSuccess {
 export async function executeProperty(requestValue: unknown, coverage?: ExecutionCoverage): Promise<FastCheckExecutionSuccess> {
   const request = validateRequest(requestValue);
   const startedAt = performance.now();
+  if (request.observationRequest?.preferCoverage) {
+    if (!coverage?.admittedOnly || !coverage.enableNovelty) {
+      throw protocolError(adapterDiagnostic.protocolRequestInvalid,
+        'Coverage selection requires per-invocation V8 coverage', 'observationRequest.preferCoverage');
+    }
+    coverage.enableNovelty(request.sourceRoots);
+  }
+
   const recorder = request.observationRequest === undefined
     ? undefined
     : new ObservationRecorder(request.manifest.propertyId, request.observationRequest);
@@ -241,7 +249,7 @@ export function invokePropertyOnce(
           recorder?.finish('admitted', predicateExceptionOutcome(error));
           throw error;
         } finally {
-          if (collect) coverage.admit();
+          if (collect) admitCoverage(coverage, recorder);
         }
       })();
     }
@@ -270,11 +278,21 @@ export function invokePropertyOnce(
       recorder?.finish('admitted', predicateExceptionOutcome(error));
       throw error;
     } finally {
-      if (collect) coverage.admit();
+      if (collect) admitCoverage(coverage, recorder);
     }
   };
 
   return recorder === undefined ? invoke() : recorder.run(values, phase, invoke);
+}
+
+function admitCoverage(coverage: ExecutionCoverage, recorder?: ObservationRecorder): void {
+  if (!recorder?.eligibleForCoverage) {
+    coverage.admit();
+    return;
+  }
+
+  const novelty = coverage.admit(true);
+  recorder.retain(novelty ?? 0);
 }
 
 function predicateExceptionOutcome(error: unknown): 'false' | 'threw' {
@@ -624,6 +642,10 @@ export function validateRequest(value: unknown): FastCheckExecutionRequest {
 
   if (request.observationRequest !== undefined) {
     validated.observationRequest = validateObservationRequest(request.observationRequest, manifest);
+    if (validated.observationRequest.preferCoverage && !validated.admittedCoverage) {
+      throw protocolError(adapterDiagnostic.protocolRequestInvalid,
+        'Coverage selection requires admitted coverage', 'observationRequest.preferCoverage');
+    }
   }
 
   return validated;
@@ -786,6 +808,12 @@ function validateObservationRequest(value: unknown, manifest: PropertyManifestWi
     throw protocolError(adapterDiagnostic.protocolRequestInvalid, 'Invalid observation bounds', 'observationRequest');
   }
 
+  const invalidPreference = request.preferCoverage !== undefined && typeof request.preferCoverage !== 'boolean';
+  if (invalidPreference || (request.preferCoverage === true && request.points.length !== 0)) {
+    throw protocolError(adapterDiagnostic.protocolRequestInvalid,
+      'Coverage selection requires a boolean flag and no observation points', 'observationRequest.preferCoverage');
+  }
+
   const sources = request.sources.map((value: unknown, index: number) => {
     const source = requireRecord(value, adapterDiagnostic.protocolRequestInvalid,
       'Observation source must be an object', `observationRequest.sources[${index}]`);
@@ -842,6 +870,7 @@ function validateObservationRequest(value: unknown, manifest: PropertyManifestWi
   return {
     points,
     sources,
+    ...(request.preferCoverage === true ? { preferCoverage: true } : {}),
     maxInvocations: request.maxInvocations as number,
     maxPointsPerInvocation: request.maxPointsPerInvocation as number,
     maxArrayElements: request.maxArrayElements as number,

@@ -1,6 +1,7 @@
 package org.usvm.ts.pbt.fastcheck
 
 import org.junit.jupiter.api.Test
+import org.usvm.ts.pbt.FastCheckDiagnosticCode
 import org.usvm.ts.pbt.backend.CoverageScope
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyFailureKind
@@ -16,7 +17,12 @@ import org.usvm.ts.pbt.model.PropertyDefinition
 import org.usvm.ts.pbt.model.PropertyDomain
 import org.usvm.ts.pbt.model.PropertyId
 import org.usvm.ts.pbt.model.PropertyInput
+import org.usvm.ts.pbt.model.PropertySourcePoint
 import org.usvm.ts.pbt.model.TypeScriptEntryPoint
+import org.usvm.ts.pbt.observation.ObservationPointKind
+import org.usvm.ts.pbt.observation.PropertyObservationPoint
+import org.usvm.ts.pbt.observation.PropertyObservationRequest
+import org.usvm.ts.pbt.observation.PropertyObservationSource
 import org.usvm.ts.pbt.testResourcesRoot
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -53,6 +59,47 @@ class FastCheckBackendTest {
 
         assertTrue(file.statements.isNotEmpty())
         assertTrue(file.functions.isNotEmpty())
+    }
+
+    @Test
+    fun `coverage preference requires input only observations and admitted coverage before Node starts`() {
+        val missingNodeBackend = FastCheckBackend(
+            sourceRoots = listOf(testResourcesRoot()),
+            nodeExecutable = "definitely-not-a-node-executable",
+        )
+        val source = PropertySourcePoint(module = MODULE, line = 1, column = 1)
+        val point = PropertyObservationPoint(
+            id = "argument",
+            assertionId = "check",
+            operandId = "value",
+            source = source,
+            callSite = source,
+            kind = ObservationPointKind.ARGUMENT,
+            inputIndex = 0,
+        )
+        val observations = PropertyObservationRequest(
+            points = emptyList(),
+            sources = listOf(PropertyObservationSource(module = MODULE, sha256 = "0".repeat(64))),
+            preferCoverage = true,
+        )
+        val invalid = listOf(
+            configuration.copy(observationRequest = observations),
+            configuration.copy(observationRequest = observations, coverageRequest = PropertyCoverageRequest()),
+            configuration.copy(
+                observationRequest = observations.copy(points = listOf(point)),
+                coverageRequest = PropertyCoverageRequest(admittedOnly = true),
+            ),
+        )
+
+        for (request in invalid) {
+            val error = assertFailsWith<PbtBackendException> {
+                missingNodeBackend.run(property = property(predicate = "alwaysTrue"), configuration = request)
+            }
+
+            assertEquals(BackendErrorKind.INVALID_REQUEST, error.kind)
+            assertEquals(FastCheckDiagnosticCode.BACKEND_OBSERVATION_INVALID, error.code)
+            assertEquals("observationRequest.preferCoverage", error.path)
+        }
     }
 
     @Test

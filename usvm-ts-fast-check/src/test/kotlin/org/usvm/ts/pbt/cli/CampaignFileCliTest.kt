@@ -53,6 +53,8 @@ class CampaignFileCliTest {
         assertEquals(37, artifact.configuration.seed)
         assertEquals(PropertyCampaignMode.SYMBOLIC_ONLY, artifact.result.mode)
         assertEquals(0, artifact.maxCoveredPaths)
+        assertFalse(artifact.preferCoverage)
+        assertFalse(artifact.confirmDuringSearch)
         assertFalse(artifact.shrinkWitness)
         assertTrue(artifact.result.symbolicInputReplays.isNotEmpty())
         val solver = assertNotNull(artifact.result.symbolic?.solverStatistics)
@@ -122,6 +124,21 @@ class CampaignFileCliTest {
     }
 
     @Test
+    fun `file controls distinguish observation selection from online confirmation`() {
+        val guided = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK).copy(pbtAllocationMillis = 5_000)
+        val controls = listOf(guided.copy(preferCoverage = true), guided.copy(confirmDuringSearch = true))
+
+        for (request in controls) {
+            val artifact = runWithExternalDeadline(request, deadlineEpochMillis = 1, publicationReserveMillis = 0)
+
+            assertEquals(request.preferCoverage, artifact.preferCoverage)
+            assertEquals(request.confirmDuringSearch, artifact.confirmDuringSearch)
+            assertEquals(0, artifact.maxCoveredPaths)
+            assertEquals(PropertyCampaignPhase.PREPARATION, artifact.result.stoppedAt)
+        }
+    }
+
+    @Test
     fun `file controls reject covered paths outside guided mode and out of range before execution`() {
         val guided = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK).copy(pbtAllocationMillis = 5_000)
         val invalid = listOf(
@@ -141,6 +158,27 @@ class CampaignFileCliTest {
 
             assertEquals(2, exit)
             assertTrue(errors.contains("Covered paths"), errors.toString())
+            assertEquals("", output.toString())
+            assertFalse(Files.exists(destination))
+        }
+    }
+
+    @Test
+    fun `file controls reject coverage preferences and online confirmation outside guided campaigns`() {
+        val sequential = request(mode = PropertyCampaignMode.SEQUENTIAL)
+        val path = directory.resolve("request.json")
+        val destination = directory.resolve("artifact.json")
+        val invalid = listOf(sequential.copy(preferCoverage = true), sequential.copy(confirmDuringSearch = true))
+
+        for (request in invalid) {
+            Files.writeString(path, PropertyManifestJson.json.encodeToUtf8SafeString(request))
+            val output = StringBuilder()
+            val errors = StringBuilder()
+
+            val exit = runCampaignFile(arrayOf(path.toString(), destination.toString()), output, errors)
+
+            assertEquals(2, exit)
+            assertTrue(errors.contains("COVERAGE_FEEDBACK"), errors.toString())
             assertEquals("", output.toString())
             assertFalse(Files.exists(destination))
         }

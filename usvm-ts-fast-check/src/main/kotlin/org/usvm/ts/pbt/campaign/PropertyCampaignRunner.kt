@@ -59,6 +59,14 @@ enum class PropertyCampaignStop { COMPLETED, DEADLINE, EXECUTION_FAILURE }
 internal const val INVALID_COVERED_PATH_LIMIT =
     "Covered paths require COVERAGE_FEEDBACK and a limit of 1..${UsvmInputHints.MAX_RETRIES}, or 0 to disable"
 
+internal fun requireFeedbackMode(mode: PropertyCampaignMode, preferCoverage: Boolean, confirmDuringSearch: Boolean) {
+    if (preferCoverage || confirmDuringSearch) {
+        require(mode == PropertyCampaignMode.COVERAGE_FEEDBACK) {
+            "preferCoverage and confirmDuringSearch require COVERAGE_FEEDBACK"
+        }
+    }
+}
+
 internal fun validCoveredPathLimit(mode: PropertyCampaignMode?, limit: Int): Boolean =
     limit == 0 || (mode == PropertyCampaignMode.COVERAGE_FEEDBACK && limit in 1..UsvmInputHints.MAX_RETRIES)
 
@@ -92,6 +100,9 @@ class PropertyCampaignRunner(
     /**
      * Keeps phase transitions and retained partial results under the same deadline.
      * [maxCoveredPaths] bounds distinct routes from admitted examples. Zero disables this extra search.
+     * [preferCoverage] prioritizes successful scalar inputs that add coverage. An implicit request can
+     * capture up to 64 arguments within the existing record and byte limits. Explicit limits always win.
+     * [confirmDuringSearch] enables live confirmation even when [maxCoveredPaths] is zero.
      */
     fun runArtifact(
         property: PropertyDefinition,
@@ -105,6 +116,8 @@ class PropertyCampaignRunner(
         maxApproachReroutesPerGoal: Int? = null,
         maxInputRetries: Int = 0,
         maxCoveredPaths: Int = 0,
+        preferCoverage: Boolean = false,
+        confirmDuringSearch: Boolean = false,
     ): PropertyCampaignArtifact = runArtifact(
         property = property,
         mode = mode,
@@ -117,6 +130,8 @@ class PropertyCampaignRunner(
         maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
         maxInputRetries = maxInputRetries,
         maxCoveredPaths = maxCoveredPaths,
+        preferCoverage = preferCoverage,
+        confirmDuringSearch = confirmDuringSearch,
         externalDeadlineEpochMillis = null,
         publicationReserveMillis = 0,
     )
@@ -136,6 +151,8 @@ class PropertyCampaignRunner(
         externalDeadlineEpochMillis: Long?,
         publicationReserveMillis: Long = 0,
         maxCoveredPaths: Int = 0,
+        preferCoverage: Boolean = false,
+        confirmDuringSearch: Boolean = false,
     ): PropertyCampaignArtifact {
         require(externalDeadlineEpochMillis == null || externalDeadlineEpochMillis > 0) {
             "External deadline epoch must be positive"
@@ -147,6 +164,9 @@ class PropertyCampaignRunner(
         }
         validateControls(mode, configuration, validationReserveMillis, pbtAllocationMillis)
         require(validCoveredPathLimit(mode, maxCoveredPaths)) { INVALID_COVERED_PATH_LIMIT }
+        val prioritizeCoverage = preferCoverage || configuration.observationRequest?.preferCoverage == true
+        requireFeedbackMode(mode, prioritizeCoverage, confirmDuringSearch)
+
         val guided = mode == PropertyCampaignMode.COVERAGE_FEEDBACK
         require(maxInputRetries in 0..UsvmInputHints.MAX_RETRIES && (guided || maxInputRetries == 0)) {
             "Input retries require coverage feedback and a limit between 0 and ${UsvmInputHints.MAX_RETRIES}"
@@ -188,6 +208,8 @@ class PropertyCampaignRunner(
             maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
             maxInputRetries = maxInputRetries,
             maxCoveredPaths = maxCoveredPaths,
+            preferCoverage = prioritizeCoverage,
+            confirmDuringSearch = confirmDuringSearch,
             result = PropertyCampaignResult(
                 propertyId = property.id,
                 mode = mode,
@@ -218,7 +240,11 @@ class PropertyCampaignRunner(
             if (deadline.remainingMillis() <= 0) return result(PropertyCampaignStop.DEADLINE)
 
             usedConfiguration = evidenceConfiguration(
-                configuration, requireNotNull(metadata).sources, guided, captureNative = completedInputLimit > 0,
+                configuration = configuration,
+                sources = requireNotNull(metadata).sources,
+                guided = guided,
+                captureNative = completedInputLimit > 0,
+                preferCoverage = prioritizeCoverage,
             )
 
             if (mode != PropertyCampaignMode.SYMBOLIC_ONLY) {
@@ -268,7 +294,8 @@ class PropertyCampaignRunner(
                 shrinkWitness,
             )
 
-            val online = if (maxCoveredPaths > 0) OnlineConfirmation(::confirmCandidate) else null
+            val verifyDuringSearch = confirmDuringSearch || maxCoveredPaths > 0
+            val online = if (verifyDuringSearch) OnlineConfirmation(::confirmCandidate) else null
             symbolic = search(
                 property = property,
                 root = root,
@@ -359,6 +386,8 @@ class PropertyCampaignRunner(
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
         maxCoveredPaths: Int = 0,
+        preferCoverage: Boolean = false,
+        confirmDuringSearch: Boolean = false,
     ): PropertyCampaignResult = runArtifact(
         property = property,
         mode = mode,
@@ -368,6 +397,8 @@ class PropertyCampaignRunner(
         shrinkWitness = shrinkWitness,
         completedInputLimit = completedInputLimit,
         maxCoveredPaths = maxCoveredPaths,
+        preferCoverage = preferCoverage,
+        confirmDuringSearch = confirmDuringSearch,
     ).result
 
     private fun campaignTimeoutMillis(
@@ -406,6 +437,7 @@ class PropertyCampaignRunner(
         sources: List<PropertyObservationSource>,
         guided: Boolean,
         captureNative: Boolean,
+        preferCoverage: Boolean,
     ): PropertyRunConfiguration {
         if (!guided && !captureNative) return configuration
 
@@ -413,7 +445,17 @@ class PropertyCampaignRunner(
         return configuration.copy(
             coverageRequest = request.copy(admittedOnly = true),
             observationRequest = if (guided) {
-                configuration.observationRequest ?: PropertyObservationRequest(points = emptyList(), sources = sources)
+                val observation = configuration.observationRequest
+                when {
+                    observation != null -> observation.copy(preferCoverage = preferCoverage)
+                    preferCoverage -> PropertyObservationRequest(
+                        points = emptyList(),
+                        sources = sources,
+                        maxArrayElements = FastCheckBackend.MAX_OBSERVED_ARRAY_ELEMENTS,
+                        preferCoverage = true,
+                    )
+                    else -> PropertyObservationRequest(points = emptyList(), sources = sources)
+                }
             } else {
                 configuration.observationRequest
             },
