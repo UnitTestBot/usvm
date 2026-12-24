@@ -52,6 +52,7 @@ class CampaignFileCliTest {
         assertEquals(Files.readString(destination), output.toString().trim())
         assertEquals(37, artifact.configuration.seed)
         assertEquals(PropertyCampaignMode.SYMBOLIC_ONLY, artifact.result.mode)
+        assertEquals(0, artifact.maxCoveredPaths)
         assertFalse(artifact.shrinkWitness)
         assertTrue(artifact.result.symbolicInputReplays.isNotEmpty())
         val solver = assertNotNull(artifact.result.symbolic?.solverStatistics)
@@ -101,6 +102,47 @@ class CampaignFileCliTest {
             assertFailsWith<IllegalArgumentException> {
                 request.copy(symbolicTimeoutMillis = limit).machineOptions()
             }
+        }
+    }
+
+    @Test
+    fun `file controls retain separate covered path and solver retry limits`() {
+        val request = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK).copy(
+            pbtAllocationMillis = 5_000,
+            maxCoveredPaths = 64,
+            maxInputRetries = 2,
+        )
+
+        val artifact = runWithExternalDeadline(request, deadlineEpochMillis = 1, publicationReserveMillis = 0)
+
+        assertEquals(64, artifact.maxCoveredPaths)
+        assertEquals(2, artifact.maxInputRetries)
+        assertEquals(PropertyCampaignPhase.PREPARATION, artifact.result.stoppedAt)
+        assertFailsWith<IllegalArgumentException> { artifact.copy(maxCoveredPaths = 65) }
+    }
+
+    @Test
+    fun `file controls reject covered paths outside guided mode and out of range before execution`() {
+        val guided = request(mode = PropertyCampaignMode.COVERAGE_FEEDBACK).copy(pbtAllocationMillis = 5_000)
+        val invalid = listOf(
+            request(mode = PropertyCampaignMode.SYMBOLIC_ONLY).copy(maxCoveredPaths = 1),
+            guided.copy(maxCoveredPaths = -1),
+            guided.copy(maxCoveredPaths = 65),
+        )
+        val path = directory.resolve("request.json")
+        val destination = directory.resolve("artifact.json")
+
+        for (request in invalid) {
+            Files.writeString(path, PropertyManifestJson.json.encodeToUtf8SafeString(request))
+            val output = StringBuilder()
+            val errors = StringBuilder()
+
+            val exit = runCampaignFile(arrayOf(path.toString(), destination.toString()), output, errors)
+
+            assertEquals(2, exit)
+            assertTrue(errors.contains("Covered paths"), errors.toString())
+            assertEquals("", output.toString())
+            assertFalse(Files.exists(destination))
         }
     }
 

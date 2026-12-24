@@ -109,10 +109,38 @@ class CampaignCliTest {
         val observations = assertNotNull(artifact.result.concrete?.observations)
         assertEquals(1, observations.invocations.size)
         assertEquals(15_000L, artifact.pbtAllocationMillis)
+        assertEquals(0, artifact.maxCoveredPaths)
         assertFalse(artifact.shrinkWitness)
         val trace = assertNotNull(artifact.result.symbolic?.edgeGuidance)
         assertTrue(trace.replays.isNotEmpty())
         assertTrue(trace.remainingGoals.isEmpty())
+    }
+
+    @Test
+    fun `guided CLI confirms the original candidate without starting a second completed input replay`() {
+        val destination = directory.resolve("covered.json")
+        val args = arguments(PropertyCampaignMode.COVERAGE_FEEDBACK, destination) + arrayOf(
+            "--pbt-allocation-ms", "15000",
+            "--max-covered-paths", "1",
+            "--completed-input-limit", "4",
+            "--examples", writeExample(value = 20.0).toString(),
+            "--no-shrinking",
+        )
+
+        val run = runCli(args)
+        val artifact = readArtifact(run, destination)
+
+        assertEquals(1, run.exitCode)
+        assertEquals("", run.errors)
+        assertEquals(1, artifact.maxCoveredPaths)
+        assertEquals(0, artifact.maxInputRetries)
+        assertEquals(PropertyRunStatus.SUCCESS, artifact.result.concrete?.status)
+
+        val confirmation = assertNotNull(artifact.result.confirmation)
+        assertEquals(WitnessReplayStatus.CONFIRMED_PROPERTY_VIOLATION, confirmation.status)
+        assertEquals(listOf(JsConcreteValue.number(42.0)), confirmation.candidate.inputs)
+        assertEquals(confirmation.candidate.inputs, artifact.result.symbolic?.inputs)
+        assertTrue(artifact.result.symbolicInputReplays.none { it.candidate.inputs == confirmation.candidate.inputs })
     }
 
     @Test
@@ -315,6 +343,21 @@ class CampaignCliTest {
             arrayOf(
                 "--source-root", root, "--completed-input-limit", "1",
             ) to "cli.campaign.mode.required",
+            arrayOf(
+                "--source-root", root, "--max-covered-paths", "1",
+            ) to "cli.campaign.mode.required",
+            arrayOf(
+                "--source-root", root, "--mode", "SEQUENTIAL", "--artifact", destination,
+                "--max-covered-paths", "1",
+            ) to "cli.argument.invalid",
+            arrayOf(
+                "--source-root", root, "--mode", "COVERAGE_FEEDBACK", "--artifact", destination,
+                "--pbt-allocation-ms", "5000", "--max-covered-paths", "65",
+            ) to "cli.argument.invalid",
+            arrayOf(
+                "--source-root", root, "--mode", "COVERAGE_FEEDBACK", "--artifact", destination,
+                "--pbt-allocation-ms", "5000", "--max-covered-paths", "-1",
+            ) to "cli.argument.invalid",
         )
 
         for ((arguments, expectedCode) in cases) {

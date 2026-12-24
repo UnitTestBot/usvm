@@ -16,7 +16,9 @@ import org.usvm.ts.pbt.FastCheckDiagnosticCode
 import org.usvm.ts.pbt.backend.CoverageScope
 import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
+import org.usvm.ts.pbt.campaign.INVALID_COVERED_PATH_LIMIT
 import org.usvm.ts.pbt.campaign.PropertyCampaignMode
+import org.usvm.ts.pbt.campaign.validCoveredPathLimit
 import org.usvm.ts.pbt.model.PropertyId
 import java.nio.file.Path
 
@@ -42,6 +44,7 @@ internal data class CliOptions(
     val pbtAllocationMillis: Long? = null,
     val shrinkWitness: Boolean = true,
     val completedInputLimit: Int = 0,
+    val maxCoveredPaths: Int = 0,
 )
 
 internal class CliUsageException(
@@ -135,6 +138,11 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
         help = "Maximum completed symbolic inputs to verify natively; defaults to disabled",
     ).int().default(0)
 
+    private val maxCoveredPaths by option(
+        "--max-covered-paths",
+        help = "Maximum distinct covered paths to explore in COVERAGE_FEEDBACK (1 to 64, default 0 disables)",
+    ).int().default(0)
+
     private val noShrinking by option(
         "--no-shrinking",
         help = "Disable native candidate reduction; requires --mode",
@@ -185,6 +193,7 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
             pbtAllocationMillis = pbtAllocationMillis,
             shrinkWitness = !noShrinking,
             completedInputLimit = completedInputLimit,
+            maxCoveredPaths = maxCoveredPaths,
         )
     }
 
@@ -218,12 +227,13 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
 
     private fun requireCampaignControls() {
         val hasCampaignDetails = artifactFile != null || validationReserveMillis != null ||
-            pbtAllocationMillis != null || noShrinking || completedInputLimit != 0
+            pbtAllocationMillis != null || noShrinking || completedInputLimit != 0 || maxCoveredPaths != 0
         val reserve = validationReserveMillis
         val allocation = pbtAllocationMillis
         val twoPhase = mode == PropertyCampaignMode.SEQUENTIAL || mode == PropertyCampaignMode.COVERAGE_FEEDBACK
         val invalidAllocation = allocation != null && (!twoPhase || allocation !in 1 until timeoutMillis)
         val missingAllocation = mode == PropertyCampaignMode.COVERAGE_FEEDBACK && allocation == null
+        val invalidCoveredPathLimit = !validCoveredPathLimit(mode, maxCoveredPaths)
         val error = when {
             mode == null && hasCampaignDetails -> CliUsageException(
                 code = FastCheckDiagnosticCode.CLI_CAMPAIGN_MODE_REQUIRED,
@@ -246,6 +256,11 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
                     message = "--completed-input-limit must be non-negative and requires a symbolic campaign mode",
                     path = "completedInputLimit",
                 )
+            invalidCoveredPathLimit -> CliUsageException(
+                code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
+                message = "--max-covered-paths: $INVALID_COVERED_PATH_LIMIT",
+                path = "maxCoveredPaths",
+            )
             invalidAllocation || missingAllocation -> CliUsageException(
                 code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
                 message = "COVERAGE_FEEDBACK requires --pbt-allocation-ms between 1 and the total timeout; " +
