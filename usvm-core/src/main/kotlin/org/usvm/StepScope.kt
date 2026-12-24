@@ -22,16 +22,19 @@ import kotlin.contracts.contract
  * this scope cannot be processed on the current step - see [CANNOT_BE_PROCESSED].
  *
  * @param originalState an initial state.
+ * @param modelForker restrict this step to witnessed paths, without querying unobserved alternatives.
  */
-class StepScope<T : UState<Type, *, Statement, Context, *, T>, Type, Statement, Context : UContext<*>>(
+class StepScope<T : UState<Type, *, Statement, Context, *, T>, Type, Statement, Context : UContext<*>>
+@JvmOverloads constructor(
     private val originalState: T,
-    private val forkBlackList: UForkBlackList<T, Statement>
+    private val forkBlackList: UForkBlackList<T, Statement>,
+    private val modelForker: ModelStateForker? = null,
 ) {
     private val forkedStates = mutableListOf<T>()
 
     private inline val alive: Boolean get() = stepScopeState != DEAD && !originalState.pathConstraints.isFalse
     private inline val canProcessFurtherOnCurrentStep: Boolean get() = stepScopeState == CAN_BE_PROCESSED
-    private inline val ctx: Context get() = originalState.ctx
+    private val forker: StateForker get() = modelForker ?: originalState.ctx.statesForkProvider
 
     /**
      * Determines whether we interact this scope on the current step.
@@ -91,7 +94,13 @@ class StepScope<T : UState<Type, *, Statement, Context, *, T>, Type, Statement, 
 
         val possibleForkPoint = originalState.pathNode
 
-        val (posState, negState) = ctx.statesForkProvider.fork(originalState, condition)
+        val (posState, negState) = forker.fork(originalState, condition)
+
+        if (posState == null && negState == null) {
+            checkNotNull(modelForker)
+            stepScopeState = DEAD
+            return null
+        }
 
         posState?.blockOnTrueState()
 
@@ -138,7 +147,7 @@ class StepScope<T : UState<Type, *, Statement, Context, *, T>, Type, Statement, 
 
         val conditions = conditionsWithBlockOnStates.map { it.first }
 
-        val conditionStates = ctx.statesForkProvider.forkMulti(originalState, conditions)
+        val conditionStates = forker.forkMulti(originalState, conditions)
 
         val forkedStates = conditionStates.mapIndexedNotNull { idx, positiveState ->
             val block = conditionsWithBlockOnStates[idx].second
@@ -180,7 +189,7 @@ class StepScope<T : UState<Type, *, Statement, Context, *, T>, Type, Statement, 
 
         val possibleForkPoint = originalState.pathNode
 
-        val (posState) = ctx.statesForkProvider.forkMulti(originalState, listOf(constraint))
+        val (posState) = forker.forkMulti(originalState, listOf(constraint))
 
         posState?.block()
 
@@ -263,10 +272,13 @@ class StepScope<T : UState<Type, *, Statement, Context, *, T>, Type, Statement, 
     private val UBoolExpr.isConcrete get() = isTrue || isFalse
 
     /**
-     * [assert]s the [condition] on the scope with the cloned [originalState]. Returns this cloned state,
-     * if this [condition] is satisfiable, and returns `null` otherwise.
+     * Return a clone satisfying [condition]. During replay, probe only the current models:
+     * the normal solver-backed probe can add a new witness to [originalState].
      */
-    fun checkSat(condition: UBoolExpr): T? = originalState.checkSat(condition)
+    fun checkSat(condition: UBoolExpr): T? {
+        val replay = modelForker ?: return originalState.checkSat(condition)
+        return replay.forkMulti(originalState.clone(), listOf(condition)).single()
+    }
 
     /**
      * Represents the current state of this [StepScope].

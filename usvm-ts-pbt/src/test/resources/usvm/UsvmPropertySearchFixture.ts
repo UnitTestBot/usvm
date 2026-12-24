@@ -12,6 +12,11 @@ export function violatedProperty(value: number): boolean {
   return value !== 2;
 }
 
+export function twoCandidates(value: number): boolean {
+  if (value < 0) return value !== -1;
+  return value !== 1;
+}
+
 export function positive(value: number): boolean {
   return value > 0;
 }

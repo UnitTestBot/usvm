@@ -20,9 +20,16 @@ data class UsvmCoverageFeedback(
     val inputHints: UsvmInputHints? = null,
     /** Only reroutes toward sites ahead of this path count. Null retains unrestricted guidance. */
     val maxApproachReroutesPerGoal: Int? = null,
+    /** When set, only an accepted native replay can discharge the violation target. */
+    val verifyViolation: ((UsvmPropertySearchResult) -> Boolean)? = null,
+    /** Admitted examples used to evaluate symbolic branches, independently of solver retries. */
+    val coveredPathInputs: UsvmInputHints? = null,
 ) {
     init {
         require(maxApproachReroutesPerGoal == null || maxApproachReroutesPerGoal >= 0)
+        require(coveredPathInputs == null || verifyViolation != null) {
+            "Covered path search requires native confirmation"
+        }
     }
 
     constructor(
@@ -131,4 +138,18 @@ data class UsvmEdgeGuidanceTrace(
     val maxApproachReroutesPerGoal: Int? = null,
     val approachReroutes: Long? = null,
     val goalsAtApproachLimit: Int? = null,
+    val coveredPaths: UsvmCoveredPathStatistics? = null,
+)
+
+/** Paths are reconstructed in USVM. Only the native backend can certify a violation. */
+@Serializable
+data class UsvmCoveredPathStatistics(
+    val startedInputs: Int,
+    val checkedPaths: Int,
+    val representedEdges: Set<UsvmCoverageEdge>,
+    val incompleteReplay: Boolean,
+    val rejectedCandidates: Int,
+    val confirmedOnRoute: Boolean,
+    /** A predicate branch was explored freely after following a model through the subject. */
+    val confirmedAfterRelease: Boolean,
 )

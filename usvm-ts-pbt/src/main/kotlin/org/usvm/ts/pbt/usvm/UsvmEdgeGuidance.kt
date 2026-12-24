@@ -36,7 +36,7 @@ internal class UsvmEdgeGuidance(
     private val manifest: PropertyManifest,
     mapping: PropertyEtsMappingArtifact,
     private val feedback: UsvmCoverageFeedback,
-    val selectionSupported: Boolean,
+    private val selectionSupported: Boolean,
     private val random: Random,
 ) {
     private val roots = mapping.provenance.sourceRoots.map(Path::of)
@@ -67,6 +67,9 @@ internal class UsvmEdgeGuidance(
     private val initialCovered: Set<Goal>
     private val initialGoals: Set<Goal>
     private var available: Set<Goal>
+    private var paths: CoveredPathSelector? = null
+    private var rejectedCandidates = 0
+    val onRoute: Boolean get() = paths?.onRoute == true
 
     init {
         val evidence = evaluateEvidence(feedback.initialCoverage)
@@ -96,6 +99,12 @@ internal class UsvmEdgeGuidance(
 
     fun inputRetry(deadlineReached: (() -> Boolean)?): InputModelRetry? {
         val hints = feedback.inputHints ?: return null
+        if (!compatible(hints)) return null
+
+        return InputModelRetry(hints, deadlineReached)
+    }
+
+    private fun compatible(hints: UsvmInputHints): Boolean {
         val fresh = evidenceStatus == UsvmCoverageEvidenceStatus.EXACT ||
             evidenceStatus == UsvmCoverageEvidenceStatus.PARTIAL
         val modules = hints.sources.map { it.module }
@@ -109,10 +118,10 @@ internal class UsvmEdgeGuidance(
             }
         if (!compatible) {
             diagnostics += "Skipped PBT input restrictions because source or coverage evidence is incompatible"
-            return null
+            return false
         }
 
-        return InputModelRetry(hints, deadlineReached)
+        return true
     }
 
     private fun addTarget(goal: Goal, target: GoalTarget) {
@@ -211,7 +220,56 @@ internal class UsvmEdgeGuidance(
         }
     }
 
-    fun selector(initialStates: Map<EtsMethod, TsState>, graph: TsGraph): UPathSelector<TsState> {
+    fun selectorFactory(
+        projection: () -> UsvmDeclaredDomainProjection,
+    ): ((Map<EtsMethod, TsState>, TsGraph) -> UPathSelector<TsState>)? {
+        if (!selectionSupported) return null
+
+        return { initial, graph -> selector(initial, graph, projection()) }
+    }
+
+    private fun selector(
+        initialStates: Map<EtsMethod, TsState>,
+        graph: TsGraph,
+        projection: UsvmDeclaredDomainProjection,
+    ): UPathSelector<TsState> {
+        val ordinary = ordinarySelector(initialStates, graph)
+        val samples = feedback.coveredPathInputs ?: return ordinary
+        if (!compatible(samples)) return ordinary
+
+        val initial = initialStates.values.single()
+        val models = coveredPathModels(initial, projection, manifest.inputs, samples)
+        if (models.isEmpty()) {
+            diagnostics += "No compatible admitted scalar inputs for covered paths"
+            return ordinary
+        }
+
+        val selector = CoveredPathSelector(ordinary, initial, models, pathLimit = samples.limit) { state ->
+            traversedGoals(state, initialCovered).edges()
+        }
+        paths = selector
+        return selector
+    }
+
+    fun checkPredicate(state: TsState): Boolean {
+        val selector = paths ?: return true
+        return !selector.onRoute || selector.checkPath(state)
+    }
+
+    fun verify(candidate: UsvmPropertySearchResult): Boolean {
+        val verify = feedback.verifyViolation ?: return true
+        val accepted = candidate.status == UsvmPropertySearchStatus.VIOLATION_REACHED && verify(candidate)
+        if (accepted) {
+            paths?.accepted()
+        } else {
+            rejectedCandidates++
+        }
+        return accepted
+    }
+
+    val requiresConfirmation: Boolean get() = feedback.verifyViolation != null
+
+    private fun ordinarySelector(initialStates: Map<EtsMethod, TsState>, graph: TsGraph): UPathSelector<TsState> {
         val landmarks = hints ?: return EdgePathSelector(initialStates.values, graph)
         val index = HintDistances<Goal>(
             graph = graph,
@@ -477,6 +535,7 @@ internal class UsvmEdgeGuidance(
         remainingStatementGoals = pendingGoals().statements(),
         attemptedStatementGoals = attempted.statements(),
         elapsedMillis = started.elapsedNow().inWholeMilliseconds,
+        coveredPaths = paths?.snapshot(rejectedCandidates),
     )
 
     private data class CoverageEvidence(

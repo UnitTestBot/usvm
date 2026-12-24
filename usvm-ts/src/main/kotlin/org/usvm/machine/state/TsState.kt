@@ -137,6 +137,10 @@ class TsState(
     var writtenObjectLiteralFieldSorts: UPersistentHashMap<Pair<UHeapRef, String>, USort> = persistentHashMapOf(),
     internal val denseInputArrays: MutableMap<UConcreteHeapRef, TsDenseInputArray> = mutableMapOf(),
     private val activeUnknownCallModels: MutableList<Pair<String, Int>> = mutableListOf(),
+    /** Follow only branches witnessed by the current models until the caller releases this state. */
+    var followModels: Boolean = false,
+    /** At least one replay guard could not be evaluated or no model was available. */
+    var modelReplayIncomplete: Boolean = false,
 ) : UState<EtsType, EtsMethod, EtsStmt, TsContext, TsTarget, TsState>(
     ctx = ctx,
     initOwnership = ownership,
@@ -402,6 +406,8 @@ class TsState(
             writtenObjectLiteralFieldSorts = writtenObjectLiteralFieldSorts,
             denseInputArrays = denseInputArrays.toMutableMap(),
             activeUnknownCallModels = activeUnknownCallModels.toMutableList(),
+            followModels = followModels,
+            modelReplayIncomplete = modelReplayIncomplete,
         )
     }
 

@@ -129,7 +129,7 @@ internal class SymbolicInputReplayCollector(
         }
     }
 
-    fun collect(inputs: List<UsvmCompletedInput>) {
+    fun collect(inputs: List<UsvmCompletedInput>, cachedOnly: Boolean = false) {
         if (collectedCompleted) return
         collectedCompleted = true
 
@@ -137,7 +137,16 @@ internal class SymbolicInputReplayCollector(
         val selectedKeys = groups.mapTo(hashSetOf()) { key(it.first().inputs) }
         cache.keys.retainAll(selectedKeys)
         for ((index, group) in groups.withIndex()) {
-            val record = replay(group.first().inputs, reserveMillis = 0)
+            val values = group.first().inputs
+
+            // After a confirmed violation, publish earlier observations without starting more JavaScript.
+            val record = if (cachedOnly) {
+                val inputKey = key(values)
+                cache[inputKey] ?: crossingCache[inputKey] ?: continue
+            } else {
+                replay(values, reserveMillis = 0)
+            }
+
             if (record == null) {
                 diagnostic = "Native verification deadline reached; ${groups.size - index} inputs remain unchecked"
                 timedOut = true

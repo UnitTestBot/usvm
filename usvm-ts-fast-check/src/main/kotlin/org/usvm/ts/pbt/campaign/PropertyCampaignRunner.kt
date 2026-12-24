@@ -15,6 +15,7 @@ import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyFailureKind
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
 import org.usvm.ts.pbt.backend.PropertyRunResult
+import org.usvm.ts.pbt.backend.WitnessAdmission
 import org.usvm.ts.pbt.backend.WitnessEvidenceDelta
 import org.usvm.ts.pbt.backend.WitnessReplayConfiguration
 import org.usvm.ts.pbt.backend.WitnessReplayDeadline
@@ -35,6 +36,7 @@ import org.usvm.ts.pbt.usvm.UsvmInputHints
 import org.usvm.ts.pbt.usvm.UsvmPropertySearchResult
 import org.usvm.ts.pbt.usvm.UsvmPropertySearchStatus
 import org.usvm.ts.pbt.usvm.UsvmPropertySearcher
+import org.usvm.ts.pbt.usvm.UsvmPropertyViolationTarget
 import org.usvm.ts.pbt.validation.requireValid
 import org.usvm.ts.pbt.validation.validatePropertyDefinition
 import java.io.IOException
@@ -53,6 +55,12 @@ enum class PropertyCampaignPhase { PREPARATION, PBT, SYMBOLIC, CONFIRMATION }
 /** COMPLETED describes orchestration; inspect the retained engine results for unsupported or incomplete work. */
 @Serializable
 enum class PropertyCampaignStop { COMPLETED, DEADLINE, EXECUTION_FAILURE }
+
+internal const val INVALID_COVERED_PATH_LIMIT =
+    "Covered paths require COVERAGE_FEEDBACK and a limit of 1..${UsvmInputHints.MAX_RETRIES}, or 0 to disable"
+
+internal fun validCoveredPathLimit(mode: PropertyCampaignMode?, limit: Int): Boolean =
+    limit == 0 || (mode == PropertyCampaignMode.COVERAGE_FEEDBACK && limit in 1..UsvmInputHints.MAX_RETRIES)
 
 /** Only native violations count as confirmed; symbolic inputs remain candidates until replay succeeds. */
 @Serializable
@@ -81,7 +89,10 @@ class PropertyCampaignRunner(
     private val nodeExecutable: String = "node",
     private val machineOptions: UMachineOptions = UMachineOptions(solverType = SolverType.YICES),
 ) {
-    /** Keeps phase transitions and retained partial results under the same deadline. */
+    /**
+     * Keeps phase transitions and retained partial results under the same deadline.
+     * [maxCoveredPaths] bounds distinct routes from admitted examples. Zero disables this extra search.
+     */
     fun runArtifact(
         property: PropertyDefinition,
         mode: PropertyCampaignMode,
@@ -93,6 +104,7 @@ class PropertyCampaignRunner(
         statementCoverageFeedback: Boolean = false,
         maxApproachReroutesPerGoal: Int? = null,
         maxInputRetries: Int = 0,
+        maxCoveredPaths: Int = 0,
     ): PropertyCampaignArtifact = runArtifact(
         property = property,
         mode = mode,
@@ -104,6 +116,7 @@ class PropertyCampaignRunner(
         statementCoverageFeedback = statementCoverageFeedback,
         maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
         maxInputRetries = maxInputRetries,
+        maxCoveredPaths = maxCoveredPaths,
         externalDeadlineEpochMillis = null,
         publicationReserveMillis = 0,
     )
@@ -122,6 +135,7 @@ class PropertyCampaignRunner(
         maxInputRetries: Int = 0,
         externalDeadlineEpochMillis: Long?,
         publicationReserveMillis: Long = 0,
+        maxCoveredPaths: Int = 0,
     ): PropertyCampaignArtifact {
         require(externalDeadlineEpochMillis == null || externalDeadlineEpochMillis > 0) {
             "External deadline epoch must be positive"
@@ -132,6 +146,7 @@ class PropertyCampaignRunner(
             "Completed input capture requires a symbolic campaign mode"
         }
         validateControls(mode, configuration, validationReserveMillis, pbtAllocationMillis)
+        require(validCoveredPathLimit(mode, maxCoveredPaths)) { INVALID_COVERED_PATH_LIMIT }
         val guided = mode == PropertyCampaignMode.COVERAGE_FEEDBACK
         require(maxInputRetries in 0..UsvmInputHints.MAX_RETRIES && (guided || maxInputRetries == 0)) {
             "Input retries require coverage feedback and a limit between 0 and ${UsvmInputHints.MAX_RETRIES}"
@@ -172,6 +187,7 @@ class PropertyCampaignRunner(
             statementCoverageFeedback = statementCoverageFeedback,
             maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
             maxInputRetries = maxInputRetries,
+            maxCoveredPaths = maxCoveredPaths,
             result = PropertyCampaignResult(
                 propertyId = property.id,
                 mode = mode,
@@ -240,6 +256,19 @@ class PropertyCampaignRunner(
                     deadline, validationReserveMillis, limit = completedInputLimit,
                 )
             }
+
+            fun confirmCandidate(candidate: UsvmPropertySearchResult) = confirm(
+                backend,
+                property,
+                candidate,
+                inputReplays?.sources ?: sources,
+                usedConfiguration,
+                deadline,
+                validationReserveMillis,
+                shrinkWitness,
+            )
+
+            val online = if (maxCoveredPaths > 0) OnlineConfirmation(::confirmCandidate) else null
             symbolic = search(
                 property = property,
                 root = root,
@@ -251,6 +280,10 @@ class PropertyCampaignRunner(
                         inputHints = concrete?.observations?.takeIf { maxInputRetries > 0 }?.let {
                             UsvmInputHints.fromObservations(it, limit = maxInputRetries)
                         },
+                        coveredPathInputs = concrete?.observations?.takeIf { maxCoveredPaths > 0 }?.let {
+                            UsvmInputHints.forCoveredPaths(it, limit = maxCoveredPaths)
+                        },
+                        verifyViolation = online?.let { it::verify },
                         nativeReplay = requireNotNull(inputReplays)::replayForGuidance,
                         includeStatements = statementCoverageFeedback,
                         maxApproachReroutesPerGoal = maxApproachReroutesPerGoal,
@@ -270,15 +303,20 @@ class PropertyCampaignRunner(
             val crossedGoalWork = symbolic.edgeGuidance?.replays.orEmpty().any { it.crossedBeforeCompletion }
             val hasNativeWork = symbolic.target != null || symbolic.completedInputs.isNotEmpty() || crossedGoalWork
             if (hasNativeWork) phase = PropertyCampaignPhase.CONFIRMATION
-            if (symbolic.target != null) {
-                confirmation = confirm(
-                    backend, property, symbolic, inputReplays?.sources ?: sources, usedConfiguration, deadline,
-                    validationReserveMillis, shrinkWitness,
-                )
+
+            if (online != null) {
+                confirmation = online.confirmationFor(symbolic)
+                if (online.timedOut && confirmation == null) {
+                    phase = PropertyCampaignPhase.CONFIRMATION
+                    return result(PropertyCampaignStop.DEADLINE, diagnostic = online.diagnostic)
+                }
+            } else if (symbolic.target != null) {
+                confirmation = confirmCandidate(symbolic)
             }
+
             inputReplays?.collectCrossedGoals(symbolic.edgeGuidance, symbolic.completedInputs)
-            inputReplays?.collect(symbolic.completedInputs)
-            phaseDiagnostic = listOfNotNull(phaseDiagnostic, inputReplays?.diagnostic)
+            inputReplays?.collect(symbolic.completedInputs, cachedOnly = online != null && confirmation != null)
+            phaseDiagnostic = listOfNotNull(phaseDiagnostic, online?.diagnostic, inputReplays?.diagnostic)
                 .joinToString(separator = "; ").takeIf(String::isNotEmpty)
 
             val expired = symbolic.status == UsvmPropertySearchStatus.TIMEOUT ||
@@ -320,6 +358,7 @@ class PropertyCampaignRunner(
         pbtAllocationMillis: Long? = null,
         shrinkWitness: Boolean = true,
         completedInputLimit: Int = 0,
+        maxCoveredPaths: Int = 0,
     ): PropertyCampaignResult = runArtifact(
         property = property,
         mode = mode,
@@ -328,6 +367,7 @@ class PropertyCampaignRunner(
         pbtAllocationMillis = pbtAllocationMillis,
         shrinkWitness = shrinkWitness,
         completedInputLimit = completedInputLimit,
+        maxCoveredPaths = maxCoveredPaths,
     ).result
 
     private fun campaignTimeoutMillis(
@@ -513,5 +553,52 @@ class PropertyCampaignRunner(
     companion object {
         const val DEFAULT_VALIDATION_RESERVE_MILLIS = 5_000L
         private const val NANOS_PER_MILLISECOND = 1_000_000L
+    }
+}
+
+/** Share the campaign deadline with the original oracle before USVM retires its violation target. */
+private class OnlineConfirmation(
+    private val confirm: (UsvmPropertySearchResult) -> WitnessEvidenceDelta,
+) {
+    private data class Accepted(val target: UsvmPropertyViolationTarget, val evidence: WitnessEvidenceDelta)
+
+    private var accepted: Accepted? = null
+    var timedOut = false
+        private set
+    var diagnostic: String? = null
+        private set
+
+    fun verify(candidate: UsvmPropertySearchResult): Boolean {
+        check(accepted == null)
+        val evidence = confirm(candidate)
+        val native = evidence.originalReplay
+
+        val matched = native?.targetMatched == true && native.admission == WitnessAdmission.ADMITTED &&
+            native.outcome == evidence.candidate.target.expectedOutcome && native.diagnostic == null
+        val confirmed = evidence.status == WitnessReplayStatus.CONFIRMED_PROPERTY_VIOLATION &&
+            evidence.candidate.inputs == candidate.inputs && evidence.diagnostic == null && matched
+
+        if (confirmed) {
+            val target = checkNotNull(candidate.target)
+            accepted = Accepted(target = target, evidence = evidence)
+            diagnostic = null
+            return true
+        }
+
+        val issue = evidence.diagnostic ?: native?.diagnostic ?: evidence.status.name
+        diagnostic = "Native confirmation rejected a symbolic candidate: $issue"
+        val expired = evidence.status == WitnessReplayStatus.TIMEOUT ||
+            issue == FastCheckDiagnosticCode.BACKEND_PROCESS_TIMEOUT
+        if (expired) timedOut = true
+
+        return false
+    }
+
+    fun confirmationFor(result: UsvmPropertySearchResult): WitnessEvidenceDelta? {
+        val verified = accepted ?: return null
+
+        // An incomplete earlier path can affect the overall verdict without changing this witness.
+        check(result.target == verified.target && result.inputs == verified.evidence.candidate.inputs)
+        return verified.evidence
     }
 }

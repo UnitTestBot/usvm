@@ -28,11 +28,24 @@ class UsvmInputHints(
     companion object {
         const val MAX_RETRIES = 64
 
-        fun fromObservations(evidence: PropertyObservationArtifact, limit: Int): UsvmInputHints {
+        fun fromObservations(evidence: PropertyObservationArtifact, limit: Int): UsvmInputHints =
+            passingInputs(evidence, limit, includeExamples = false)
+
+        /** Explicit examples also contribute to admitted coverage. Shrinks and replays never seed a path. */
+        fun forCoveredPaths(evidence: PropertyObservationArtifact, limit: Int): UsvmInputHints =
+            passingInputs(evidence, limit, includeExamples = true)
+
+        private fun passingInputs(
+            evidence: PropertyObservationArtifact,
+            limit: Int,
+            includeExamples: Boolean,
+        ): UsvmInputHints {
             val tuples = evidence.invocations.mapNotNull { invocation ->
+                val eligiblePhase = invocation.phase == ObservationPhase.GENERATION ||
+                    includeExamples && invocation.phase == ObservationPhase.EXPLICIT
                 val valid = invocation.parentInvocationId == null &&
                     invocation.origin == ObservationOrigin.FAST_CHECK &&
-                    invocation.phase == ObservationPhase.GENERATION &&
+                    eligiblePhase &&
                     invocation.admission == ObservationAdmission.ADMITTED &&
                     invocation.outcome == ObservationOutcome.HOLDS &&
                     invocation.input.status == ObservationValueStatus.CAPTURED
