@@ -33,6 +33,7 @@ import org.jacodb.ets.utils.DEFAULT_ARK_CLASS_NAME
 import org.jacodb.ets.utils.DEFAULT_ARK_METHOD_NAME
 import org.jacodb.ets.utils.INSTANCE_INIT_METHOD_NAME
 import org.jacodb.ets.utils.callExpr
+import org.usvm.ModelStateForker
 import org.usvm.StepResult
 import org.usvm.StepScope
 import org.usvm.UExpr
@@ -93,6 +94,11 @@ private typealias Reason = TsUnknownCallFailureReason
 
 typealias TsStepScope = StepScope<TsState, EtsType, EtsStmt, TsContext>
 
+internal fun TsState.createStepScope(forkBlackList: UForkBlackList<TsState, EtsStmt>): TsStepScope {
+    val modelForker = if (followModels) ModelStateForker { modelReplayIncomplete = true } else null
+    return StepScope(this, forkBlackList, modelForker)
+}
+
 @Suppress("UNUSED_PARAMETER")
 class TsInterpreter(
     private val ctx: TsContext,
@@ -113,7 +119,7 @@ class TsInterpreter(
 
     override fun step(state: TsState): StepResult<TsState> {
         val stmt = state.lastStmt
-        val scope = StepScope(state, forkBlackList)
+        val scope = state.createStepScope(forkBlackList)
 
         val result = state.methodResult
         val isEntryPointGuardResult = stmt is TsEntryPointGuardResultStmt

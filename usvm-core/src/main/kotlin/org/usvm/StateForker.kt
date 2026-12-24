@@ -19,7 +19,7 @@ sealed interface StateForker {
      * If only one is satisfiable, returns only [state] (possibly with [condition] added to path constraints).
      *
      * Important contracts:
-     * 1. in return value, at least one of [ForkResult.positiveState] and [ForkResult.negativeState] is not null;
+     * 1. at least one successor is present, except for [ModelStateForker] when replay cannot continue;
      * 2. makes not more than one query to USolver;
      * 3. if both [condition] and ![condition] are satisfiable, then [ForkResult.positiveState] === [state].
      */
@@ -32,7 +32,7 @@ sealed interface StateForker {
      * Implements symbolic branching on few disjoint conditions.
      *
      * @return a list of states for each condition - `null` state
-     * means [UUnknownResult] or [UUnsatResult] of checking condition.
+     * means [UUnknownResult] or [UUnsatResult] of checking condition, or no witness during model replay.
      */
     fun <T : UState<Type, *, *, Context, *, T>, Type, Context : UContext<*>> forkMulti(
         state: T,
@@ -109,24 +109,7 @@ object WithSolverStateForker : StateForker {
                 )
             }
         }
-        val result = mutableListOf<T?>()
-        var curState = state
-        val lastNotNullIndex = guardedModels.indexOfLast { x -> x != null }
-        for (i in guardedModels.indices) {
-            val current = guardedModels[i]
-            if (current == null) {
-                result += null
-                continue
-            }
-            val nextState = if (i == lastNotNullIndex) curState else curState.clone()
-            val (models, cond) = current
-            curState.models = models
-            curState.pathConstraints += cond
-            result += curState
-            curState = nextState
-        }
-
-        return result
+        return forkGuardedStates(state, guardedModels)
     }
 
     /**
@@ -220,6 +203,80 @@ object WithSolverStateForker : StateForker {
             }
         }
     }
+}
+
+/**
+ * Follow the supplied models without solving for other inputs. The models choose successors,
+ * while the path constraints retain the symbolic guards. An absent successor during replay says
+ * nothing about the satisfiability of that guard on other inputs.
+ */
+class ModelStateForker(private val onIncomplete: () -> Unit) : StateForker {
+    override fun <T : UState<Type, *, *, Context, *, T>, Type, Context : UContext<*>> fork(
+        state: T,
+        condition: UBoolExpr,
+    ): ForkResult<T> {
+        val (positive, negative, unknown) = splitModelsByCondition(state.models, condition)
+        if (state.models.isEmpty() || unknown.isNotEmpty()) onIncomplete()
+
+        val yes = state.takeIf { positive.isNotEmpty() }
+        val no = when {
+            negative.isEmpty() -> null
+            yes == null -> state
+            else -> state.clone()
+        }
+
+        if (yes != null) {
+            yes.models = positive
+            yes.pathConstraints += condition
+        }
+        if (no != null) {
+            no.models = negative
+            no.pathConstraints += state.ctx.mkNot(condition)
+        }
+
+        return ForkResult(yes, no)
+    }
+
+    override fun <T : UState<Type, *, *, Context, *, T>, Type, Context : UContext<*>> forkMulti(
+        state: T,
+        conditions: Iterable<UBoolExpr>,
+    ): List<T?> {
+        if (state.models.isEmpty()) onIncomplete()
+
+        val guardedModels = conditions.map { condition ->
+            val (positive, _, unknown) = splitModelsByCondition(state.models, condition)
+            if (unknown.isNotEmpty()) onIncomplete()
+
+            if (positive.isEmpty()) null else positive to condition
+        }
+        return forkGuardedStates(state, guardedModels)
+    }
+}
+
+private fun <T : UState<Type, *, *, Context, *, T>, Type, Context : UContext<*>> forkGuardedStates(
+    state: T,
+    guardedModels: List<Pair<List<UModelBase<Type>>, UBoolExpr>?>,
+): List<T?> {
+    val result = mutableListOf<T?>()
+    var currentState = state
+    val lastNotNullIndex = guardedModels.indexOfLast { it != null }
+    for (i in guardedModels.indices) {
+        val current = guardedModels[i]
+        if (current == null) {
+            result += null
+            continue
+        }
+
+        // Clone before committing this guard, so siblings inherit the same prefix.
+        val nextState = if (i == lastNotNullIndex) currentState else currentState.clone()
+        val (models, condition) = current
+        currentState.models = models
+        currentState.pathConstraints += condition
+        result += currentState
+        currentState = nextState
+    }
+
+    return result
 }
 
 object NoSolverStateForker : StateForker {
