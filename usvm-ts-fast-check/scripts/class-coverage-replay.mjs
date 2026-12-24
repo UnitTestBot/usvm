@@ -135,7 +135,7 @@ async function replay() {
         let admitted = false;
         globalThis[prepared.counterGlobalName] = new Set();
         try {
-          const holds = await invokePropertyOnce(values, predicate, precondition, undefined, 'replay', () => {
+          const holds = await invokePropertyOnce(values, predicate, precondition, undefined, 'replay', undefined, () => {
             admitted = true;
             globalThis[prepared.counterGlobalName] = new Set();
           });

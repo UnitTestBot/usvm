@@ -9,6 +9,7 @@ import org.usvm.SolverType
 import org.usvm.UMachineOptions
 import org.usvm.ts.pbt.backend.ProjectionCapability
 import org.usvm.ts.pbt.backend.ProjectionLevel
+import org.usvm.ts.pbt.backend.PropertyCoverageRequest
 import org.usvm.ts.pbt.backend.PropertyFailureDetails
 import org.usvm.ts.pbt.backend.PropertyFailureKind
 import org.usvm.ts.pbt.backend.PropertyRunConfiguration
@@ -25,6 +26,7 @@ import org.usvm.ts.pbt.mapping.PropertyEtsMapper
 import org.usvm.ts.pbt.model.JsConcreteValue
 import org.usvm.ts.pbt.model.encodeToUtf8SafeString
 import org.usvm.ts.pbt.observation.PropertyObservationSource
+import org.usvm.ts.pbt.usvm.UsvmCoverageFeedback
 import org.usvm.ts.pbt.usvm.UsvmPropertySearchResult
 import org.usvm.ts.pbt.usvm.UsvmPropertySearchStatus
 import org.usvm.ts.pbt.usvm.UsvmPropertySearcher
@@ -32,6 +34,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** Selects execution without changing the author property or its JavaScript semantics. */
 enum class PropertyEngine {
@@ -46,6 +49,9 @@ data class DslPropertyRun(
     val concrete: PropertyRunResult?,
     val symbolic: UsvmPropertySearchResult?,
     val symbolicReplay: WitnessEvidenceDelta?,
+    val elapsedMillis: Long = 0,
+    val budgetMillis: Long? = null,
+    val symbolicSkippedDueToDeadline: Boolean = false,
 ) {
     fun requireSuccess() {
         val concreteFailureDetails = concrete?.failure
@@ -72,7 +78,7 @@ data class DslPropertyRun(
         if (violation != null) throw DslPropertyAssertionError(this, violation)
         val concreteFailure = concrete?.status == PropertyRunStatus.FAILURE
         val incompleteSearch = symbolic != null && symbolic.status != UsvmPropertySearchStatus.NO_VIOLATION_REACHED
-        if (concreteFailure || incompleteSearch) {
+        if (concreteFailure || incompleteSearch || symbolicSkippedDueToDeadline) {
             throw DslPropertyExecutionError(this, "Property run was inconclusive: ${concrete?.failure ?: symbolic}")
         }
     }
@@ -129,7 +135,10 @@ class DslPropertyRunner(sourceRoots: List<Path>) {
         engine: PropertyEngine = PropertyEngine.FAST_CHECK,
         configuration: PropertyRunConfiguration = PropertyRunConfiguration(),
     ): DslPropertyRun {
+        val started = TimeSource.Monotonic.markNow()
         val deadline = WitnessReplayDeadline(timeoutMillis = configuration.timeoutMillis)
+        fun remainingMillis(): Long = deadline.remainingMillis()
+
         val directory = Files.createTempDirectory("usvm-kotlin-property-")
         try {
             val compiled = PropertyTypeScriptCompiler().compile(
@@ -143,16 +152,41 @@ class DslPropertyRunner(sourceRoots: List<Path>) {
             val sourceRoots = listOf(directory)
             val sources = captureSources(directory)
             val backend = FastCheckBackend(sourceRoots = sourceRoots)
-            val concrete = if (engine != PropertyEngine.USVM) {
-                backend.run(
-                    property = compiled.definition,
-                    configuration = configuration.copy(timeoutMillis = remainingBudget(deadline)),
+            val hybridConfiguration = if (engine == PropertyEngine.BOTH) {
+                val request = configuration.coverageRequest ?: PropertyCoverageRequest()
+                configuration.copy(
+                    coverageRequest = request.copy(admittedOnly = true),
                 )
+            } else {
+                configuration
+            }
+            val concrete = if (engine != PropertyEngine.USVM) {
+                val concreteBudget = if (engine == PropertyEngine.BOTH) {
+                    minOf(remainingMillis(), maxOf(1L, configuration.timeoutMillis / CONCRETE_BUDGET_DIVISOR))
+                } else {
+                    remainingMillis()
+                }
+                if (concreteBudget <= 0L) {
+                    exhaustedConcreteRun(compiled, configuration, started.elapsedNow().inWholeMilliseconds)
+                } else {
+                    backend.run(
+                        property = compiled.definition,
+                        configuration = hybridConfiguration.copy(timeoutMillis = concreteBudget),
+                    )
+                }
             } else {
                 null
             }
             val symbolic = if (engine != PropertyEngine.FAST_CHECK) {
-                search(compiled, directory, sourceRoots, deadline)
+                search(
+                    compiled = compiled,
+                    directory = directory,
+                    sourceRoots = sourceRoots,
+                    configuration = hybridConfiguration,
+                    concrete = concrete,
+                    backend = backend,
+                    deadline = deadline,
+                )
             } else {
                 null
             }
@@ -170,7 +204,15 @@ class DslPropertyRunner(sourceRoots: List<Path>) {
             } else {
                 null
             }
-            return DslPropertyRun(compiled, concrete, symbolic, replay)
+            return DslPropertyRun(
+                property = compiled,
+                concrete = concrete,
+                symbolic = symbolic,
+                symbolicReplay = replay,
+                elapsedMillis = started.elapsedNow().inWholeMilliseconds,
+                budgetMillis = configuration.timeoutMillis,
+                symbolicSkippedDueToDeadline = engine != PropertyEngine.FAST_CHECK && symbolic == null,
+            )
         } finally {
             Files.walk(directory).use { paths ->
                 paths.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists)
@@ -182,15 +224,20 @@ class DslPropertyRunner(sourceRoots: List<Path>) {
         compiled: CompiledDslProperty,
         directory: Path,
         sourceRoots: List<Path>,
+        configuration: PropertyRunConfiguration,
+        concrete: PropertyRunResult?,
+        backend: FastCheckBackend,
         deadline: WitnessReplayDeadline,
-    ): UsvmPropertySearchResult {
+    ): UsvmPropertySearchResult? {
+        if (deadline.remainingMillis() <= 0L) return null
+
         val ir = generateEtsIR(
             keepPartialOutputOnFailure = false,
             projectPath = directory,
             isProject = true,
             loadEntrypoints = false,
             useArkAnalyzerTypeInference = 1,
-            timeout = remainingBudget(deadline).milliseconds,
+            timeout = deadline.remainingMillis().coerceAtLeast(1).milliseconds,
             provider = EtsIrProvider.TS_FRONTEND,
         )
         val scene = try {
@@ -199,20 +246,79 @@ class DslPropertyRunner(sourceRoots: List<Path>) {
             ir.toFile().deleteRecursively()
         }
         val manifest = compiled.definition.toManifest()
-        val mapping = PropertyEtsMapper(scene = scene, sourceRoots = sourceRoots).map(manifest)
-        val searchBudgetMillis = (remainingBudget(deadline) - VALIDATION_RESERVE_MILLIS).coerceAtLeast(1)
+        val mapping = PropertyEtsMapper(scene = scene, sourceRoots = sourceRoots).map(manifest, concrete?.coverage)
+        val remainingBudgetMillis = deadline.remainingMillis()
+        if (remainingBudgetMillis <= 0L) return null
+
+        val finalReplayReserveMillis = remainingBudgetMillis / FINAL_REPLAY_BUDGET_DIVISOR
+        val searchBudgetMillis = remainingBudgetMillis - finalReplayReserveMillis
+        fun symbolicRemainingMillis(): Long = deadline.remainingMillis() - finalReplayReserveMillis
+
         val options = UMachineOptions(
             pathSelectionStrategies = listOf(PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM),
             solverType = SolverType.YICES,
             timeout = searchBudgetMillis.milliseconds,
-            stopOnCoverage = 0,
+            deadline = deadline.expiresAt - finalReplayReserveMillis.milliseconds,
         )
-        return UsvmPropertySearcher(scene = scene, machineOptions = options).search(
+        val replayBudgetMillis = searchBudgetMillis / FEEDBACK_REPLAY_BUDGET_DIVISOR
+        var spentReplayMillis = 0L
+        val feedback = if (concrete != null) {
+            UsvmCoverageFeedback(initialCoverage = concrete.coverage) { inputs ->
+                val replayRemaining = minOf(symbolicRemainingMillis(), replayBudgetMillis - spentReplayMillis)
+                if (replayRemaining <= 0L) {
+                    null
+                } else {
+                    val replayStarted = TimeSource.Monotonic.markNow()
+                    try {
+                        backend.run(
+                            property = compiled.definition,
+                            configuration = configuration.copy(
+                                replayPath = null,
+                                examples = listOf(inputs),
+                                numRuns = 1,
+                                timeoutMillis = replayRemaining,
+                                exactReplay = true,
+                            ),
+                        )
+                    } finally {
+                        spentReplayMillis += replayStarted.elapsedNow().inWholeMilliseconds
+                    }
+                }
+            }
+        } else {
+            null
+        }
+        return UsvmPropertySearcher(
+            scene = scene,
+            machineOptions = options,
+        ).search(
             manifest = manifest,
             mapping = mapping,
             concreteCapability = ProjectionCapability(level = ProjectionLevel.EXACT),
+            coverageFeedback = feedback,
         )
     }
+
+    private fun exhaustedConcreteRun(
+        compiled: CompiledDslProperty,
+        configuration: PropertyRunConfiguration,
+        elapsedMillis: Long,
+    ) = PropertyRunResult(
+        propertyId = compiled.definition.id,
+        status = PropertyRunStatus.FAILURE,
+        seed = configuration.seed ?: 0,
+        replayPath = null,
+        counterexample = null,
+        numRuns = 0,
+        numSkips = 0,
+        numShrinks = 0,
+        failure = PropertyFailureDetails(
+            kind = PropertyFailureKind.TIMEOUT,
+            errorName = "HybridDeadlineExceeded",
+            message = "The total property deadline expired before the concrete run",
+        ),
+        executionTimeMillis = elapsedMillis,
+    )
 
     private fun captureSources(directory: Path): List<PropertyObservationSource> = Files.walk(directory).use { paths ->
         paths.filter(Files::isRegularFile).iterator().asSequence().map { source ->
@@ -222,13 +328,6 @@ class DslPropertyRunner(sourceRoots: List<Path>) {
 
             PropertyObservationSource(module = module, sha256 = hash)
         }.toList()
-    }
-
-    private fun remainingBudget(deadline: WitnessReplayDeadline): Long {
-        val remaining = deadline.remainingMillis()
-        check(remaining > 0) { "Property execution deadline expired" }
-
-        return remaining
     }
 
     private fun resolveModule(module: String, directory: Path): String {
@@ -273,6 +372,9 @@ class DslPropertyRunner(sourceRoots: List<Path>) {
         const val GENERATED_MODULE = "__usvm_kotlin_property.ts"
         const val VALIDATION_RESERVE_MILLIS = 5_000L
         const val BYTE_MASK = 0xff
+        const val CONCRETE_BUDGET_DIVISOR = 3L
+        const val FEEDBACK_REPLAY_BUDGET_DIVISOR = 3L
+        const val FINAL_REPLAY_BUDGET_DIVISOR = 3L
         val EXCLUDED_DIRECTORIES = setOf("node_modules", ".git", ".gradle", "build")
     }
 }

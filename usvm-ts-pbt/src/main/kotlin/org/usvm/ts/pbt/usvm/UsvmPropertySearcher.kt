@@ -13,6 +13,7 @@ import org.usvm.isAllocatedConcreteHeapRef
 import org.usvm.machine.TsMachine
 import org.usvm.machine.TsMachineAnalysisResult
 import org.usvm.machine.TsOptions
+import org.usvm.machine.TsPathGuidance
 import org.usvm.machine.TsStepFailure
 import org.usvm.machine.state.TsEntryPointGuardOutcome
 import org.usvm.machine.state.TsMethodResult
@@ -44,7 +45,11 @@ class UsvmPropertySearcher(
     private val tsOptions: TsOptions = TsOptions(eraseTypeAssertions = true),
     projectionOptions: UsvmProjectionOptions = UsvmProjectionOptions(),
 ) {
-    private val machineOptions = machineOptions.copy(stateCollectionStrategy = StateCollectionStrategy.ALL)
+    private val machineOptions = machineOptions.copy(
+        stateCollectionStrategy = StateCollectionStrategy.ALL,
+        // Statement saturation cannot establish the absence of a property violation.
+        stopOnCoverage = 0,
+    )
     private val projectionOptions = projectionOptions.copy(
         maxSymbolicCollectionLength = minOf(projectionOptions.maxSymbolicCollectionLength, tsOptions.maxArraySize),
         maxSymbolicStringLength = minOf(projectionOptions.maxSymbolicStringLength, tsOptions.maxArraySize),
@@ -55,7 +60,14 @@ class UsvmPropertySearcher(
         manifest: PropertyManifest,
         mapping: PropertyEtsMappingArtifact,
         concreteCapability: ProjectionCapability,
-    ): UsvmPropertySearchResult = search(manifest, mapping, concreteCapability, focus = null)
+        coverageFeedback: UsvmCoverageFeedback? = null,
+    ): UsvmPropertySearchResult = search(
+        manifest = manifest,
+        mapping = mapping,
+        concreteCapability = concreteCapability,
+        focus = null,
+        coverageFeedback = coverageFeedback,
+    )
 
     /** Restricts this query to NOT(sampled input relation), retaining the original precondition and oracle. */
     fun searchFocusedOnEntryRelation(
@@ -77,6 +89,7 @@ class UsvmPropertySearcher(
         mapping: PropertyEtsMappingArtifact,
         concreteCapability: ProjectionCapability,
         focus: UsvmEntryRelationBinding?,
+        coverageFeedback: UsvmCoverageFeedback? = null,
     ): UsvmPropertySearchResult {
         val capability = capabilityResolver.resolve(
             manifest = manifest,
@@ -105,13 +118,24 @@ class UsvmPropertySearcher(
             )
         val precondition = mapping.precondition?.exactTargetOrNull()
 
+        val guidance = coverageFeedback?.let { feedback ->
+            UsvmEdgeGuidance(
+                scene = scene,
+                manifest = manifest,
+                mapping = mapping,
+                feedback = feedback,
+                selectionSupported = TsPathGuidance.isSupported(machineOptions),
+            )
+        }
+
         return executeSearch(
             manifest = manifest,
             predicate = predicate,
             precondition = precondition,
             capability = capability,
             focus = focus,
-        )
+            guidance = guidance,
+        ).copy(edgeGuidance = guidance?.snapshot())
     }
 
     private fun executeSearch(
@@ -120,11 +144,24 @@ class UsvmPropertySearcher(
         precondition: EtsEntryPointTarget?,
         capability: UsvmPropertyProjectionCapability,
         focus: UsvmEntryRelationBinding?,
+        guidance: UsvmEdgeGuidance?,
     ): UsvmPropertySearchResult {
         lateinit var projection: UsvmDeclaredDomainProjection
         val target = UsvmViolationTsTarget()
-        val observer = UsvmViolationObserver(target)
         val runtimeLimitations = UsvmRuntimeLimitationObserver()
+        lateinit var observer: UsvmViolationObserver
+        observer = UsvmViolationObserver(target) { state ->
+            if (guidance != null) {
+                val violation = observer.violationStates.lastOrNull { it.pathNode === state.pathNode }
+                val replayState = violation ?: state
+                val inputs = runCatching {
+                    UsvmCandidateInputResolver(projection.objectShapes).resolve(
+                        replayState, manifest.inputs, projection,
+                    )
+                }.getOrNull()
+                if (inputs != null) guidance.confirm(replayState, inputs, expectsViolation = violation != null)
+            }
+        }
         val objectShapes = PlainObjectInputShapes(scene, manifest.inputs.map { it.domain })
         val domainProjector = UsvmDomainProjector(projectionOptions, objectShapes)
 
@@ -134,6 +171,7 @@ class UsvmPropertySearcher(
             tsOptions = tsOptions,
             machineObserver = observer,
             observer = runtimeLimitations,
+            pathGuidance = guidance?.pathGuidance(),
         ).use { machine ->
             val analysis = machine.analyzeWithMetadata(
                 methods = listOf(predicate.method),
@@ -482,6 +520,7 @@ private class UsvmViolationTsTarget : TsTarget(location = null)
 
 private class UsvmViolationObserver(
     private val target: UsvmViolationTsTarget,
+    private val onCompletedState: (TsState) -> Unit = {},
 ) : UMachineObserver<TsState> {
     private val mutableViolationStates = mutableListOf<TsState>()
 
@@ -521,6 +560,7 @@ private class UsvmViolationObserver(
 
             TsMethodResult.NoCall -> Unit
         }
+        onCompletedState(state)
     }
 
     private fun recordViolation(state: TsState) {

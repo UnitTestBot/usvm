@@ -27,6 +27,8 @@ internal data class FastCheckExecutionRequest(
     val observationRequest: PropertyObservationRequest? = null,
     val inputSampling: PropertyInputSampling? = null,
     val witness: FastCheckWitnessOperation? = null,
+    val admittedCoverage: Boolean = false,
+    val exactReplay: Boolean = false,
     @Transient
     val coverageRequest: PropertyCoverageRequest? = null,
 )
