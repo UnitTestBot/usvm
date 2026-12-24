@@ -39,6 +39,57 @@ export class ArrayMutationEtsIr {
         return values.push(1, 2, 3, 4);
     }
 
+    pushPastSixteen(): number {
+        const values: number[] = [];
+        for (let i = 0; i < 16; i++) values.push(i);
+
+        const length = values.push(16);
+        if (values.length !== length) return -1;
+        for (let i = 0; i < 17; i++) {
+            if (values[i] !== i) return -1;
+        }
+        return length;
+    }
+
+    pushThreeToLimit(): number {
+        const values: number[] = [];
+        for (let i = 0; i < 61; i++) values.push(i);
+
+        const length = values.push(61, 62, 63);
+        if (values.length !== length) return -1;
+        for (let i = 0; i < 64; i++) {
+            if (values[i] !== i) return -1;
+        }
+        return length;
+    }
+
+    pushPastLimit(): number {
+        const values = new Array<number>(64);
+        return values.push(64);
+    }
+
+    pushThreePastLimit(): number {
+        const values = new Array<number>(62);
+        return values.push(62, 63, 64);
+    }
+
+    unshiftPastSixteen(): number {
+        const values = new Array<number>(16);
+        return values.unshift(1);
+    }
+
+    fillAfterLongPush(): number {
+        const values = new Array<number>(16);
+        values.push(1);
+        return values.fill(2).length;
+    }
+
+    pushWithSymbolicLength(length: number): number {
+        if (length !== 16) return 0;
+        const values = new Array<number>(length);
+        return values.push(1);
+    }
+
     fillNegativeFractionAndInfinity(values: number[]): number {
         values.fill(9, -2.8, Infinity);
         return values[0] * 1000 + values[1] * 100 + values[2] * 10 + values[3];

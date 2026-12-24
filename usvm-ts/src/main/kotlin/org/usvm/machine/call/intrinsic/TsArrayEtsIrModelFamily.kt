@@ -1,5 +1,6 @@
 package org.usvm.machine.call.intrinsic
 
+import io.ksmt.expr.KBitVec32Value
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.cast
 import org.jacodb.ets.model.EtsAnyType
@@ -44,6 +45,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
     private const val PRIMITIVES_CLASS_NAME = "ArrayModelPrimitives"
     private const val RESOURCE_NAME = "/org/usvm/machine/call/models/ArrayModels.ts"
     private const val MAX_SOURCE_ARRAY_LENGTH = 16
+    private const val MAX_CONCRETE_PUSH_LENGTH = 64
     private const val MAX_VARIADIC_ARGUMENTS = 3
     private const val MAX_FILL_ARGUMENTS = 3
 
@@ -126,7 +128,9 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         val arguments = call.arguments.map { argument ->
             argument.resolved ?: return@TsEtsIrUnknownCallModelDomainGuard state.ctx.falseExpr
         }
-        state.boundedArrayGuard(array, arrayType, maximumLength = MAX_SOURCE_ARRAY_LENGTH - arguments.size)
+
+        val limit = state.pushLengthLimit(array, arrayType)
+        state.boundedArrayGuard(array, arrayType, maximumLength = limit - arguments.size)
     }
 
     private val fillDomain = TsEtsIrUnknownCallModelDomainGuard { state, call, inputs ->
@@ -349,7 +353,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
                 inputAdapter = optionalLastIndexAdapter,
             ),
             sourceModel(
-                id = "ts.array.push",
+                id = PUSH_ID,
                 methodName = "push",
                 inputAdapter = variadicMutationAdapter,
                 domainGuard = pushDomain,
@@ -494,6 +498,12 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
         unsupportedCallPolicy = unsupportedCallPolicy,
     )
 
+    // With a concrete length, push writes at most three slots without scanning the existing array.
+    private fun TsState.pushLengthLimit(array: UConcreteHeapRef, type: EtsArrayType): Int {
+        val length = memory.read(mkArrayLengthLValue(array, type))
+        return if (length is KBitVec32Value) MAX_CONCRETE_PUSH_LENGTH else MAX_SOURCE_ARRAY_LENGTH
+    }
+
     private fun growArray(
         state: TsState,
         inputs: List<UExpr<*>>,
@@ -516,9 +526,14 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
             value = length.cast(),
             signed = true,
         )
+
+        val growingForPush = state.isUnknownCallModelActive(modelId = PUSH_ID) &&
+            state.callStack.lastMethod().name == "push"
+        val limit = if (growingForPush) state.pushLengthLimit(receiver, arrayType) else MAX_SOURCE_ARRAY_LENGTH
+
         val receiverMatchesType = state.memory.types.evalIsSubtype(receiver, arrayType)
         val minimumLength = mkBv(0)
-        val maximumLength = mkBv(MAX_SOURCE_ARRAY_LENGTH)
+        val maximumLength = mkBv(limit)
         val guard = mkAnd(
             receiverMatchesType,
             mkFpEqualExpr(roundTrip, fpLength),
@@ -665,6 +680,7 @@ internal object TsArrayEtsIrModelFamily : TsBuiltInUnknownCallModelFamily {
 
     private const val MATH_FLOOR_MODEL_ID = "ts.math.floor"
     private const val ARRAY_FROM_LENGTH_ID = "ts.array.fromLength"
+    private const val PUSH_ID = "ts.array.push"
     private const val PRIMITIVE_GROW_ID = "ts.array.primitive.grow"
     private const val PRIMITIVE_ALLOCATE_ID = "ts.array.primitive.allocate"
     private const val PRIMITIVE_ALLOCATE_LIKE_ID = "ts.array.primitive.allocateLike"

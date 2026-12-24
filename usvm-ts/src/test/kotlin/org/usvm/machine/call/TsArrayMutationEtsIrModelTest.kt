@@ -72,6 +72,49 @@ class TsArrayMutationEtsIrModelTest {
     }
 
     @Test
+    fun `push preserves every element through the concrete length limit`() {
+        val cases = mapOf("pushPastSixteen" to 17.0, "pushThreeToLimit" to 64.0)
+
+        for ((methodName, expectedLength) in cases) {
+            val result = analyze(methodName = methodName)
+
+            assertEquals(expectedLength, result.singleNumber(), methodName)
+            assertEquals(setOf("ts.array.push", "ts.array.primitive.grow"), result.modelIds.toSet(), methodName)
+            assertTrue(result.events.none { it.outcome == TsUnknownCallOutcome.PATH_STOPPED }, methodName)
+        }
+    }
+
+    @Test
+    fun `push past 64 and other mutations past 16 stop at the source call`() {
+        val cases = mapOf(
+            "pushPastLimit" to "push",
+            "pushThreePastLimit" to "push",
+            "unshiftPastSixteen" to "unshift",
+            "fillAfterLongPush" to "fill",
+        )
+
+        for ((methodName, operation) in cases) {
+            val result = analyze(methodName = methodName)
+            val last = result.events.last()
+
+            assertTrue(result.values.isEmpty(), methodName)
+            assertEquals(operation, last.callee.name, methodName)
+            assertEquals(TsUnknownCallFailureReason.PARTIAL_APPROXIMATION, last.failureReason, methodName)
+            assertEquals(TsUnknownCallOutcome.PATH_STOPPED, last.outcome, methodName)
+        }
+    }
+
+    @Test
+    fun `push retains the smaller bound for a symbolic length`() {
+        val result = analyze(methodName = "pushWithSymbolicLength")
+        val last = result.events.last()
+
+        assertEquals(0.0, result.singleNumber())
+        assertEquals("push", last.callee.name)
+        assertEquals(TsUnknownCallOutcome.PATH_STOPPED, last.outcome)
+    }
+
+    @Test
     fun `fill normalizes negative fractions infinities and NaN`() {
         val negative = analyze(
             methodName = "fillNegativeFractionAndInfinity",
