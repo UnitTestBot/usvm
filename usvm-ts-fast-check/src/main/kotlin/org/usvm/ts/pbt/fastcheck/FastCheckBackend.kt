@@ -144,7 +144,18 @@ class FastCheckBackend(
         configuration: PropertyRunConfiguration,
     ) {
         validateExamples(property, configuration)
-        configuration.observationRequest?.let { validateObservationRequest(property, it) }
+        val request = configuration.observationRequest ?: return
+        val supportedCapture = request.points.isEmpty() && configuration.coverageRequest?.admittedOnly == true
+        if (request.preferCoverage && !supportedCapture) {
+            throw invalidRequest(
+                code = FastCheckDiagnosticCode.BACKEND_OBSERVATION_INVALID,
+                message = "preferCoverage requires empty observation points and admitted-only coverage",
+                property = property,
+                path = "observationRequest.preferCoverage",
+            )
+        }
+
+        validateObservationRequest(property, request)
     }
 
     private fun validateObservationRequest(property: PropertyDefinition, request: PropertyObservationRequest) {
@@ -277,7 +288,7 @@ class FastCheckBackend(
         private val SHA256_REGEX = Regex("[0-9a-f]{64}")
         private const val MAX_OBSERVED_INVOCATIONS = 64
         private const val MAX_OBSERVED_POINTS = 8
-        private const val MAX_OBSERVED_ARRAY_ELEMENTS = 64
+        internal const val MAX_OBSERVED_ARRAY_ELEMENTS = 64
         private const val MAX_OBSERVED_BYTES = 65_536
         private const val MIN_OBSERVED_BYTES = 1024
 

@@ -38,6 +38,8 @@ internal data class CampaignFileRequest(
     val symbolicTimeoutMillis: Long? = null,
     val useSoftConstraints: Boolean? = null,
     val maxCoveredPaths: Int = 0,
+    val preferCoverage: Boolean = false,
+    val confirmDuringSearch: Boolean = false,
 ) {
     fun machineOptions(): UMachineOptions {
         val options = UMachineOptions(
@@ -86,6 +88,8 @@ internal fun runCampaignFile(
         maxApproachReroutesPerGoal = request.maxApproachReroutesPerGoal,
         maxInputRetries = request.maxInputRetries,
         maxCoveredPaths = request.maxCoveredPaths,
+        preferCoverage = request.preferCoverage,
+        confirmDuringSearch = request.confirmDuringSearch,
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)

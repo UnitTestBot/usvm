@@ -9,8 +9,10 @@ import { stringifyProtocolJson } from './protocol-json.js';
 
 export interface ExecutionCoverage {
   readonly admittedOnly: boolean;
+  enableNovelty?(sourceRoots: string[]): void;
   reset(): void;
-  admit(): void;
+  /** Optional selection hint from V8 block ranges, not proof of a source-level edge. */
+  admit(trackNovelty?: boolean): number | void;
   write(): Promise<void>;
   close(): Promise<void>;
 }
@@ -81,21 +83,27 @@ export async function startExecutionCoverage(admittedOnly = false, timeoutMillis
 
   // A synchronous handshake preserves the uninterrupted precondition/predicate
   // call: yielding here could run user microtasks and change its result.
-  function snapshotSync(command: 'reset' | 'admit'): void {
+  function snapshotSync(command: 'reset' | 'admit' | 'track'): number {
     Atomics.store(completion, 0, 0);
     worker.postMessage(command);
     const remaining = Math.max(0, deadline - performance.now());
     const outcome = Atomics.wait(completion, 0, 0, remaining);
-    if (outcome === 'timed-out' || Atomics.load(completion, 0) !== 1) {
+    const status = Atomics.load(completion, 0);
+    if (outcome === 'timed-out' || status < 1 || status > 3) {
       throw protocolError({ kind: 'coverage', code: 'coverage.snapshot.failed' },
         'Admitted coverage snapshot failed or exhausted the run deadline', 'coverage');
     }
+
+    return status - 1;
   }
 
   return {
     admittedOnly,
+    enableNovelty(sourceRoots): void {
+      if (admittedOnly) worker.postMessage({ sourceRoots });
+    },
     reset(): void { snapshotSync('reset'); },
-    admit(): void { snapshotSync('admit'); },
+    admit(trackNovelty = false): number { return snapshotSync(trackNovelty ? 'track' : 'admit'); },
     async write(): Promise<void> {
       // Descendants already hold their inherited environment. Clear the main
       // process before coverage is drained or any shutdown hook can serialize it.

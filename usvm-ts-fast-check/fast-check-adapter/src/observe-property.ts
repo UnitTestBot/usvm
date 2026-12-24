@@ -30,6 +30,7 @@ export interface ObservationSource {
 export interface ObservationRequest {
   points: ObservationPointRequest[];
   sources: ObservationSource[];
+  preferCoverage?: boolean;
   maxInvocations: number;
   maxPointsPerInvocation: number;
   maxArrayElements: number;
@@ -94,6 +95,7 @@ export function installObservationHook(): void {
 export class ObservationRecorder {
   private readonly artifact: ObservationArtifact;
   private readonly pointsById: Map<string, ObservationPointRequest>;
+  private readonly selection?: CoverageSelection;
 
   constructor(propertyId: string, private readonly request: ObservationRequest) {
     this.pointsById = new Map(request.points.map((point) => [point.id, point]));
@@ -108,12 +110,16 @@ export class ObservationRecorder {
       captureTimeMillis: 0,
     };
 
-    if (this.reservedArtifactBytes() > request.maxBytes) {
+    const reserved = this.reservedArtifactBytes();
+    if (reserved > request.maxBytes) {
       throw protocolError(
         adapterDiagnostic.protocolRequestInvalid,
         'Observation identity and source metadata exceed the artifact byte budget',
         'observationRequest.maxBytes',
       );
+    }
+    if (request.preferCoverage) {
+      this.selection = new CoverageSelection(this.artifact, request.maxInvocations, request.maxBytes - reserved);
     }
   }
 
@@ -128,14 +134,14 @@ export class ObservationRecorder {
     phase: InvocationRecord['phase'],
     invocation: () => T,
   ): T {
-    if (this.artifact.invocations.length >= this.request.maxInvocations) {
+    if (!this.selection && this.artifact.invocations.length >= this.request.maxInvocations) {
       this.artifact.droppedInvocations = incrementCounter(this.artifact.droppedInvocations);
 
       return invocation();
     }
 
     const record: InvocationRecord = {
-      invocationId: this.artifact.invocations.length,
+      invocationId: this.selection?.begin() ?? this.artifact.invocations.length,
       parentInvocationId: null,
       callSite: this.request.points[0]?.callSite ?? null,
       origin: 'fast-check',
@@ -145,6 +151,10 @@ export class ObservationRecorder {
       outcome: 'pending',
       points: [],
     };
+    if (this.selection) {
+      return contexts.run({ recorder: this, invocation: record }, invocation);
+    }
+
     this.artifact.invocations.push(record);
     if (this.reservedArtifactBytes() > this.request.maxBytes) {
       this.artifact.invocations.pop();
@@ -161,6 +171,26 @@ export class ObservationRecorder {
     if (record !== undefined) {
       record.admission = admission;
       record.outcome = outcome;
+    }
+  }
+
+  /** Request the profile only after the callback admitted and passed this exact input. */
+  get eligibleForCoverage(): boolean {
+    if (!this.selection) return false;
+
+    const context = contexts.getStore();
+    if (context?.recorder !== this) return false;
+
+    const { phase, admission, outcome, input } = context.invocation;
+    return (phase === 'generation' || phase === 'explicit') && admission === 'admitted' && outcome === 'holds'
+      && input.status === 'captured' && input.value?.kind === 'array'
+      && input.value.elements.every(value => value.kind === 'number' || value.kind === 'boolean');
+  }
+
+  retain(novelty: number): void {
+    const context = contexts.getStore();
+    if (context?.recorder === this && this.eligibleForCoverage) {
+      this.selection?.offer(context.invocation, novelty);
     }
   }
 
@@ -193,7 +223,7 @@ export class ObservationRecorder {
   private snapshot(value: unknown): ObservationValue {
     const startedAt = performance.now();
     try {
-      const budget = { remaining: this.request.maxBytes - this.reservedArtifactBytes() };
+      const budget = { remaining: this.selection?.capacity ?? this.request.maxBytes - this.reservedArtifactBytes() };
 
       return captureValue(value, this.request.maxArrayElements, new WeakSet(), 0, budget);
     } finally {
@@ -220,6 +250,50 @@ export class ObservationRecorder {
     };
 
     return Buffer.byteLength(stringifyProtocolJson(envelope), 'utf8');
+  }
+}
+
+/** Preserve chronological IDs even when a later profile displaces an earlier sample. */
+class CoverageSelection {
+  private readonly retained: { record: InvocationRecord; rank: number; bytes: number }[] = [];
+  private invocationCount = 0;
+  private used = 0;
+
+  constructor(
+    private readonly artifact: ObservationArtifact,
+    private readonly limit: number,
+    readonly capacity: number,
+  ) {}
+
+  begin(): number {
+    // Count every attempt, including rejections which never reach coverage.admit().
+    this.artifact.droppedInvocations = incrementCounter(this.artifact.droppedInvocations);
+    return this.invocationCount++;
+  }
+
+  offer(record: InvocationRecord, rank: number): void {
+    // Reserve a comma per entry. The enclosing artifact already reserves all counters.
+    const bytes = Buffer.byteLength(stringifyProtocolJson(record), 'utf8') + 1;
+    if (bytes > this.capacity) return;
+
+    let keep = this.retained.length;
+    let cost = this.used + bytes;
+    while (keep >= this.limit || cost > this.capacity) {
+      const victim = this.retained[keep - 1];
+      if (!victim || victim.rank >= rank) return;
+      cost -= victim.bytes;
+      keep--;
+    }
+
+    // Commit only after the complete candidate fits. Earlier records win ties.
+    const removed = this.retained.length - keep;
+    this.retained.length = keep;
+    this.retained.push({ record, rank, bytes });
+    this.retained.sort((a, b) => b.rank - a.rank || a.record.invocationId - b.record.invocationId);
+    this.used = cost;
+    this.artifact.droppedInvocations += removed - 1;
+    this.artifact.invocations = this.retained.map(entry => entry.record)
+      .sort((a, b) => a.invocationId - b.invocationId);
   }
 }
 

@@ -45,6 +45,8 @@ internal data class CliOptions(
     val shrinkWitness: Boolean = true,
     val completedInputLimit: Int = 0,
     val maxCoveredPaths: Int = 0,
+    val preferCoverage: Boolean = false,
+    val confirmDuringSearch: Boolean = false,
 )
 
 internal class CliUsageException(
@@ -143,6 +145,16 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
         help = "Maximum distinct covered paths to explore in COVERAGE_FEEDBACK (1 to 64, default 0 disables)",
     ).int().default(0)
 
+    private val preferCoverage by option(
+        "--prefer-coverage",
+        help = "Prefer inputs adding coverage within the existing observation limits in COVERAGE_FEEDBACK",
+    ).flag()
+
+    private val confirmDuringSearch by option(
+        "--confirm-during-search",
+        help = "Confirm witnesses during COVERAGE_FEEDBACK search even without covered paths",
+    ).flag()
+
     private val noShrinking by option(
         "--no-shrinking",
         help = "Disable native candidate reduction; requires --mode",
@@ -194,6 +206,8 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
             shrinkWitness = !noShrinking,
             completedInputLimit = completedInputLimit,
             maxCoveredPaths = maxCoveredPaths,
+            preferCoverage = preferCoverage,
+            confirmDuringSearch = confirmDuringSearch,
         )
     }
 
@@ -226,8 +240,10 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
     }
 
     private fun requireCampaignControls() {
+        val guidedFlags = preferCoverage || confirmDuringSearch
+        val customSearch = guidedFlags || completedInputLimit != 0 || maxCoveredPaths != 0
         val hasCampaignDetails = artifactFile != null || validationReserveMillis != null ||
-            pbtAllocationMillis != null || noShrinking || completedInputLimit != 0 || maxCoveredPaths != 0
+            pbtAllocationMillis != null || noShrinking || customSearch
         val reserve = validationReserveMillis
         val allocation = pbtAllocationMillis
         val twoPhase = mode == PropertyCampaignMode.SEQUENTIAL || mode == PropertyCampaignMode.COVERAGE_FEEDBACK
@@ -260,6 +276,11 @@ private class FastCheckOptionsParser : CliktCommand(name = "usvm-ts-fast-check")
                 code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
                 message = "--max-covered-paths: $INVALID_COVERED_PATH_LIMIT",
                 path = "maxCoveredPaths",
+            )
+            guidedFlags && mode != PropertyCampaignMode.COVERAGE_FEEDBACK -> CliUsageException(
+                code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,
+                message = "--prefer-coverage and --confirm-during-search require --mode COVERAGE_FEEDBACK",
+                path = if (preferCoverage) "preferCoverage" else "confirmDuringSearch",
             )
             invalidAllocation || missingAllocation -> CliUsageException(
                 code = FastCheckDiagnosticCode.CLI_ARGUMENT_INVALID,

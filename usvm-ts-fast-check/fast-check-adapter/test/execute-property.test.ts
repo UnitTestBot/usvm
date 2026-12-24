@@ -10,9 +10,73 @@ import { installObservationHook, ObservationRecorder, type ObservationRequest } 
 import { encodeJsValue, ProtocolError } from '../src/js-value.js';
 import {
   executeProperty,
+  invokePropertyOnce,
   type FastCheckExecutionRequest,
   type FastCheckRunResult,
 } from '../src/execute-property.js';
+
+test('coverage selection ranks only complete scalar inputs that pass the original callback', async () => {
+  const recorder = new ObservationRecorder('property', {
+    preferCoverage: true, points: [], sources: [], maxInvocations: 2, maxPointsPerInvocation: 1,
+    maxArrayElements: 2, maxBytes: 4096,
+  });
+  const tracked: boolean[] = [];
+  const scores = [2, 0, 1, 2, 2];
+  const coverage = {
+    admittedOnly: true,
+    reset() {},
+    admit(track = false) {
+      tracked.push(track);
+      return track ? scores.shift() : 0;
+    },
+    async close() {},
+    async write() {},
+  };
+  const pass = { executionKind: 'sync' as const, invoke: () => true };
+  const reject = { executionKind: 'sync' as const, invoke: () => false };
+  const later = { executionKind: 'async' as const, invoke: async () => true };
+
+  invokePropertyOnce([0], pass, reject, recorder, 'generation', coverage);
+  invokePropertyOnce([1], reject, undefined, recorder, 'explicit', coverage);
+  invokePropertyOnce([2], pass, undefined, recorder, 'replay', coverage);
+  invokePropertyOnce([3], pass, undefined, recorder, 'shrink', coverage);
+  invokePropertyOnce([4, 4, 4], pass, undefined, recorder, 'generation', coverage);
+  invokePropertyOnce([5], pass, undefined, recorder, 'explicit', coverage);
+  for (const input of [6, 7, 8, 9]) {
+    await invokePropertyOnce([input], later, undefined, recorder, 'generation', coverage);
+  }
+
+  assert.deepEqual(tracked, [false, false, false, true, true, true, true, true]);
+  assert.deepEqual(recorder.result.invocations.map(record => record.invocationId), [5, 8]);
+  assert.equal(recorder.result.droppedInvocations, 8);
+  assert.deepEqual(recorder.result.invocations[1]?.input.value, encodeJsValue([8]));
+});
+
+test('a late observation must fit completely before it can displace a stored input', () => {
+  const limits = {
+    preferCoverage: true, points: [], sources: [], maxInvocations: 64, maxPointsPerInvocation: 1,
+    maxArrayElements: 64, maxBytes: 1024,
+  };
+  const recorder = new ObservationRecorder('property', limits);
+  const add = (args: number[], score: number) => recorder.run(args, 'generation', () => {
+    recorder.finish('admitted', 'holds');
+    recorder.retain(score);
+  });
+
+  add([1], 2);
+  add([2], 0);
+  const ids = () => recorder.result.invocations.map(entry => entry.invocationId);
+  const prefix = ids();
+  add(Array(64).fill(3), 2);
+  assert.deepEqual(ids(), prefix);
+
+  for (let i = 0; i < 80; i++) add([i], 0);
+  add([99], 2);
+
+  assert.deepEqual(ids(), [0, 83]);
+  assert.equal(recorder.result.droppedInvocations, 82);
+  assert.ok(Buffer.byteLength(JSON.stringify(recorder.result), 'utf8') <= limits.maxBytes);
+});
 
 test('shrinking a named check does not switch to another violated check', async () => {
   await withPropertyModule(async (sourceRoot) => {

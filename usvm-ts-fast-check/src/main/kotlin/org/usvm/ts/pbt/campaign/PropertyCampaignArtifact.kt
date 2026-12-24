@@ -31,6 +31,9 @@ data class PropertyCampaignArtifact(
     val maxApproachReroutesPerGoal: Int? = null,
     val maxInputRetries: Int = 0,
     val maxCoveredPaths: Int = 0,
+    val preferCoverage: Boolean = false,
+    /** Explicit request. A positive [maxCoveredPaths] also enables confirmation during search. */
+    val confirmDuringSearch: Boolean = false,
 ) {
     init {
         val resultProperties = listOfNotNull(
@@ -45,6 +48,7 @@ data class PropertyCampaignArtifact(
         require(sameProperty) { "Campaign evidence belongs to another property" }
         require(completedInputLimit >= 0)
         require(validCoveredPathLimit(result.mode, maxCoveredPaths)) { INVALID_COVERED_PATH_LIMIT }
+        requireFeedbackMode(result.mode, preferCoverage, confirmDuringSearch)
         require(result.symbolicInputReplays.size <= completedInputLimit)
         require(result.symbolicGoalReplays.size <= completedInputLimit)
         require(pbtAllocationMillis == null || pbtAllocationMillis in 1 until configuration.timeoutMillis)

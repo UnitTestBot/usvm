@@ -1,6 +1,7 @@
 import { Session, type Debugger, type Profiler } from 'node:inspector';
 import { parentPort, workerData } from 'node:worker_threads';
 import { mergeProcessCovs } from '@bcoe/v8-coverage';
+import { CoverageNovelty } from './coverage-novelty.js';
 
 export interface ExecutionCoverageSnapshot {
   kind: 'coverage';
@@ -22,13 +23,21 @@ session.on('Debugger.scriptParsed', ({ params }) => parsedScripts.set(params.scr
 // listener would let this worker exit before an asynchronous snapshot finishes.
 let admitted: Profiler.ScriptCoverage[] = [];
 let admittedInvocations = 0;
+let novelty: CoverageNovelty | undefined;
 
+type SnapshotCommand = 'reset' | 'admit' | 'track' | 'take';
 const completion = new Int32Array(workerData.completion);
-port.on('message', (command: 'reset' | 'admit' | 'take') => {
+port.on('message', (command: SnapshotCommand | { sourceRoots: string[] }) => {
+  if (typeof command === 'object') {
+    novelty = new CoverageNovelty(command.sourceRoots);
+    return;
+  }
+
   void takeSnapshot(command).then(snapshot => {
-    if (command === 'take') port.postMessage(snapshot);
+    if (typeof snapshot !== 'number') port.postMessage(snapshot);
     else {
-      Atomics.store(completion, 0, 1);
+      // Zero means pending and -1 is an error. Deliver the hint with the existing acknowledgement.
+      Atomics.store(completion, 0, 1 + snapshot);
       Atomics.notify(completion, 0);
     }
   }).catch(error => {
@@ -44,16 +53,21 @@ await post('Profiler.startPreciseCoverage', { callCount: true, detailed: true })
 
 port.postMessage('ready');
 
-async function takeSnapshot(command: 'reset' | 'admit' | 'take'): Promise<ExecutionCoverageSnapshot> {
+async function takeSnapshot(command: SnapshotCommand): Promise<ExecutionCoverageSnapshot | number> {
   const coverage = await post<Profiler.TakePreciseCoverageReturnType>('Profiler.takePreciseCoverage');
   for (const script of coverage.result) scriptIds.set(script.url, script.scriptId);
-  if (command === 'admit') {
+  if (command === 'reset') return 0;
+
+  if (command === 'admit' || command === 'track') {
+    const score = command === 'track' ? novelty?.observe(coverage.result) ?? 0 : 0;
     admitted = mergeProcessCovs([{ result: admitted }, { result: coverage.result }]).result;
     admittedInvocations += 1;
+    return score;
   }
-  const result = command === 'take' && workerData.admittedOnly === true ? admitted : coverage.result;
+
+  const result = workerData.admittedOnly === true ? admitted : coverage.result;
   const scripts: ExecutionCoverageSnapshot['scripts'] = Object.create(null);
-  for (const script of command === 'take' ? result : []) {
+  for (const script of result) {
     if (!script.url.startsWith('file:')) continue;
 
     const { scriptSource } = await post<Debugger.GetScriptSourceReturnType>(
@@ -67,10 +81,8 @@ async function takeSnapshot(command: 'reset' | 'admit' | 'take'): Promise<Execut
     };
   }
 
-  if (command === 'take') {
-    await post('Profiler.stopPreciseCoverage');
-    session.disconnect();
-  }
+  await post('Profiler.stopPreciseCoverage');
+  session.disconnect();
 
   return { kind: 'coverage', result, scripts, admittedInvocations };
 }

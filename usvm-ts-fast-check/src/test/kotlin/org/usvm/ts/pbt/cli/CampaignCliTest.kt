@@ -110,6 +110,11 @@ class CampaignCliTest {
         assertEquals(1, observations.invocations.size)
         assertEquals(15_000L, artifact.pbtAllocationMillis)
         assertEquals(0, artifact.maxCoveredPaths)
+        assertFalse(artifact.preferCoverage)
+        assertFalse(artifact.confirmDuringSearch)
+        val request = assertNotNull(artifact.configuration.observationRequest)
+        assertFalse(request.preferCoverage)
+        assertEquals(16, request.maxArrayElements)
         assertFalse(artifact.shrinkWitness)
         val trace = assertNotNull(artifact.result.symbolic?.edgeGuidance)
         assertTrue(trace.replays.isNotEmpty())
@@ -133,7 +138,40 @@ class CampaignCliTest {
         assertEquals(1, run.exitCode)
         assertEquals("", run.errors)
         assertEquals(1, artifact.maxCoveredPaths)
+        assertFalse(artifact.confirmDuringSearch)
         assertEquals(0, artifact.maxInputRetries)
+        assertEquals(PropertyRunStatus.SUCCESS, artifact.result.concrete?.status)
+
+        val confirmation = assertNotNull(artifact.result.confirmation)
+        assertEquals(WitnessReplayStatus.CONFIRMED_PROPERTY_VIOLATION, confirmation.status)
+        assertEquals(listOf(JsConcreteValue.number(42.0)), confirmation.candidate.inputs)
+        assertEquals(confirmation.candidate.inputs, artifact.result.symbolic?.inputs)
+        assertTrue(artifact.result.symbolicInputReplays.none { it.candidate.inputs == confirmation.candidate.inputs })
+    }
+
+    @Test
+    fun `guided CLI can prefer coverage and confirm during ordinary search without covered paths`() {
+        val destination = directory.resolve("online.json")
+        val args = arguments(PropertyCampaignMode.COVERAGE_FEEDBACK, destination) + arrayOf(
+            "--pbt-allocation-ms", "15000",
+            "--prefer-coverage",
+            "--confirm-during-search",
+            "--completed-input-limit", "4",
+            "--examples", writeExample(value = 20.0).toString(),
+            "--no-shrinking",
+        )
+
+        val run = runCli(args)
+        val artifact = readArtifact(run, destination)
+
+        assertEquals(1, run.exitCode, run.errors)
+        assertEquals(0, artifact.maxCoveredPaths)
+        assertTrue(artifact.preferCoverage)
+        assertTrue(artifact.confirmDuringSearch)
+        val request = assertNotNull(artifact.configuration.observationRequest)
+        assertTrue(request.preferCoverage)
+        assertEquals(64, request.maxArrayElements)
+        assertTrue(assertNotNull(artifact.configuration.coverageRequest).admittedOnly)
         assertEquals(PropertyRunStatus.SUCCESS, artifact.result.concrete?.status)
 
         val confirmation = assertNotNull(artifact.result.confirmation)
@@ -346,6 +384,14 @@ class CampaignCliTest {
             arrayOf(
                 "--source-root", root, "--max-covered-paths", "1",
             ) to "cli.campaign.mode.required",
+            arrayOf("--source-root", root, "--prefer-coverage") to "cli.campaign.mode.required",
+            arrayOf("--source-root", root, "--confirm-during-search") to "cli.campaign.mode.required",
+            arrayOf(
+                "--source-root", root, "--mode", "SEQUENTIAL", "--artifact", destination, "--prefer-coverage",
+            ) to "cli.argument.invalid",
+            arrayOf(
+                "--source-root", root, "--mode", "SYMBOLIC_ONLY", "--artifact", destination, "--confirm-during-search",
+            ) to "cli.argument.invalid",
             arrayOf(
                 "--source-root", root, "--mode", "SEQUENTIAL", "--artifact", destination,
                 "--max-covered-paths", "1",

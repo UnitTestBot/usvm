@@ -32,6 +32,8 @@ internal fun executeCampaign(
         shrinkWitness = options.shrinkWitness,
         completedInputLimit = options.completedInputLimit,
         maxCoveredPaths = options.maxCoveredPaths,
+        preferCoverage = options.preferCoverage,
+        confirmDuringSearch = options.confirmDuringSearch,
     )
 
     val json = PropertyManifestJson.json.encodeToUtf8SafeString(artifact)
