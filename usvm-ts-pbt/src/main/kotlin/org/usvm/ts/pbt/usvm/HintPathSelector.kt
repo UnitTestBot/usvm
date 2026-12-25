@@ -49,6 +49,7 @@ internal class HintPathSelector<S : Any, G : Any, P : Any>(
     private val point: (S) -> P,
     private val crossed: (S, Set<G>) -> Set<G>,
     private val distances: (G) -> Map<P, Int>,
+    private val prioritize: ((Collection<S>, S) -> S)? = null,
     private val record: (size: Int, head: S, choice: HintChoice<S, G>) -> Unit,
 ) : UPathSelector<S> {
     private val states = LinkedHashSet(initial)
@@ -79,7 +80,9 @@ internal class HintPathSelector<S : Any, G : Any, P : Any>(
     }
 
     override fun peek(): S {
-        val choice = if (states.size == 1) HintChoice<S, G>(states.first()) else choose(active())
+        val ordinary = if (states.size == 1) HintChoice<S, G>(states.first()) else choose(active())
+        val priority = if (states.size > 1) prioritize?.invoke(states, ordinary.state) else null
+        val choice = if (priority == null || priority === ordinary.state) ordinary else HintChoice<S, G>(priority)
         record(states.size, baseline.first(), choice)
         baseline.remove(choice.state)
         baseline.add(choice.state)

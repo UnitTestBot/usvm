@@ -68,6 +68,7 @@ internal class UsvmEdgeGuidance(
     private val initialGoals: Set<Goal>
     private var available: Set<Goal>
     private var paths: CoveredPathSelector? = null
+    private var decisionRanking: DecisionRanking? = null
     private var rejectedCandidates = 0
     val onRoute: Boolean get() = paths?.onRoute == true
 
@@ -158,6 +159,17 @@ internal class UsvmEdgeGuidance(
             branch.mapping.diagnostics + branch.arms.flatMap { it.mapping.diagnostics }
         }
         diagnostics += mappingDiagnostics.map { "${it.code}: ${it.message}" }.distinct()
+        val decisions = feedback.decisionHistory
+        if (decisions != null && policy == CoverageSelector.HINT) {
+            val aligned = decisions.sha256 == identity.sourceSha256.values.singleOrNull() &&
+                coverage.admittedInvocations == decisions.count
+            if (aligned) decisionRanking = DecisionRanking.create(scene, decisions)
+            if (decisionRanking == null) diagnostics += "Decision ranking unavailable: source or branch mismatch"
+        }
+        if (exact.isEmpty() && decisionRanking != null) {
+            diagnostics += "Only supplemental decision evidence available, no mapped V8 goals"
+            return CoverageEvidence(status = UsvmCoverageEvidenceStatus.PARTIAL)
+        }
         if (exact.isEmpty()) return CoverageEvidence(status = UsvmCoverageEvidenceStatus.UNSUPPORTED)
 
         val unknownBranches = mapped.branches.any { it.mapping.status != EtsMappingStatus.EXACT }
@@ -282,6 +294,7 @@ internal class UsvmEdgeGuidance(
             point = index::point,
             crossed = ::traversedGoals,
             distances = index::reverse,
+            prioritize = decisionRanking?.let { it::prefer },
             record = { size, head, choice ->
                 recordSelection(
                     state = choice.state,
@@ -295,6 +308,7 @@ internal class UsvmEdgeGuidance(
     }
 
     fun rememberHintCompletion(state: TsState) {
+        decisionRanking?.complete(state)
         hints?.completed { traversedGoals(state, it) }
     }
 
@@ -529,7 +543,7 @@ internal class UsvmEdgeGuidance(
             null
         },
         replays = replays.toList(),
-        diagnostics = diagnostics.toList(),
+        diagnostics = diagnostics + listOfNotNull(decisionRanking?.summary()),
         initialStatementGoals = initialGoals.statements(),
         confirmedStatements = (covered - initialCovered).statements(),
         remainingStatementGoals = pendingGoals().statements(),

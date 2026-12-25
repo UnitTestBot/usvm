@@ -24,6 +24,8 @@ data class UsvmCoverageFeedback(
     val verifyViolation: ((UsvmPropertySearchResult) -> Boolean)? = null,
     /** Admitted examples used to evaluate symbolic branches, independently of solver retries. */
     val coveredPathInputs: UsvmInputHints? = null,
+    /** Optional branch observations for ordering the ordinary search, never for confirming an edge. */
+    val decisionHistory: DecisionHistory? = null,
 ) {
     init {
         require(maxApproachReroutesPerGoal == null || maxApproachReroutesPerGoal >= 0)
