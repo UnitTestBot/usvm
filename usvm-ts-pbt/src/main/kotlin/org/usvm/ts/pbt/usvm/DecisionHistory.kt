@@ -14,6 +14,7 @@ data class DecisionSite(val id: Int, val kind: String, val start: Int, val end: 
     val shortCircuit: Boolean get() = kind == "&&" || kind == "||"
 }
 
+/** Outcomes and adjacent pairs from one source and its ordered, fully admitted examples. */
 @Serializable
 data class DecisionHistory(
     val sha256: String,
@@ -176,7 +177,8 @@ internal class DecisionRanking private constructor(
                 val descriptors = sites.sortedByDescending { it.shortCircuit }
                 for ((stmt, site) in ordered.zip(descriptors)) {
                     if (evidence.mode == "simple" && site.shortCircuit) continue
-                    val successors = stmt.location.method.cfg.successors(stmt).toList()
+                    val graph = stmt.location.method.cfg
+                    val successors = graph.successors(stmt).toList()
                     if (successors.size != 2 || successors[0] == successors[1]) return null
                     branches[stmt] = Fork(site.id, yes = successors[0], no = successors[1])
                 }
@@ -196,10 +198,11 @@ internal class DecisionRanking private constructor(
                 singles = singles,
             )
             val primary = if (evidence.mode == "cascade") {
+                val observedOutcomes = evidence.hits.mapTo(hashSetOf()) { 0 to it }
                 DecisionPrefixes<EtsStmt>(
                     decision = { current, next -> branches[current]?.outcome(next) },
                     boundary = { it is TsEntryPointGuardResultStmt },
-                    baseline = evidence.hits.mapTo(hashSetOf()) { 0 to it },
+                    baseline = observedOutcomes,
                     singles = true,
                 )
             } else {

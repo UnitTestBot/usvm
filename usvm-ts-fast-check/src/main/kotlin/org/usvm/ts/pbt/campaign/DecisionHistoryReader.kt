@@ -10,6 +10,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 
+private const val BYTE_MASK = 0xff
+
 /** Research control for campaigns replaying a complete, frozen, integer fast-check history. */
 internal fun decisionHistoryForExamples(
     configuration: PropertyRunConfiguration,
@@ -27,7 +29,7 @@ internal fun decisionHistoryForExamples(
         row.joinToString(",") { value -> requireNotNull((value as JsConcreteValue.Number).number.bits) }
     }
     val hash = MessageDigest.getInstance("SHA-256").digest(encoded.toByteArray())
-        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        .joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and BYTE_MASK) }
     require(history.count == count && hash == history.inputHash) { "Decision history does not match explicit inputs" }
 
     val singles = java.lang.Boolean.getBoolean("usvm.pbt.singleDecisions")
