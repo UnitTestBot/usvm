@@ -304,6 +304,7 @@ class PropertyCampaignRunner(
                 feedback = if (guided) {
                     UsvmCoverageFeedback(
                         initialCoverage = concrete?.coverage,
+                        decisionHistory = decisionHistoryForExamples(usedConfiguration, concrete),
                         inputHints = concrete?.observations?.takeIf { maxInputRetries > 0 }?.let {
                             UsvmInputHints.fromObservations(it, limit = maxInputRetries)
                         },
