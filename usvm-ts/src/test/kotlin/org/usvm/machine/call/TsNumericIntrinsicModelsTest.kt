@@ -5,6 +5,7 @@ import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.utils.DEFAULT_ARK_CLASS_NAME
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
+import org.junit.jupiter.api.io.TempDir
 import org.usvm.PathSelectionStrategy
 import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
@@ -15,7 +16,10 @@ import org.usvm.machine.TsMachine
 import org.usvm.machine.TsOptions
 import org.usvm.machine.call.intrinsic.TsNumericIntrinsicModelFamily
 import org.usvm.util.TsTestResolver
+import org.usvm.util.assertNodeReplay
 import org.usvm.util.getResourcePath
+import java.nio.file.Path
+import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -205,6 +209,86 @@ class TsNumericIntrinsicModelsTest {
             ),
             result.modelIds.toSet(),
         )
+    }
+
+    @Test
+    fun `Math sign matches native JavaScript for binary64 boundaries and primitive conversions`(
+        @TempDir directory: Path,
+    ) {
+        val names = listOf(
+            "signPositiveZero", "signNegativeZero", "signNaN", "signNegativeInfinity", "signPositiveInfinity",
+            "signNegativeTiny", "signPositiveTiny", "signAlias", "signBoolean", "signNull", "signUndefined",
+            "signMissing", "signExtra",
+        )
+        val source = getResourcePath("/models/NumericIntrinsicModels.ts").readText()
+
+        val result = analyze(methodNames = names)
+
+        val replay = names.joinToString(separator = "\n") { name ->
+            val actual = assertIs<TsTestValue.TsNumber>(result.values.getValue(name).single(), name).number
+            val token = numberToken(actual)
+            "if (token($name()) !== '$token') throw Error('$name');"
+        }
+        val check = """
+            function token(x: number): string {
+                if (Number.isNaN(x)) return "nan";
+                const view = new DataView(new ArrayBuffer(8));
+                view.setFloat64(0, x);
+                return view.getBigUint64(0).toString(16).padStart(16, "0");
+            }
+            $replay
+        """.trimIndent()
+        assertNodeReplay(
+            source = source + "\n" + check,
+            directory = directory,
+            name = "sign",
+            timeoutMessage = "Native Math.sign comparison timed out",
+        )
+        assertEquals(List(names.size) { "ts.math.sign" }, result.modelIds)
+    }
+
+    @Test
+    fun `Math sign preserves all five symbolic classes including signed zeros and NaN`() {
+        val result = analyze(methodNames = listOf("signSymbolic", "signTerrain"))
+
+        val signs = result.values.getValue("signSymbolic").map { assertIs<TsTestValue.TsNumber>(it).number }
+        val terrain = result.values.getValue("signTerrain").map { assertIs<TsTestValue.TsNumber>(it).number }
+        assertEquals(setOf(-2.0, -1.0, 1.0, 2.0, 9.0), signs.toSet())
+        assertTrue(terrain.containsAll(listOf(-2.0, 2.0, 8.0)))
+        assertEquals(setOf("ts.math.sign"), result.modelIds.toSet())
+    }
+
+    @Test
+    fun `Math sign leaves project receivers and overwritten methods alone`() {
+        val shadows = analyze(methodNames = listOf("signLocalShadow", "signParameterShadow"))
+        val changed = analyze(methodNames = listOf("signReplaced", "signDeleted"))
+        val local = shadows.values.getValue("signLocalShadow").single()
+        val parameter = shadows.values.getValue("signParameterShadow").single()
+
+        assertTrue(shadows.modelIds.isEmpty())
+        assertTrue(changed.modelIds.isEmpty())
+        assertEquals(19.0, assertIs<TsTestValue.TsNumber>(local).number)
+        assertEquals(17.0, assertIs<TsTestValue.TsNumber>(parameter).number)
+    }
+
+    @Test
+    fun `Math sign does not invent object conversion or bypass model selection`() {
+        val options = TsOptions(
+            unknownCallModelSelection = TsUnknownCallModelSelection.Only(emptySet()),
+            unknownCallFallback = TsResidualCallPolicy.STOP_PATH,
+        )
+
+        val disabled = analyze(methodNames = listOf("signPositiveTiny"), tsOptions = options)
+        val method = method(name = "signRecord")
+        val control = machineOptions.copy(throwExceptionOnStepFailure = false)
+        val outcome = TsMachine(scene = scene, options = control, tsOptions = TsOptions()).use { machine ->
+            machine.analyzeWithOutcome(methods = listOf(method))
+        }
+
+        assertTrue(disabled.values.getValue("signPositiveTiny").isEmpty())
+        assertTrue(disabled.modelIds.isEmpty())
+        assertTrue(outcome.states.isEmpty())
+        assertTrue(outcome.unsupportedPaths.any { "Numeric conversion" in it })
     }
 
     private fun analyze(

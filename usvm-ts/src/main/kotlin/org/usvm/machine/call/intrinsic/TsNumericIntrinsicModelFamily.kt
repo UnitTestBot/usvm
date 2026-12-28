@@ -13,6 +13,7 @@ import org.usvm.machine.call.TsUnknownCallModelExecution
 import org.usvm.machine.call.TsUnknownCallModelSuccessor
 import org.usvm.machine.call.TsUnknownCallTarget
 import org.usvm.machine.call.hasBuiltinGlobalOwner
+import org.usvm.machine.expr.isNativeMathSign
 import org.usvm.machine.state.TsState
 
 internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily {
@@ -22,6 +23,7 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
     const val MATH_MAX_ID: String = "ts.math.max"
     const val MATH_MIN_ID: String = "ts.math.min"
     const val MATH_ROUND_ID: String = "ts.math.round"
+    const val MATH_SIGN_ID: String = "ts.math.sign"
     const val MATH_SQRT_ID: String = "ts.math.sqrt"
     const val MATH_TRUNC_ID: String = "ts.math.trunc"
     const val NUMBER_IS_FINITE_ID: String = "ts.number.isFinite"
@@ -84,6 +86,11 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
         methodName = "round",
         implementation = { state, call -> unaryMathCall(state, call, state::mathRound) },
     )
+    private val mathSignModel = NumericIntrinsicModel(
+        id = MATH_SIGN_ID,
+        methodName = "sign",
+        implementation = ::mathSign,
+    )
     private val mathSqrtModel = NumericIntrinsicModel(
         id = MATH_SQRT_ID,
         methodName = "sqrt",
@@ -137,6 +144,7 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
         mathMaxModel,
         mathMinModel,
         mathRoundModel,
+        mathSignModel,
         mathSqrtModel,
         mathTruncModel,
         numberIsFiniteModel,
@@ -288,6 +296,24 @@ private fun TsState.isSafeInteger(value: UExpr<KFp64Sort>) = with(ctx) {
         isInteger(value),
         isInSafeRange,
     )
+}
+
+private fun mathSign(state: TsState, call: TsUnknownCall): TsUnknownCallModelExecution? = with(state.ctx) {
+    val receiver = call.receiver?.resolved ?: return null
+    if (!state.isNativeMathSign(receiver)) return null
+    if (call.arguments.isEmpty()) return state.normalExecution(mkFp64NaN())
+
+    val argument = call.arguments.first().resolved ?: return null
+    if (argument.sort != fp64Sort) return null
+    val value = argument.asExpr(fp64Sort)
+
+    // Strict comparisons both fail for NaN and either zero. Preserve the original value there.
+    val zero = mkFp64(0.0)
+    val positive = mkFpGreaterExpr(value, zero)
+    val negative = mkFpLessExpr(value, zero)
+    val nonnegativeOrNaN = mkIte(positive, mkFp64(1.0), value)
+    val sign = mkIte(negative, mkFp64(-1.0), nonnegativeOrNaN)
+    state.normalExecution(sign)
 }
 
 private fun TsState.mathMin(

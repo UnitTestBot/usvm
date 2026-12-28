@@ -183,6 +183,26 @@ internal fun TsExprResolver.tryApproximateInstanceCall(
     }
 
     val dispatcher = unknownCallDispatcher
+    val signCall = expr.callee.name == "sign" && dispatcher is TsUnknownCallModelDispatcher
+    val nativeSign = signCall && scope.calcOnState { isNativeMathSign(instance) }
+    if (nativeSign) {
+        // Arguments have already executed. Only the first undergoes ToNumber.
+        val converted = stmt.args.toMutableList()
+        if (converted.isNotEmpty()) {
+            converted[0] = mkNumericExpr(converted[0], scope)
+        }
+
+        dispatcher.dispatch(
+            scope = scope,
+            call = stmt.call,
+            callSite = stmt.returnSite,
+            failureReason = TsUnknownCallFailureReason.PARTIAL_APPROXIMATION,
+            resolvedReceiver = instance,
+            resolvedArguments = converted,
+        )
+        return TsExprApproximationResult.ResolveFailure
+    }
+
     val modeledStringCall = instanceType is EtsStringType && dispatcher is TsUnknownCallModelDispatcher &&
         TsBuiltInUnknownCallModels.hasPartialApproximationModel(
             methodName = expr.callee.name,

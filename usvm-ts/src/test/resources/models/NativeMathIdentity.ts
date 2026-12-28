@@ -33,6 +33,16 @@ export class NativeMathIdentity {
         return Math === undefined ? 5 : 0;
     }
 
+    static localSign(): number {
+        let Math!: Math;
+
+        try {
+            return Math.sign(-2);
+        } catch {
+            return 8;
+        }
+    }
+
     static untypedLocalShadow(): number {
         let Math;
         return Math === undefined ? 5 : 0;
