@@ -262,6 +262,10 @@ class InstanceInheritedHolder extends InstanceConstructorBase {}
 class InstanceGenericConstructorBase<T> { ctor!: T; }
 class InstanceInheritedGenericConstructor extends InstanceGenericConstructorBase<typeof InstanceA> {}
 class InstanceInheritedGenericNumber extends InstanceGenericConstructorBase<number> {}
+class InstanceTupleBase<T> { values!: T; }
+class InstanceTupleForwarder<T> extends InstanceTupleBase<[T]> {}
+class InstanceInheritedTuple extends InstanceTupleForwarder<number> {}
+class InstanceInheritedMapTuple extends InstanceTupleBase<[string | Map<string, number>]> {}
 class InstanceConcreteNumberBase { value!: number; }
 class InstanceInheritedConcreteNumber extends InstanceConcreteNumberBase {}
 class InstanceParent {}

@@ -7,6 +7,23 @@ class UserObjectMutation {
 }
 
 export class NullableObjectMutation {
+    static assignNoTarget(): number {
+        try {
+            Object.assign();
+            return 0;
+        } catch {
+            return 1;
+        }
+    }
+
+    static assignWithoutSources(): number {
+        const target = new UserObjectMutation();
+        Object.assign(target);
+        Object.assign(target, null, undefined);
+
+        return target.assign(null);
+    }
+
     static assignNull(): number {
         try {
             Object.assign(null, { value: 1 });
