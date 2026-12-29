@@ -17,29 +17,32 @@ import org.usvm.util.isException
 
 internal class CyclesTest : JavaMethodTestRunner() {
     @Test
-    fun testForCycle() {
+    fun testForCycle() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::forCycle,
             eq(3),
-            { _, x, r -> x <= 0 && r == -1 },
-            { _, x, r -> x in 1..5 && r == -1 },
-            { _, x, r -> x > 5 && r == 1 }
+            { _, x, _ -> x <= 0 },
+            { _, x, _ -> x in 1..6 },
+            { _, x, _ -> x >= 7 },
+            invariants = arrayOf({ _, x, r -> r == if (x >= 7) 1 else -1 }),
         )
     }
 
     @Test
-    fun testForCycleFour() {
+    fun testForCycleFour() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::forCycleFour,
             eq(3),
-            { _, x, r -> x <= 0 && r == -1 },
-            { _, x, r -> x in 1..4 && r == -1 },
-            { _, x, r -> x > 4 && r == 1 }
+            { _, x, _ -> x <= 0 },
+            { _, x, _ -> x in 1..5 },
+            { _, x, _ -> x >= 6 },
+            invariants = arrayOf({ _, x, r -> r == if (x >= 6) 1 else -1 }),
         )
     }
 
+    // Let each loop exit finish before NURS explores the next iteration of the same body.
     @Test
-    fun testForCycleJayHorn() {
+    fun testForCycleJayHorn() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::forCycleFromJayHorn,
             eq(2),
@@ -62,7 +65,7 @@ internal class CyclesTest : JavaMethodTestRunner() {
     }
 
     @Test
-    fun testWhileCycle() {
+    fun testWhileCycle() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::whileCycle,
             eq(2),

@@ -5,7 +5,7 @@ import org.jacodb.api.jvm.JcClasspath
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.extension.ExtendWith
 import org.usvm.CoverageZone
-import org.usvm.PathSelectionStrategy
+import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.JcClassCoverage
 import org.usvm.api.JcParametersState
@@ -42,6 +42,12 @@ open class JavaMethodTestRunner : TestRunner<JcTest, KFunction<*>, KClass<*>?, J
 
     private var targets: List<JcTarget> = emptyList()
     private var interpreterObserver: JcInterpreterObserver? = null
+
+    // Short-circuit paths can share a return even after all instructions have been covered.
+    protected fun withAllTerminatedStates(action: () -> Unit) = withOptions(
+        options.copy(stateCollectionStrategy = StateCollectionStrategy.ALL, stopOnCoverage = 0),
+        action,
+    )
 
     /**
      * Sets JcTargets to run JcMachine with in the scope of [action].
@@ -803,7 +809,6 @@ open class JavaMethodTestRunner : TestRunner<JcTest, KFunction<*>, KClass<*>?, J
         { expected, actual -> actual == null || expected != null && expected.java.isAssignableFrom(actual.java) }
 
     override var options: UMachineOptions = UMachineOptions(
-        pathSelectionStrategies = listOf(PathSelectionStrategy.FORK_DEPTH),
         coverageZone = CoverageZone.TRANSITIVE,
         exceptionsPropagation = true,
         timeout = 60_000.milliseconds,

@@ -51,14 +51,17 @@ internal class DivRemExamplesTest : JavaMethodTestRunner() {
     }
 
     @Test
-    fun testRemWithConditions() {
+    fun testRemWithConditions() = withAllTerminatedStates {
         checkDiscoveredPropertiesWithExceptions(
             DivRemExamples::remWithConditions,
-            ignoreNumberOfAnalysisResults,
+            eq(4),
             { _, d, r -> d < 0 && r.getOrNull() == false },
             { _, d, r -> d == 0 && r.isException<ArithmeticException>() },
             { _, d, r -> d > 0 && -11 % d == -2 && r.getOrNull() == true },
-            { _, d, r -> d > 0 && -11 % d != -2 && r.getOrNull() == false }
+            { _, d, r -> d > 0 && -11 % d != -2 && r.getOrNull() == false },
+            invariants = arrayOf({ _, d, r ->
+                if (d == 0) r.isException<ArithmeticException>() else r.getOrNull() == (d > 0 && -11 % d == -2)
+            }),
         )
     }
 

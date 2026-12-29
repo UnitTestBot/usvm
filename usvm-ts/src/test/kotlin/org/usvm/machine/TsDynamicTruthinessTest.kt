@@ -5,8 +5,6 @@ import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTest
@@ -59,8 +57,6 @@ class TsDynamicTruthinessTest : TsMethodTestRunner() {
             .filter { it.name in names }
             .associateBy { it.name }
         val machineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
             stateCollectionStrategy = StateCollectionStrategy.ALL,

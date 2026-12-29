@@ -7,8 +7,6 @@ import org.jacodb.ets.model.EtsNumberType
 import org.jacodb.ets.model.EtsScene
 import org.jacodb.ets.utils.EtsIrProvider
 import org.jacodb.ets.utils.loadEtsFileAutoConvert
-import org.usvm.PathSelectionStrategy
-import org.usvm.SolverType
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTestValue
@@ -233,13 +231,11 @@ class TsArrayMutationEtsIrModelTest {
 
     private companion object {
         val machineOptions = UMachineOptions(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             exceptionsPropagation = true,
             throwExceptionOnStepFailure = true,
             timeout = Duration.INFINITE,
             stepsFromLastCovered = 20_000L,
-            solverType = SolverType.YICES,
             solverTimeout = Duration.INFINITE,
             typeOperationsTimeout = Duration.INFINITE,
         )

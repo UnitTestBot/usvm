@@ -18,7 +18,7 @@ import kotlin.math.pow
 
 internal class RecursionTest : ApproximationsTestRunner() {
 
-    @UsvmTest([Options([PathSelectionStrategy.CLOSEST_TO_UNCOVERED_RANDOM])])
+    @UsvmTest
     fun testFactorial(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredPropertiesWithExceptions(
@@ -45,7 +45,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         }
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.FORK_DEPTH])])
+    @UsvmTest
     fun testSum(options: UMachineOptions) = withOptions(options) {
         checkDiscoveredProperties(
             Recursion::sum,
@@ -55,7 +55,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         )
     }
 
-    @UsvmTest([Options([PathSelectionStrategy.BFS], coverageZone = CoverageZone.TRANSITIVE)])
+    @UsvmTest([Options(coverageZone = CoverageZone.TRANSITIVE)])
     fun testPow(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredPropertiesWithExceptions(
