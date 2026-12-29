@@ -3,28 +3,30 @@ package org.usvm.samples.controlflow
 import org.junit.jupiter.api.Test
 import org.usvm.samples.JavaMethodTestRunner
 import org.usvm.test.util.checkers.between
+import org.usvm.test.util.checkers.eq
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
 
 
 internal class CycleDependedConditionTest : JavaMethodTestRunner() {
     @Test
-    fun testCycleDependedOneCondition() {
+    fun testCycleDependedOneCondition() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             CycleDependedCondition::oneCondition,
-            // The early return can cover the loop body before a shorter loop finishes.
-            between(2..3),
+            eq(3),
             { _, x, _ -> x <= 0 },
+            { _, x, _ -> x in 1..2 },
             { _, x, _ -> x > 2 },
             invariants = arrayOf({ _, x, r -> r == if (x > 2) 1 else 0 }),
         )
     }
 
     @Test
-    fun testCycleDependedTwoCondition() {
+    fun testCycleDependedTwoCondition() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             CycleDependedCondition::twoCondition,
-            between(2..4),
+            between(3..4),
             { _, x, _ -> x <= 0 },
+            { _, x, _ -> x in 1..3 },
             { _, x, _ -> x == 4 },
             invariants = arrayOf({ _, x, r -> r == if (x == 4) 1 else 0 }),
         )
@@ -45,11 +47,12 @@ internal class CycleDependedConditionTest : JavaMethodTestRunner() {
 
 
     @Test
-    fun testCycleDependedOneConditionHigherNumber() {
+    fun testCycleDependedOneConditionHigherNumber() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             CycleDependedCondition::oneConditionHigherNumber,
-            between(2..3),
+            eq(3),
             { _, x, _ -> x <= 0 },
+            { _, x, _ -> x in 1..100 },
             { _, x, _ -> x > 100 },
             invariants = arrayOf({ _, x, r -> r == if (x > 100) 1 else 0 }),
         )

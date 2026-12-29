@@ -2,7 +2,6 @@ package org.usvm.samples.objects
 
 import org.junit.jupiter.api.Test
 import org.usvm.samples.JavaMethodTestRunner
-import org.usvm.test.util.checkers.between
 import org.usvm.test.util.checkers.eq
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
 import org.usvm.util.isException
@@ -136,12 +135,13 @@ internal class ObjectWithPrimitivesExampleTest : JavaMethodTestRunner() {
     }
 
     @Test
-    fun testNullExample() {
+    fun testNullExample() = withAllTerminatedStates {
         checkDiscoveredPropertiesWithExceptions(
             ObjectWithPrimitivesExample::nullExample,
-            between(3..4),
+            eq(4),
             { _, o, r -> o == null && r.isException<NullPointerException>() },
-            { _, o, r -> o != null && (o.x != 0 || o.y != 0) && r.getOrNull() == o },
+            { _, o, r -> o != null && o.x != 0 && r.getOrNull() == o },
+            { _, o, r -> o != null && o.x == 0 && o.y != 0 && r.getOrNull() == o },
             { _, o, r -> o != null && o.x == 0 && o.y == 0 && r.isSuccess && r.getOrNull() == null },
             invariants = arrayOf({ _, o, r ->
                 if (o == null) {

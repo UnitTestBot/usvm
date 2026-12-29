@@ -4,6 +4,7 @@ package org.usvm.samples.recursion
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.CoverageZone
+import org.usvm.PathSelectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.samples.approximations.ApproximationsTestRunner
 import org.usvm.test.util.checkers.between
@@ -30,7 +31,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         }
     }
 
-    @UsvmTest
+    @UsvmTest([Options([PathSelectionStrategy.RANDOM_PATH])])
     fun testFib(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredPropertiesWithExceptions(
@@ -108,7 +109,7 @@ internal class RecursionTest : ApproximationsTestRunner() {
         }
     }
 
-    @UsvmTest
+    @UsvmTest([Options([PathSelectionStrategy.RANDOM_PATH])])
     fun recursionLoopTest(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredProperties(

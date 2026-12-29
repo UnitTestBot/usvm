@@ -158,6 +158,8 @@ enum class StateCollectionStrategy {
 data class UMachineOptions(
     /**
      * State selection heuristics. By default, NURS favors states closer to uncovered instructions.
+     * Direct callers of `createPathSelector` must provide coverage and CFG statistics factories
+     * for this strategy. Without those statistics, select [PathSelectionStrategy.BFS] explicitly.
      * If multiple heuristics are specified, they are combined according to [pathSelectorCombinationStrategy].
      *
      * @see PathSelectionStrategy

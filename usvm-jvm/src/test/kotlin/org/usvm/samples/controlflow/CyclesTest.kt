@@ -2,6 +2,7 @@ package org.usvm.samples.controlflow
 
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
+import org.usvm.PathSelectionStrategy
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.samples.JavaMethodTestRunner
@@ -9,28 +10,31 @@ import org.usvm.test.util.checkers.between
 import org.usvm.test.util.checkers.eq
 import org.usvm.test.util.checkers.ge
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
+import org.usvm.util.Options
 import org.usvm.util.UsvmTest
 import org.usvm.util.isException
 
 
 internal class CyclesTest : JavaMethodTestRunner() {
     @Test
-    fun testForCycle() {
+    fun testForCycle() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::forCycle,
-            between(2..3),
+            eq(3),
             { _, x, _ -> x <= 0 },
+            { _, x, _ -> x in 1..6 },
             { _, x, _ -> x >= 7 },
             invariants = arrayOf({ _, x, r -> r == if (x >= 7) 1 else -1 }),
         )
     }
 
     @Test
-    fun testForCycleFour() {
+    fun testForCycleFour() = withOptions(options.copy(loopIterativeDeepening = true)) {
         checkDiscoveredProperties(
             Cycles::forCycleFour,
-            between(2..3),
+            eq(3),
             { _, x, _ -> x <= 0 },
+            { _, x, _ -> x in 1..5 },
             { _, x, _ -> x >= 6 },
             invariants = arrayOf({ _, x, r -> r == if (x >= 6) 1 else -1 }),
         )
@@ -47,7 +51,9 @@ internal class CyclesTest : JavaMethodTestRunner() {
         )
     }
 
-    @UsvmTest
+    @UsvmTest(
+        [Options([PathSelectionStrategy.RANDOM_PATH])]
+    )
     fun testFiniteCycle(options: UMachineOptions) {
         withOptions(options) {
             checkDiscoveredProperties(

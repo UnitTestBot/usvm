@@ -2,7 +2,6 @@ package org.usvm.machine.expr
 
 import org.jacodb.ets.model.EtsMethod
 import org.junit.jupiter.api.io.TempDir
-import org.usvm.PathSelectionStrategy
 import org.usvm.StateCollectionStrategy
 import org.usvm.UMachineOptions
 import org.usvm.api.TsTest
@@ -41,7 +40,6 @@ class NullableObjectMutationTest : TsMethodTestRunner() {
 
     init {
         options = options.copy(
-            pathSelectionStrategies = listOf(PathSelectionStrategy.BFS),
             stateCollectionStrategy = StateCollectionStrategy.ALL,
             stopOnCoverage = 0,
             throwExceptionOnStepFailure = true,

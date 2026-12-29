@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.usvm.CoverageZone
 import org.usvm.samples.JavaMethodTestRunner
-import org.usvm.test.util.checkers.between
 import org.usvm.test.util.checkers.eq
 import org.usvm.test.util.checkers.ge
 import org.usvm.test.util.checkers.ignoreNumberOfAnalysisResults
@@ -53,12 +52,13 @@ internal class IntArrayBasicsTest : JavaMethodTestRunner() {
     }
 
     @Test
-    fun testSetValue() {
+    fun testSetValue() = withAllTerminatedStates {
         checkDiscoveredPropertiesWithExceptions(
             IntArrayBasics::setValue,
-            between(4..5),
+            eq(5),
+            { _, _, x, r -> x <= 0 && r.getOrNull() == 0 },
             { _, a, x, r -> x > 0 && a == null && r.isException<NullPointerException>() },
-            { _, a, x, r -> (x <= 0 || a?.isEmpty() == true) && r.getOrNull() == 0 },
+            { _, a, x, r -> x > 0 && a != null && a.isEmpty() && r.getOrNull() == 0 },
             { _, a, x, r -> x in 1..2 && a != null && a.isNotEmpty() && r.getOrNull() == 1 },
             { _, a, x, r -> x > 2 && a != null && a.isNotEmpty() && r.getOrNull() == 2 },
             invariants = arrayOf({ _, a, x, r ->
@@ -72,13 +72,16 @@ internal class IntArrayBasicsTest : JavaMethodTestRunner() {
     }
 
     @Test
-    fun testCheckFour() {
+    fun testCheckFour() = withAllTerminatedStates {
         checkDiscoveredPropertiesWithExceptions(
             IntArrayBasics::checkFour,
-            between(4..7),
+            eq(7),
             { _, a, r -> a == null && r.isException<NullPointerException>() },
             { _, a, r -> a != null && a.size < 4 && r.getOrNull() == -1 },
-            { _, a, r -> a != null && a.size >= 4 && r.getOrNull() == 0 },
+            { _, a, r -> a != null && a.size >= 4 && a[0] != 1 && r.getOrNull() == 0 },
+            { _, a, r -> a != null && a.size >= 4 && a[0] == 1 && a[1] != 2 && r.getOrNull() == 0 },
+            { _, a, r -> a != null && a.size >= 4 && a[0] == 1 && a[1] == 2 && a[2] != 3 && r.getOrNull() == 0 },
+            { _, a, r -> a != null && a.size >= 4 && a[0] == 1 && a[1] == 2 && a[2] == 3 && a[3] != 4 && r.getOrNull() == 0 },
             { _, a, r -> a != null && a.take(4) == listOf(1, 2, 3, 4) && r.getOrNull() == 10 },
             invariants = arrayOf({ _, a, r ->
                 if (a == null) r.isException<NullPointerException>() else r.getOrNull() == IntArrayBasics().checkFour(a)
