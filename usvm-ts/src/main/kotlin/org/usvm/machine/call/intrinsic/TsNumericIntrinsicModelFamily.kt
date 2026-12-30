@@ -143,6 +143,7 @@ internal object TsNumericIntrinsicModelFamily : TsBuiltInUnknownCallModelFamily 
         numberIsIntegerModel,
         numberIsNaNModel,
         numberIsSafeIntegerModel,
+        TsPrimitiveToStringModel,
     )
 }
 
