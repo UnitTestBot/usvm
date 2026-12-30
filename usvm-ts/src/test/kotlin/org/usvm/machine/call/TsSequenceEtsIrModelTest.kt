@@ -366,8 +366,15 @@ class TsSequenceEtsIrModelTest {
     }
 
     @Test
-    fun `ASCII casing leaves non ASCII strings to residual fallback`() {
+    fun `Latin-1 casing retains the non-ASCII result`() {
         val result = analyze(methodName = "stringCapitalizeNonAscii")
+
+        assertEquals(listOf(TsTestValue.TsString(value = "École")), result.values)
+    }
+
+    @Test
+    fun `an expanding mapping stays residual`() {
+        val result = analyze(methodName = "upperSharpS")
 
         assertTrue(result.values.isEmpty())
         assertTrue(result.events.any { event -> event.outcome == TsUnknownCallOutcome.PATH_STOPPED })
