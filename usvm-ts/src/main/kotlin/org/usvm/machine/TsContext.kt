@@ -102,6 +102,8 @@ class TsContext(
     // String constant caching at context level
     private val stringConstants: MutableMap<String, UConcreteHeapRef> = mutableMapOf()
 
+    internal val objectPrototypeRef: UConcreteHeapRef by lazy { allocateStaticRef() }
+
     private val classConstructorRefs: MutableMap<EtsClassSignature, UConcreteHeapRef> = mutableMapOf()
     private val constructorSignatures: MutableMap<UConcreteHeapRef, EtsClassSignature> = mutableMapOf()
 
