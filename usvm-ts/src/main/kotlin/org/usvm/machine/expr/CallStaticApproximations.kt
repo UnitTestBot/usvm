@@ -13,6 +13,10 @@ internal fun TsExprResolver.tryApproximateStaticCall(
 ): TsExprApproximationResult {
     val owner = expr.callee.enclosingClass
     val ownerName = owner.name
+    if (ownerName == "%commonjs") {
+        return from(handleCommonJsCall(expr))
+    }
+
     val isUnresolvedGlobal = ownerName == UNKNOWN_CLASS_NAME
     val isTopLevelFunction = ownerName == DEFAULT_ARK_CLASS_NAME && owner.namespace == null
 
