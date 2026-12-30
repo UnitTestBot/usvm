@@ -7,6 +7,7 @@ import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.collections.immutable.internal.MutabilityOwnership
 import org.usvm.machine.TsContext
+import org.usvm.machine.state.TsState
 import org.usvm.memory.UFlatUpdates
 import org.usvm.memory.ULValue
 import org.usvm.memory.UMemoryRegion
@@ -45,6 +46,14 @@ private class PropertyMutationRegion(
     private val sort: UBoolSort,
     private val updates: USymbolicCollectionUpdates<UHeapRef, UBoolSort> = UFlatUpdates(UHeapRefKeyInfo),
 ) : UMemoryRegion<UHeapRef, UBoolSort> {
+    fun hasPreviousDeletion(key: UHeapRef): UBoolExpr = with(sort.uctx) {
+        val deletions = updates.map { update ->
+            val affected = update.includesSymbolically(key, composer = null)
+            mkAnd(affected, update.value(key, composer = null))
+        }
+        mkOr(deletions.toList())
+    }
+
     override fun read(key: UHeapRef): UBoolExpr {
         val ctx = sort.uctx
         val visitor = object : UMemoryUpdatesVisitor<UHeapRef, UBoolSort, UBoolExpr> {
@@ -85,3 +94,9 @@ internal fun TsContext.writtenPropertyLValue(
     instance: UHeapRef,
     fieldName: String,
 ): PropertyMutationLValue = PropertyMutationLValue(boolSort, instance, fieldName, kind = PropertyMutationKind.WRITTEN)
+
+internal fun TsState.hasPreviousPropertyDeletion(instance: UHeapRef, fieldName: String): UBoolExpr {
+    val property = ctx.deletedFieldLValue(instance, fieldName)
+    val region = memory.getRegion(property.memoryRegionId) as PropertyMutationRegion
+    return region.hasPreviousDeletion(instance)
+}

@@ -6,6 +6,7 @@ import org.usvm.api.makeFreshUnknownCallResult
 import org.usvm.api.setMockMethodCallResult
 import org.usvm.machine.TsInterpreterObserver
 import org.usvm.machine.call.intrinsic.TsDateEtsIrModelFamily
+import org.usvm.machine.call.intrinsic.TsObjectOwnPropertyModels
 import org.usvm.machine.interpreter.TsStepScope
 import org.usvm.machine.state.TsMethodResult
 import org.usvm.machine.state.TsState
@@ -36,9 +37,11 @@ class TsModelUnknownCallDispatcher(
     override fun dispatch(scope: TsStepScope, call: TsUnknownCall): TsUnknownCallOutcome {
         val (application, residualPolicy) = scope.calcOnState {
             val catalog = this@TsModelUnknownCallDispatcher.models
-            val hasDirectTarget = catalog.select(call) != null
-            // A direct target retains precedence even when its model rejects the call or is already active.
-            val modelCall = if (hasDirectTarget) {
+            val objectCall = TsObjectOwnPropertyModels.canonicalModelCall(this, call)
+            val modelCall = if (objectCall != null && catalog.select(objectCall) != null) {
+                objectCall
+            } else if (catalog.select(call) != null) {
+                // Direct lookup retains precedence for receivers outside the SDK Object boundary.
                 call
             } else {
                 TsDateEtsIrModelFamily.canonicalModelCall(this, call) ?: call
