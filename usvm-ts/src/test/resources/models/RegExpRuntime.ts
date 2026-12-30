@@ -95,12 +95,10 @@ export class RegExpRuntime {
     }
 
     static unsupportedFlags(): boolean { return /x/i.test("X"); }
-    static unsupportedBacktracking(): boolean { return /^a+ab$/.test("aaab"); }
     static unsupportedCoercion(): boolean {
         const value: any = 7;
         return /7/.test(value);
     }
-    static unsupportedUnanchoredRun(): boolean { return /a+/.test("aa"); }
     static unsupportedExecOverride(): boolean {
         const expression = /x/;
         expression.exec = (value: string): RegExpExecArray | null => null;

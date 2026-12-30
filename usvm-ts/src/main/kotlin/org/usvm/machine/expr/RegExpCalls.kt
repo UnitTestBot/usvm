@@ -64,7 +64,8 @@ internal fun TsExprResolver.tryApproximateRegExpCall(stmt: TsVirtualMethodCallSt
         return when (method) {
             CONSTRUCTOR_NAME -> initializeRegExpLiteral(reference, stmt)
             "test" -> testRegExp(reference, stmt)
-            else -> unsupportedRegExp("Only intrinsic RegExp.test and String.match are supported")
+            "exec" -> matchRegExp(reference, stmt.args.firstOrNull())
+            else -> unsupportedRegExp("Only intrinsic RegExp.test, RegExp.exec and String.match are supported")
         }
     }
 
@@ -77,7 +78,7 @@ internal fun TsExprResolver.tryApproximateRegExpCall(stmt: TsVirtualMethodCallSt
     }
     if (!backedReceiver) return TsExprApproximationResult.NoApproximation
 
-    return matchRegExp(checkNotNull(expression), stmt)
+    return matchRegExp(checkNotNull(expression), stmt.instance)
 }
 
 private fun TsExprResolver.initializeRegExpLiteral(
@@ -92,7 +93,8 @@ private fun TsExprResolver.initializeRegExpLiteral(
     if (pattern == null || flags != "") {
         return unsupportedRegExp("Only constant RegExp patterns without flags are supported")
     }
-    if (parseRegExpPattern(pattern) == null) {
+    val existingPattern = parseRegExpPattern(pattern)
+    if (existingPattern == null && compileOrderedRegExp(pattern) == null) {
         return unsupportedRegExp("RegExp pattern requires unsupported syntax or backtracking: $pattern")
     }
 
@@ -114,15 +116,15 @@ private fun TsExprResolver.testRegExp(
 
 private fun TsExprResolver.matchRegExp(
     reference: UConcreteHeapRef,
-    stmt: TsVirtualMethodCallStmt,
+    argument: UExpr<*>?,
 ): TsExprApproximationResult = with(ctx) {
-    val result = computeRegExpMatch(reference, stmt.instance) ?: return TsExprApproximationResult.ResolveFailure
+    val result = computeRegExpMatch(reference, argument) ?: return TsExprApproximationResult.ResolveFailure
     val matched = scope.calcOnState { models.first().eval(result.success).isTrue }
     val selectedBranch = if (matched) result.success else mkNot(result.success)
     scope.fork(selectedBranch) ?: return TsExprApproximationResult.ResolveFailure
     if (!matched) return TsExprApproximationResult.SuccessfulApproximation(mkTsNullValue())
 
-    val string = stmt.instance.asExpr(addressSort)
+    val string = checkNotNull(argument).asExpr(addressSort)
     val array = scope.calcOnState { createRegExpMatchArray(string, result) }
     TsExprApproximationResult.SuccessfulApproximation(array)
 }
@@ -138,8 +140,7 @@ private fun TsExprResolver.computeRegExpMatch(
     }
 
     val source = scope.calcOnState { regularExpressions[reference] }
-    val pattern = source?.let(::parseRegExpPattern)
-    if (pattern == null) {
+    if (source == null) {
         unsupportedRegExp("RegExp literal has not been initialized")
         return null
     }
@@ -154,7 +155,22 @@ private fun TsExprResolver.computeRegExpMatch(
 
     val length = scope.calcOnState { stringLength(string) }
     ensureLengthBounds(scope = scope, length = length, maxLength = bound) ?: return null
-    return scope.calcOnState { RegExpMatcher(state = this, string = string, bound = bound).match(pattern) }
+    val pattern = parseRegExpPattern(source)
+    if (pattern != null) {
+        return scope.calcOnState { RegExpMatcher(state = this, string = string, bound = bound).match(pattern) }
+    }
+
+    val program = checkNotNull(compileOrderedRegExp(source))
+    val supportedBound = program.inputBound(bound)
+    val withinBound = mkBvSignedLessOrEqualExpr(length, mkBv(supportedBound))
+    scope.fork(withinBound, blockOnFalseState = {
+        val detail = "Ordered matching exceeds UTF-16 bound $supportedBound"
+        terminateAsUnsupported(reason = "REGULAR_EXPRESSION_LITERAL: $detail")
+    }) ?: return null
+    return scope.calcOnState {
+        val matcher = OrderedRegExpMatcher(state = this, string = string, bound = supportedBound)
+        matcher.match(program)
+    }
 }
 
 private fun TsState.createRegExpMatchArray(string: UHeapRef, result: RegExpMatch): UConcreteHeapRef = with(ctx) {
